@@ -7,7 +7,7 @@ toolchain go1.27.3
 require (
 	github.com/ebitengine/purego v0.11.3
 	github.com/wittywilla/wittydisc v0.3.3
-	github.com/wittywilla/wittymodule v0.5.5
+	github.com/wittywilla/wittymodule v0.6.0
 	modernc.org/sqlite v1.62.0
 )
 
