@@ -1,8 +1,8 @@
-github.com/ebitengine/purego v0.11.2 h1:WWiTx8rD8zYdOwSj8O/NiNbsOvSAgJMTlyV1XlbUSeU=
-github.com/ebitengine/purego v0.11.2/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
-github.com/wittywilla/wittybluray v0.5.1 h1:4hHNAKLRZAA5g3WaqmRqc1/XPXZOxSgXXAUPMkMj9Oc=
-github.com/wittywilla/wittybluray v0.5.1/go.mod h1:O7ZSxOZ65i4s0pE24XCh6CRW9ZVme8uNzzFoEKyq2/k=
-github.com/wittywilla/wittydisc v0.3.2 h1:g1O03ky7Lcc8B/zT30Y/QdGOkonpb6354cKIWbxw5Bc=
-github.com/wittywilla/wittydisc v0.3.2/go.mod h1:qQE6MC1dQtG9GjYNBJNkOt9p2M5FBQ3VqV3k4CMCfLQ=
-github.com/wittywilla/wittymodule v0.5.4 h1:6twJRfowxf8wGZBotJSk8Em2jj5ktUVxlN99aNcPsyI=
-github.com/wittywilla/wittymodule v0.5.4/go.mod h1:s4SONzwSeE/5v+HbhiO4H2CaIOxZpjS187rwwQY0kj8=
+github.com/ebitengine/purego v0.11.3 h1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5MLg=
+github.com/ebitengine/purego v0.11.3/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
+github.com/wittywilla/wittybluray v0.6.0 h1:U7RdMZmr6pgm2ddQrt5sDbvNlI0lSJ0ADlx3tzgS4A4=
+github.com/wittywilla/wittybluray v0.6.0/go.mod h1:bE2dXsC+R4wshwl68ylCtJ8sPQ5t4UhXg+OWpWwDbKI=
+github.com/wittywilla/wittydisc v0.4.0 h1:MtqDnlPhl21JKMqsPWAc/ZXwXYiWgsO+pj1+HRoEV2U=
+github.com/wittywilla/wittydisc v0.4.0/go.mod h1:qQE6MC1dQtG9GjYNBJNkOt9p2M5FBQ3VqV3k4CMCfLQ=
+github.com/wittywilla/wittymodule v0.6.0 h1:RDs/xyNId2A2euEiaU5aTDnAofrqk+0bZNPACufzJL0=
+github.com/wittywilla/wittymodule v0.6.0/go.mod h1:s4SONzwSeE/5v+HbhiO4H2CaIOxZpjS187rwwQY0kj8=
