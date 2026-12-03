@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unsafe"
 
 	"github.com/wittywilla/wittybluray"
 )
@@ -33,17 +34,21 @@ type fakeLib struct {
 	opened  string
 	keyfile uintptr
 	env     map[string]string
-	live    map[*cTitleInfo][]cChapter // records handed out and not yet freed
+	live    map[*cTitleInfo]any // records handed out and not yet freed, with their chapters
+	named   bool                // a libbluray 1.5.0: each chapter has a name after it
 	freed   int
 }
 
 func (f *fakeLib) api() *api {
-	f.env, f.live = map[string]string{}, map[*cTitleInfo][]cChapter{}
+	f.env, f.live = map[string]string{}, map[*cTitleInfo]any{}
 	note := func(s string) { f.calls = append(f.calls, s) }
 	return &api{
 		path: "fake",
 		version: func(major, minor, micro *int32) {
 			*major, *minor, *micro = 1, 3, 4
+			if f.named {
+				*minor, *micro = 5, 0
+			}
 		},
 		init: func() uintptr {
 			note("init")
@@ -75,13 +80,22 @@ func (f *fakeLib) api() *api {
 			t := f.titles[index]
 			ti := &cTitleInfo{idx: index, playlist: uint32(t.playlist), duration: uint64(t.seconds * 90000), clipCount: 1, angleCount: uint8(t.angles), chapterCount: uint32(len(t.chapters))}
 			var chs []cChapter
+			var named []namedChapter
 			for i, s := range t.chapters {
-				chs = append(chs, cChapter{idx: uint32(i), start: uint64(s * 90000)})
+				c := cChapter{idx: uint32(i), start: uint64(s * 90000), duration: 1, offset: 1, clipRef: 1}
+				chs = append(chs, c)
+				named = append(named, namedChapter{cChapter: c, name: 0xdead})
 			}
-			if len(chs) > 0 {
+			switch {
+			case f.named && len(named) > 0:
+				ti.chapters = (*cChapter)(unsafe.Pointer(&named[0]))
+				f.live[ti] = named
+			case len(chs) > 0:
 				ti.chapters = &chs[0]
+				f.live[ti] = chs
+			default:
+				f.live[ti] = nil
 			}
-			f.live[ti] = chs
 			return ti
 		},
 		freeTitle: func(ti *cTitleInfo) { delete(f.live, ti); f.freed++ },
@@ -173,6 +187,39 @@ func TestReadThroughTheLibrarySeam(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(r.Why, " "), "libbluray 1.3.4 picks the same feature") {
 		t.Errorf("why: %v", r.Why)
+	}
+}
+
+// namedChapter is BLURAY_TITLE_CHAPTER from libbluray 1.5.0 on: the same, then the chapter's name.
+type namedChapter struct {
+	cChapter
+	name uintptr
+}
+
+// libbluray 1.5.0 (Homebrew's on a Mac, library version 4) made each chapter a pointer longer.
+// Its chapters must be read at its own size: at the old one every chapter after the first was
+// read from the middle of another.
+func TestChaptersOfLibbluray15(t *testing.T) {
+	if unsafe.Sizeof(namedChapter{}) != 48 || unsafe.Sizeof(cChapter{}) != 40 {
+		t.Fatalf("chapter sizes %d and %d, want 48 and 40 as a 64-bit C compiler lays them out", unsafe.Sizeof(namedChapter{}), unsafe.Sizeof(cChapter{}))
+	}
+	f := agreeing()
+	f.named = true
+	use(t, f)
+	info, err := Read(testDisc(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Version != "1.5.0" {
+		t.Fatalf("version %q", info.Version)
+	}
+	if tt := info.Titles[0]; len(tt.ChapterStarts) != 2 || tt.ChapterStarts[0] != 0 || tt.ChapterStarts[1] != 3600 {
+		t.Errorf("chapters read at the wrong size: %v", tt.ChapterStarts)
+	}
+	for v, want := range map[string]bool{"1.3.4": false, "1.4.0": false, "1.5.0": true, "1.10.2": true, "2.0.0": true, "": false} {
+		if namedChapters(v) != want {
+			t.Errorf("libbluray %q: named chapters %v", v, !want)
+		}
 	}
 }
 
