@@ -18,7 +18,7 @@
 
 // Command wittybluray-module is WittyBluray as a helper process, so a new version
 // can reach a server without a new server. See WittyModule for the protocol, and
-// package helper for what it answers. Started as WittyBluray's service (module API 5), the same
+// package helper for what it answers. Started as WittyBluray's service (module API 6), the same
 // program answers its routes and SDUI sources instead, and opens no disc (package api).
 package main
 
