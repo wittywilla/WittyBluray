@@ -78,6 +78,11 @@ impl<'a> Rd<'a> {
         }
     }
 
+    /// Whether `n` bytes at `off` lie inside the structure. A miss is recorded like any failed read.
+    pub(crate) fn fits(&mut self, off: i64, n: i64) -> bool {
+        self.ok(off, n).is_some()
+    }
+
     /// One byte.
     pub(crate) fn u8(&mut self, off: i64) -> u8 {
         self.ok(off, 1).map_or(0, |o| self.b[o])
