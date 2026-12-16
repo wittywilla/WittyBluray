@@ -16,12 +16,6 @@
       "default": "",
       "maxLength": 1024
     },
-    "libbluray": {
-      "type": "boolean",
-      "title": "Second opinion from libbluray",
-      "description": "Ask a libbluray installed on the server to compare its reading of a disc's playlists with WittyBluray's. Only clear discs with no AACS folder are ever handed to it. Nothing is installed for this.",
-      "default": false
-    },
     "region": {
       "type": "string",
       "title": "Region",
