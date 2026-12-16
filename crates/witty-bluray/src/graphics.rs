@@ -208,10 +208,13 @@ impl OdsAssembler {
         }
         if flags & 0x40 != 0 || self.data.len() as i64 + 4 >= self.want {
             // last fragment
-            if self.w > 0 && self.h > 0 && self.w <= 4096 && self.h <= 4096 {
-                if let Ok(pix) = decode_rle(&self.data, self.w, self.h) {
-                    self.complete.insert(self.id, Object { id: self.id, width: self.w, height: self.h, pixels: pix });
-                }
+            if self.w > 0
+                && self.h > 0
+                && self.w <= 4096
+                && self.h <= 4096
+                && let Ok(pix) = decode_rle(&self.data, self.w, self.h)
+            {
+                self.complete.insert(self.id, Object { id: self.id, width: self.w, height: self.h, pixels: pix });
             }
             self.data.clear();
             self.want = 0;

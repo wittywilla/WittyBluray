@@ -323,10 +323,10 @@ impl Menu {
     /// A button's place on screen, from its picture.
     pub fn rect(&self, b: &Button) -> Rect {
         for st in [b.normal, b.selected, b.activated] {
-            if let Some(o) = self.objects.get(&st.start) {
-                if st.start != NO_BUTTON {
-                    return Rect::new(b.x, b.y, b.x + o.width, b.y + o.height);
-                }
+            if let Some(o) = self.objects.get(&st.start)
+                && st.start != NO_BUTTON
+            {
+                return Rect::new(b.x, b.y, b.x + o.width, b.y + o.height);
             }
         }
         Rect::new(b.x, b.y, b.x, b.y)
