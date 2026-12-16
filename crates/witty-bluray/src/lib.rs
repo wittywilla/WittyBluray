@@ -7,7 +7,16 @@
 
 pub mod bytes;
 mod error;
+pub mod graphics;
+pub mod ig;
 pub mod mobj;
+pub mod pg;
+pub mod sound;
+#[cfg(test)]
+mod tests;
+pub mod textst;
+pub mod transfer;
+pub mod vm;
 
 pub use error::{Error, Result};
 pub use mobj::{Command, MovieObject, parse_movie_objects};
