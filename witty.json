@@ -1,0 +1,89 @@
+{
+  "$schema": "https://schemas.wittymediaserver.com/module/7/manifest.json",
+  "id": "wittybluray",
+  "name": "WittyBluray",
+  "version": "0.7.0",
+  "publisher": "wittywilla",
+  "license": "AGPL-3.0-or-later",
+  "repo": "wittywilla/WittyBluray",
+  "status": "stable",
+  "api": "7",
+  "server": ">=0.10.0-alpha",
+  "summary": "Blu-ray images with their menus, including 4K, HDR and 3D discs.",
+  "description": "docs/description.md",
+  "categories": [
+    "discs"
+  ],
+  "permissions": [
+    {
+      "capability": "library.read",
+      "why": "Reads a disc's title and its files' names, for the person looking, to show its page."
+    },
+    {
+      "capability": "media.read",
+      "why": "Reads a Blu-ray's playlists, clip information, menus and subtitles from its image or folder. The person's access to the disc is checked on every read. Encrypted discs are refused, and nothing is ever decrypted."
+    },
+    {
+      "capability": "transcode",
+      "why": "Hands the server a disc's playlist so it can stream it to the player."
+    },
+    {
+      "capability": "store",
+      "why": "Keeps an administrator's choice of which playlist is a disc's film, the names given to its playlists and scenes, and each disc's ranking so it isn't worked out again."
+    },
+    {
+      "capability": "data",
+      "why": "A folder for the Java platform discs' menus run on, and for each open disc's Java storage while it plays."
+    },
+    {
+      "capability": "programs",
+      "why": "Starts Java for discs with Java (BD-J) menus, only when an administrator turns that on.",
+      "programs": [
+        "tool:java"
+      ],
+      "optional": true
+    }
+  ],
+  "processes": {
+    "main": {
+      "run": "on-demand",
+      "idleStop": "5m",
+      "limits": {
+        "memory": "96MB",
+        "cpu": 1
+      }
+    }
+  },
+  "build": {
+    "main": {
+      "kind": "rust",
+      "main": "wittybluray"
+    }
+  },
+  "routes": "api.json",
+  "settings": "settings.json",
+  "ui": {
+    "documents": [
+      "screens.json"
+    ]
+  },
+  "declares": {
+    "logTopics": [
+      {
+        "name": "nav",
+        "label": "Navigation",
+        "description": "Every step the Blu-ray navigator takes: titles, playlists and commands"
+      },
+      {
+        "name": "menus",
+        "label": "Menus and buttons",
+        "description": "Each menu read from the disc, and each button pressed"
+      },
+      {
+        "name": "bdj",
+        "label": "Java menus",
+        "description": "What a disc's Java program prints, and what it asks the player to do"
+      }
+    ]
+  }
+}
