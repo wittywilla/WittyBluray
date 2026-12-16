@@ -11,12 +11,27 @@ import (
 	"github.com/ebitengine/purego"
 )
 
+// libraryNames are the names libbluray is looked for by, newest first. Its library version went
+// from 2 to 4 without changing what this package calls: 1.5.0 (version 4) only made a chapter
+// longer, which chapterStarts allows for.
 func libraryNames() []string {
+	versions := []string{"4", "3", "2"}
+	var names []string
 	if runtime.GOOS == "darwin" {
-		// The loader's own search, then where Homebrew and MacPorts install.
-		return []string{"libbluray.2.dylib", "/opt/homebrew/lib/libbluray.2.dylib", "/usr/local/lib/libbluray.2.dylib", "/opt/local/lib/libbluray.2.dylib", "libbluray.dylib"}
+		// The loader's own search, then where Homebrew (Apple silicon, then Intel) and MacPorts
+		// install, which the loader doesn't look in by itself.
+		for _, dir := range []string{"", "/opt/homebrew/lib/", "/usr/local/lib/", "/opt/local/lib/"} {
+			for _, v := range versions {
+				names = append(names, dir+"libbluray."+v+".dylib")
+			}
+			names = append(names, dir+"libbluray.dylib")
+		}
+		return names
 	}
-	return []string{"libbluray.so.2", "libbluray.so"}
+	for _, v := range versions {
+		names = append(names, "libbluray.so."+v)
+	}
+	return append(names, "libbluray.so")
 }
 
 func openLibrary(name string) (uintptr, error) {

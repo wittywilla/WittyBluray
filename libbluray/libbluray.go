@@ -141,7 +141,8 @@ type api struct {
 // cTitleInfo and cChapter are the leading fields of libbluray's
 // BLURAY_TITLE_INFO and BLURAY_TITLE_CHAPTER as its public header declares
 // them, laid out as a 64-bit C compiler does (which is why the loader is
-// only built for 64-bit targets). Only these fields are read.
+// only built for 64-bit targets). Only these fields are read. From 1.5.0
+// a chapter also has a name after clip_ref (see chapterStarts).
 type cTitleInfo struct {
 	idx          uint32
 	playlist     uint32
@@ -279,9 +280,7 @@ func (a *api) read(path, version string) (*Info, error) {
 		}
 		t := TitleInfo{Playlist: int(ti.playlist), Duration: float64(ti.duration) / 90000, Clips: int(ti.clipCount), Chapters: int(ti.chapterCount), Marks: int(ti.markCount), Angles: int(ti.angleCount)}
 		if ti.chapters != nil && ti.chapterCount > 0 && ti.chapterCount <= maxChapters {
-			for _, c := range chapterSlice(ti.chapters, int(ti.chapterCount)) {
-				t.ChapterStarts = append(t.ChapterStarts, float64(c.start)/90000)
-			}
+			t.ChapterStarts = chapterStarts(ti.chapters, int(ti.chapterCount), namedChapters(version))
 		}
 		if int64(i) == int64(main) {
 			info.Main = t.Playlist
