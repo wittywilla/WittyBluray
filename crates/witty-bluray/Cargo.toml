@@ -1,0 +1,28 @@
+[package]
+name = "witty-bluray"
+description = "Reads Blu-ray discs: playlists, clips, the disc's program, menus and subtitles, and which playlist is the film"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Loads an owner-installed libbluray at run time for a second opinion. The only unsafe code.
+libbluray = []
+
+[dependencies]
+witty-isofs.workspace = true
+witty-disc-session.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints.rust]
+# deny, not forbid: the libbluray feature allows it in that one module.
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
