@@ -1243,6 +1243,7 @@ name = "witty-bluray"
 version = "0.10.0"
 dependencies = [
  "cap",
+ "libc",
  "libloading",
  "miniz_oxide 0.9.1",
  "png",

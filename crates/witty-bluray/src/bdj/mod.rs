@@ -16,6 +16,7 @@
 //! sandbox confines a module's children), and its limits are watched from this side of the pipe.
 
 pub(crate) mod check;
+pub(crate) mod confine;
 pub(crate) mod host;
 pub(crate) mod limits;
 pub(crate) mod local;
@@ -27,6 +28,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 pub use check::{jdk_classes, missing_classes};
+pub use confine::confined;
 pub use host::{Event, Host, Options};
 pub use limits::{Limits, ProcUsage};
 pub use local::{JavaProbe, LocalJava, storage_key};

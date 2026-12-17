@@ -54,7 +54,7 @@ are; `runtime.jar` is embedded with `include_bytes!` and written to the cache fo
 | bdj/attack_test.go TestSandboxHolds | attack.rs::sandbox_holds |
 | bdj/platform_test.go TestPlatformCalls | platform.rs::platform_calls |
 | TestRefusedClasses | platform.rs::refused_classes |
-| bdj/confine_linux_test.go TestConfinedHasNoNetwork | not ported: pending the owner (BLU-046) |
+| bdj/confine_linux_test.go TestConfinedHasNoNetwork | tests::confine::confined_has_no_network (+ confined_has_its_own_ipc_and_user) |
 | helper/helper_test.go (TestNothingOpen, TestAnswersKeepPointersToFalse) | none: they test the helper process's call protocol and its JSON answers; there is no helper process in-process, and the guide's JSON shape is tested in player.rs. The helper had no Java tests. |
 | (new) the readers of `/proc`, `ps`, the Windows question; the watch's three limits; SHA-256 and the query escape; the storage key; finding Java; the glob | bdj.rs::proc_stat_and_status_are_read, ps_and_powershell_answers_are_read, limits_are_applied, the_process_can_be_looked_at, names_and_hashes_are_stable, storage_belongs_to_the_disc, java_is_found_where_told, globs_expand_whole_segments, a_program_that_is_not_java_cannot_run_bd_j |
 | (new) the session's Java seam through a launcher | session.rs::a_java_title_starts_follows_requests_and_gives_up, a_java_process_that_stops_on_screen_plays_the_feature, a_menu_that_keeps_closing_gives_way_to_the_feature, the_menu_key_stays_with_a_title_that_masks_it, java_that_cannot_start_is_said_and_the_disc_plays_without_it, closing_the_session_ends_java |
@@ -79,8 +79,8 @@ there is none (and print what was missing); with `WMS_REQUIRE_JAVA` set they fai
 
 ## Where Go and Rust differ on purpose
 
-- **No namespaces** (`confine_linux.go`, `confine_other.go`, `confine_linux_test.go`): dropped in API 7, where the host's sandbox confines
-  what a module starts. Also dropped with them: `Pdeathsig`. What replaces it: the runtime exits when its stdin closes, `Host`'s
+- **Namespaces** (`confine_linux.go`, `confine_other.go`, `confine_linux_test.go`): ported as `bdj/confine.rs` (Linux; elsewhere
+  `confine` does nothing, as `confine_other.go`). Not kept: `Pdeathsig`, which Linux sends when the starting thread ends. What replaces it: the runtime exits when its stdin closes, `Host`'s
   `Drop` ends the process, and on Unix the process leads a group of its own that closing takes down whole (`kill -KILL -- -pgid`);
   on Windows `taskkill /T /F` ends the tree. A host that is killed outright leaves Java to notice its pipe closing.
 - **Windows install folders**: Go listed vendor folder names under Program Files. Here every `<ProgramFiles>/*/*` and

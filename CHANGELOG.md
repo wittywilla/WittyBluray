@@ -18,7 +18,7 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 
 ### What changed for users
 
-- Java menus run in the module's own process for now, not in a process of their own. They are still off until an administrator turns them on and a Java is found. The Linux namespace confinement isn't ported yet; whether the server's sandbox takes its place is the owner's call.
+- Java menus run in the module's own process for now, not in a process of their own. They are still off until an administrator turns them on and a Java is found. On Linux they still run in namespaces of their own where the system allows them: no network, no shared IPC, only the server's own user.
 - A disc's saved Java scores start again: the Java storage key changed, and there is no migration in alpha.
 - JSON answers write `[]` where they wrote `null` for an empty list.
 - The session's timeline gives each playlist's segments. The old server's preroll, joins and holes for FFmpeg inputs have no place in the new contract and are gone.

@@ -38,7 +38,7 @@ figure); opening and ranking 2,000 playlists took about 48 ms in a release build
 | Decision | Why |
 |---|---|
 | libbluray is loaded only behind the crate feature `libbluray`, for the command line. The module is built without it. | A module cannot load a library. So the module has no second opinion and no libbluray setting. This is an open gap for the owner (parity row DVD-007). |
-| Java confinement by namespaces is **not ported, pending the owner** (`confine_linux.go`, BLU-046 `todo`). | The host sandbox is meant to confine what a module starts, but nothing here tests that it gives a disc's Java its own user, no network and no shared IPC on Linux. `tests::attack::sandbox_holds` proves only that the runtime itself stops file reads and writes outside its folder, outgoing connections and listening. The owner decides whether to port the namespaces or rely on the host. Until then, Java menus stay off unless an administrator turns them on. |
+| Java confinement by namespaces is ported (`bdj/confine.rs`, Go `confine_linux.go`): on Linux, user, network and IPC namespaces, only the server's own ids mapped, groups refused. | Parity, and security: the host sandbox may be off or weaker on some hosts, so the module keeps its own wall. Where unprivileged user namespaces are refused, Java runs as 0.9 did then and as on macOS, FreeBSD and Windows: its own process group, a minimal environment, limits watched from outside, the runtime's own checks (`bdj::confined()` says which). Go's death signal is not kept: Linux sends it when the starting *thread* ends, and the module opens discs on worker threads; the runtime ends when its stdin closes instead. The only `unsafe` outside the libbluray loader is this module's `pre_exec`. |
 | BD-J runs in the `main` process for now, through `bdj::LocalJava`. When the host's process-to-process socket lands, it moves to a second process `bdj`. | The manifest has one process until then. The session talks to Java through the `JavaLauncher` and `JavaHost` traits, so only a launcher changes. |
 | The BD-J storage key text changed (the same things are hashed, in Rust's `Debug` text). | A disc's saved Java scores start again. This is alpha: no migration. |
 | Test JARs are stored (not deflated), and the JAR reader reads stored, deflated and ZIP64 entries itself (`miniz_oxide` only inflates). | No ZIP crate is needed, and every length is checked against the file. |
@@ -65,7 +65,7 @@ the port maps. Fuzz targets run their seeds as ordinary tests; benchmarks are on
 | Navigator | [nav](port-map/nav.md) | 5 quirks, 2 fuzz tests and 1 new test; every quirks test is ported |
 | Session and guide | [session](port-map/session.md) | the player tests, 4 session tests from the old server, and new tests for locks, menu views, items and Java discs |
 | libbluray second opinion | [libbluray](port-map/libbluray.md) | 6 library tests and 2 cross-check tests, with the feature |
-| BD-J host | [bdj](port-map/bdj.md) | the BD-J, hostile, attack and platform tests; the namespace test is dropped |
+| BD-J host | [bdj](port-map/bdj.md) | the BD-J, hostile, attack and platform tests; `TestConfinedHasNoNetwork` is `tests::confine::confined_has_no_network` |
 | Module routes, store, sources, prefs | [module](port-map/module.md) | the API tests, the sources tests, the data-with-module test, and `witty check --strict` and `witty test` for the routes and screens |
 | Command line | [cli](port-map/cli.md) | 9 new tests (Go had none) |
 | Disc check, `commands/`, `helper/`, the module's main | [diagnose](port-map/diagnose.md) | 12 engine tests and 4 module tests (Go had none); two Go tests of the helper wire have no counterpart |
@@ -104,7 +104,7 @@ WittyDisc's disc-settings and disc-names views are mounted with the routes and l
 
 - **The play address of server-built items (DSC-026, partial).** The page rows go to `/play/disc/wittybluray/{item}?mode=…` and carry it as `playRoute`; the film's row adds `&t=` from a resume point (`tests::rows_that_play_carry_play_route`). Library rows and item pages are built by the server, and the SDK has no hook yet for a module to give them `playRoute`. The `fx=` part waits for the disc settings view.
 
-- **Linux namespaces for Java (BLU-046):** not ported. Owner's decision (see Decisions).
+- **Linux namespaces for Java (BLU-046):** ported; the tests (`tests::confine`) run only on Linux and skip where unprivileged user namespaces are refused (Ubuntu 24.04 refuses them by default through AppArmor). Not yet seen run un-skipped.
 
 ## Windows handoff
 

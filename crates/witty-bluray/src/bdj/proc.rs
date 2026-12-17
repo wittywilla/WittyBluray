@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! Starting Java and ending it with whatever it started, without `unsafe`.
-//!
-//! There is no namespace confinement here: in API 7 the host's sandbox confines what a module
-//! starts, so the Linux-only `confine` of the Go engine is dropped (see docs/port-map/bdj.md).
+//! Starting Java and ending it with whatever it started. On Linux it is confined in namespaces of its
+//! own where the system allows them (see `confine`).
 
 use std::process::{Child, Command};
 
@@ -40,6 +38,7 @@ pub(crate) fn java_command(path: &std::path::Path, args: &[String]) -> Command {
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
+    super::confine::confine(&mut cmd);
     hide(&mut cmd);
     cmd
 }

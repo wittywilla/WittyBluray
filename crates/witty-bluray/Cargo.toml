@@ -25,6 +25,10 @@ png = { version = "0.18", default-features = false }
 libloading = { version = "0.9", optional = true }
 miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# The Linux namespaces round a disc's Java (bdj/confine.rs).
+libc = "0.2"
+
 [dev-dependencies]
 # Counts the bytes the memory budget test allocates (tests/memory_budget.rs).
 cap = { version = "0.1", features = ["stats"] }

@@ -6,6 +6,8 @@
 mod attack;
 mod bdj;
 mod bluray;
+#[cfg(target_os = "linux")]
+mod confine;
 mod crosscheck;
 mod diagnose;
 mod export_synth;
