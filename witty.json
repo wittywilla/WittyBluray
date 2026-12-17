@@ -2,7 +2,7 @@
   "$schema": "https://schemas.wittymediaserver.com/module/7/manifest.json",
   "id": "wittybluray",
   "name": "WittyBluray",
-  "version": "0.7.0",
+  "version": "0.10.0",
   "publisher": "wittywilla",
   "license": "AGPL-3.0-or-later",
   "repo": "wittywilla/WittyBluray",

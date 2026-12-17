@@ -1240,7 +1240,7 @@ dependencies = [
 
 [[package]]
 name = "witty-bluray"
-version = "0.7.0"
+version = "0.10.0"
 dependencies = [
  "cap",
  "libloading",
@@ -1299,7 +1299,7 @@ dependencies = [
 
 [[package]]
 name = "wittybluray"
-version = "0.7.0"
+version = "0.10.0"
 dependencies = [
  "axum",
  "serde",
