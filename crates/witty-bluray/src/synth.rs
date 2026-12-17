@@ -1134,6 +1134,93 @@ pub fn zip_store(entries: &[(&str, &[u8])]) -> Vec<u8> {
     out
 }
 
+/// A ZIP64 archive of stored entries: every size and offset is given in the ZIP64 extra field
+/// (the plain fields hold 0xFFFFFFFF), and the directory ends with the ZIP64 record and locator
+/// (the plain end record's counts, size and offset are saturated too).
+pub fn zip64_store(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let le64 = |v: u64| v.to_le_bytes().to_vec();
+    let le32 = |v: u32| v.to_le_bytes().to_vec();
+    let le16 = |v: u16| v.to_le_bytes().to_vec();
+    let (mut out, mut central) = (Vec::new(), Vec::new());
+    for (name, data) in entries {
+        let off = out.len() as u64;
+        let crc = crc32(data);
+        let local = cat(&[
+            &le32(0x0403_4b50),
+            &le16(45),
+            &le16(0),
+            &le16(0),
+            &le16(0),
+            &le16(0x21),
+            &le32(crc),
+            &le32(data.len() as u32),
+            &le32(data.len() as u32),
+            &le16(name.len() as u16),
+            &le16(0),
+            name.as_bytes(),
+            data,
+        ]);
+        out.extend(local);
+        // Id 1: uncompressed size, compressed size, header offset.
+        let extra = cat(&[&le16(1), &le16(24), &le64(data.len() as u64), &le64(data.len() as u64), &le64(off)]);
+        central.extend(cat(&[
+            &le32(0x0201_4b50),
+            &le16(45),
+            &le16(45),
+            &le16(0),
+            &le16(0),
+            &le16(0),
+            &le16(0x21),
+            &le32(crc),
+            &le32(0xffff_ffff),
+            &le32(0xffff_ffff),
+            &le16(name.len() as u16),
+            &le16(extra.len() as u16),
+            &le16(0),
+            &le16(0),
+            &le16(0),
+            &le32(0),
+            &le32(0xffff_ffff),
+            name.as_bytes(),
+            &extra,
+        ]));
+    }
+    let start = out.len() as u64;
+    let n = entries.len() as u64;
+    out.extend(&central);
+    let record = out.len() as u64;
+    out.extend(cat(&[
+        &le32(0x0606_4b50),
+        &le64(44),
+        &le16(45),
+        &le16(45),
+        &le32(0),
+        &le32(0),
+        &le64(n),
+        &le64(n),
+        &le64(central.len() as u64),
+        &le64(start),
+    ]));
+    out.extend(cat(&[&le32(0x0706_4b50), &le32(0), &le64(record), &le32(1)]));
+    out.extend(cat(&[
+        &le32(0x0605_4b50),
+        &le16(0xffff),
+        &le16(0xffff),
+        &le16(0xffff),
+        &le16(0xffff),
+        &le32(0xffff_ffff),
+        &le32(0xffff_ffff),
+        &le16(0),
+    ]));
+    out
+}
+
+/// Like [`syn_jar`], as a ZIP64 archive.
+pub fn syn_jar64(strs: &[&str], nums: &[i32]) -> Vec<u8> {
+    let class = syn_class(strs, nums);
+    zip64_store(&[("com/example/Menu.class", &class), ("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\n")])
+}
+
 /// Builds a JAR file holding one class whose constants are the given strings and whose one
 /// method pushes the given numbers. (Its entries are stored, not compressed.)
 pub fn syn_jar(strs: &[&str], nums: &[i32]) -> Vec<u8> {

@@ -33,8 +33,12 @@ Go files ported to `crates/witty-bluray/src/`: `heuristics.go` -> `heuristics.rs
   directory scan, central directory, local header, every length checked against the file) and
   inflates deflated entries with `miniz_oxide` (`default-features = false`, `with-alloc`), through
   `decompress_to_vec_with_limit`, keeping the partial output when the stream breaks. Stored and
-  deflated entries are read; ZIP64 is not (a JAR over 4 GiB or 65535 entries is skipped, and the
-  limits are far under that anyway). The limits are Go's: 32 jars, 16 MiB a jar, 48 MiB in all,
+  deflated entries are read. ZIP64 is read too (Go's `archive/zip` does): when the plain end
+  record is saturated, the ZIP64 locator (20 bytes before it) and record give the counts, directory
+  size and offset (the record is also found right before the locator when data lies in front of
+  the archive), and an entry's ZIP64 extra field gives its sizes and header offset, all bounded
+  like the rest. Tests: tests/zip64.rs (`zip64_archive_is_read`, `zip64_archive_with_data_in_front`,
+  `zip64_damage_is_skipped_not_followed`), built with `synth::zip64_store`/`syn_jar64`. The limits are Go's: 32 jars, 16 MiB a jar, 48 MiB in all,
   4 MiB a class, 96 MiB inflated, 20000 classes, 256 object files.
 - The abstract interpreter keeps Go's SWAP behaviour: `abs_arith` for that option yields `dst`,
   then `set(src, a)`, so both registers end up holding `a`. Kept on purpose (faithful port).
@@ -72,14 +76,21 @@ Go files ported to `crates/witty-bluray/src/`: `heuristics.go` -> `heuristics.rs
 | core LEFT: udf `udf_image`, `udf_image_of_ultra_hd_size` | filled in tests/udf.rs |
 | core LEFT: quirks `backup_and_layouts` (BDAV main), fuzz `fuzz_playlist`, `fuzz_disc`, `fuzz_movie_objects` (reach) | filled in tests/quirks/disc.rs, tests/fuzz/disc.rs |
 
+| crosscheck_test.go TestCrossCheckWithInstalledLibbluray | tests/crosscheck.rs `cross_check_with_installed_libbluray` (feature `libbluray`; prints a skip message when the library is absent) |
+| crosscheck_test.go TestHelperRankingCalls | tests/crosscheck.rs `helper_ranking_calls` (the helper is gone: the same ranking calls in process) |
+| (new) ZIP64 JAR reading | tests/zip64.rs `zip64_archive_is_read`, `zip64_archive_with_data_in_front`, `zip64_damage_is_skipped_not_followed` |
+
 The benchmarks (`BenchmarkOpenAndRank2000Playlists`, `BenchmarkRank2000Playlists`,
-`BenchmarkOpenImage2000Playlists`) are not ported; `large_disc_is_bounded` checks the growth of
-the time (4x the playlists must cost under 10x) and a bound on the 2,000-playlist time.
+`BenchmarkOpenImage2000Playlists`) are replaced by `crates/witty-bluray/tests/memory_budget.rs`
+(`stress_disc_memory_is_bounded`, run with `--features synth`): an integration test binary whose
+allocator is wrapped by `cap`, asserting a peak and a total for opening and ranking the
+2,000-playlist disc. The numbers and limits are in `docs/RUST-PORT.md`, "Budgets".
+`large_disc_is_bounded` checks the growth of the time (4x the playlists must cost under 10x) and a
+bound on the 2,000-playlist time.
 
 ## Left for later
 
 - `LEFT(nav)`: all filled in (see nav.md).
-- `TestCrossCheckWithInstalledLibbluray` (needs the libbluray bindings) and `TestHelperRankingCalls`
-  (needs the helper crate): neither exists in this workspace.
-- `large_disc_is_bounded` does not measure kept heap (Go read `runtime.MemStats`).
+- (done, see libbluray.md) `TestCrossCheckWithInstalledLibbluray` and `TestHelperRankingCalls`.
+- `large_disc_is_bounded` does not measure kept heap (Go read `runtime.MemStats`); the memory budget test does.
 - (done, see nav.md) the vm.md wrappers `Disc::load_menu`, `subtitles`, `text_subtitles`.

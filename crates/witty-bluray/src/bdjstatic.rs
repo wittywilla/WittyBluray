@@ -9,7 +9,7 @@
 //! its playlist, or keeps its strings scrambled, shows nothing here, and then the structure
 //! decides.
 //!
-//! JAR files are ZIP archives whose entries are stored or deflated. The directory is read here,
+//! JAR files are ZIP archives (ZIP64 too) whose entries are stored or deflated. The directory is read here,
 //! with every offset and length checked against the file; only a deflated entry needs
 //! `miniz_oxide`, which inflates into a buffer of a fixed limit.
 
@@ -244,7 +244,7 @@ pub(crate) fn playlist_numbers_in(s: &str) -> Vec<i32> {
 struct ZipFile {
     name: String,
     method: u16,
-    comp_size: u32,
+    comp_size: u64,
     /// Where its local header lies (the archive's own offset plus any data before the archive).
     header: i64,
 }
@@ -263,9 +263,15 @@ fn le32(b: &[u8], o: usize) -> Option<u32> {
     Some(u32::from_le_bytes(b.get(o..o.checked_add(4)?)?.try_into().ok()?))
 }
 
+fn le64(b: &[u8], o: usize) -> Option<u64> {
+    Some(u64::from_le_bytes(b.get(o..o.checked_add(8)?)?.try_into().ok()?))
+}
+
 impl<'a> Zip<'a> {
-    /// Reads the directory; `None` when the bytes are not a ZIP archive. ZIP64 archives (more than
-    /// 65535 entries or 4 GiB) are not read: a JAR the engine looks at is far smaller.
+    /// Reads the directory; `None` when the bytes are not a ZIP archive. ZIP64 is read too (the
+    /// locator and record that sit before the plain end record when a count or offset does not
+    /// fit it, and the ZIP64 extra field of an entry), every offset and length checked against the
+    /// bytes in hand.
     fn new(b: &'a [u8]) -> Option<Self> {
         let len = b.len();
         if len < 22 {
@@ -278,10 +284,24 @@ impl<'a> Zip<'a> {
         if end + 22 + comment > len {
             return None;
         }
-        let records = le16(b, end + 10)?;
-        let dir_size = i64::from(le32(b, end + 12)?);
-        let dir_off = i64::from(le32(b, end + 16)?);
-        let mut base = end as i64 - dir_size - dir_off;
+        let mut records = u64::from(le16(b, end + 10)?);
+        let mut dir_size = u64::from(le32(b, end + 12)?);
+        let mut dir_off = u64::from(le32(b, end + 16)?);
+        let mut dir_end = end;
+        let mut wide = false;
+        if records == 0xffff || dir_size == 0xffff_ffff || dir_off == 0xffff_ffff {
+            // The record says "see ZIP64": the locator sits right before it.
+            if let Some(at) = Self::end64_at(b, end) {
+                records = le64(b, at + 32)?;
+                dir_size = le64(b, at + 40)?;
+                dir_off = le64(b, at + 48)?;
+                dir_end = at;
+                wide = true;
+            }
+        }
+        let dir_size = i64::try_from(dir_size).ok()?;
+        let dir_off = i64::try_from(dir_off).ok()?;
+        let mut base = dir_end as i64 - dir_size - dir_off;
         let start = base + dir_off;
         if start < 0 || start >= len as i64 {
             return None;
@@ -297,11 +317,28 @@ impl<'a> Zip<'a> {
             files.push(f);
             o = next;
         }
-        // The count in the archive is 16 bits: only that much has to agree.
-        if (files.len() as u16) != records {
+        // Without ZIP64 the count in the archive is 16 bits: only that much has to agree.
+        let ok = if wide { files.len() as u64 == records } else { (files.len() as u16) == records as u16 };
+        if !ok {
             return None;
         }
         Some(Self { b, files })
+    }
+
+    /// Where the ZIP64 end record lies, found through the locator in the 20 bytes before the
+    /// plain end record. `None` when there is no locator or no record where it says.
+    fn end64_at(b: &[u8], end: usize) -> Option<usize> {
+        let loc = end.checked_sub(20)?;
+        if le32(b, loc)? != 0x0706_4b50 {
+            return None;
+        }
+        let off = usize::try_from(le64(b, loc + 8)?).ok()?;
+        if le32(b, off) == Some(0x0606_4b50) {
+            return Some(off);
+        }
+        // Data in front of the archive: the record ends just before the locator.
+        let at = loc.checked_sub(56)?;
+        (le32(b, at)? == 0x0606_4b50).then_some(at)
     }
 
     /// One central directory entry at `o`, and where the next begins.
@@ -310,17 +347,46 @@ impl<'a> Zip<'a> {
             return None;
         }
         let method = le16(b, o + 10)?;
-        let comp_size = le32(b, o + 20)?;
+        let mut comp_size = u64::from(le32(b, o + 20)?);
+        let uncomp_size = le32(b, o + 24)?;
         let name_len = usize::from(le16(b, o + 28)?);
-        let extra = usize::from(le16(b, o + 30)?);
+        let extra_len = usize::from(le16(b, o + 30)?);
         let comment = usize::from(le16(b, o + 32)?);
-        let header = i64::from(le32(b, o + 42)?);
+        let mut header = u64::from(le32(b, o + 42)?);
         let name = b.get(o + 46..o + 46 + name_len)?;
-        let next = o + 46 + name_len + extra + comment;
+        let extra_at = o + 46 + name_len;
+        let next = extra_at + extra_len + comment;
         if next > b.len() {
             return None;
         }
-        Some((ZipFile { name: String::from_utf8_lossy(name).into_owned(), method, comp_size, header: header + base }, next))
+        // The ZIP64 extra field (id 1) holds, in this order, only the values the plain fields
+        // gave up: sizes, then the header offset.
+        let (mut x, extra_end) = (extra_at, extra_at + extra_len);
+        while x + 4 <= extra_end {
+            let (id, size) = (le16(b, x)?, usize::from(le16(b, x + 2)?));
+            let (data, data_end) = (x + 4, (x + 4 + size).min(extra_end));
+            if id == 1 {
+                let mut p = data;
+                let mut take = || {
+                    let v = if p + 8 <= data_end { le64(b, p) } else { None };
+                    p += 8;
+                    v
+                };
+                if uncomp_size == 0xffff_ffff {
+                    take()?;
+                }
+                if comp_size == 0xffff_ffff {
+                    comp_size = take()?;
+                }
+                if header == 0xffff_ffff {
+                    header = take()?;
+                }
+                break;
+            }
+            x = data_end;
+        }
+        let header = i64::try_from(header).ok()?.checked_add(base)?;
+        Some((ZipFile { name: String::from_utf8_lossy(name).into_owned(), method, comp_size, header }, next))
     }
 
     /// The bytes of an entry, at most `limit` of them: stored or deflated. `None` for any other
@@ -337,7 +403,7 @@ impl<'a> Zip<'a> {
         if start > self.b.len() {
             return None;
         }
-        let end = start.saturating_add(f.comp_size as usize).min(self.b.len());
+        let end = start.saturating_add(usize::try_from(f.comp_size).unwrap_or(usize::MAX)).min(self.b.len());
         let data = &self.b[start..end];
         match f.method {
             0 => Some(data[..data.len().min(limit)].to_vec()),
