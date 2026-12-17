@@ -11,7 +11,7 @@
 mod bdj;
 mod encrypted;
 mod guide;
-mod layout;
+pub(crate) mod layout;
 mod menu;
 mod png;
 mod subs;

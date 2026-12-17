@@ -293,3 +293,19 @@ fn a_java_disc_says_so_and_plays_from_its_playlists() {
     assert!(s.info().notes[0].contains("Java is off"));
     assert_eq!(s.start(&Start::Disc).kind, "title");
 }
+
+/// Go's isHDR and the picture's height: HEVC with an HDR transfer or BT.2020 colours is HDR; the
+/// height comes from the playlist's video format.
+#[test]
+fn hdr_and_picture_height() {
+    use crate::mpls::Stream;
+    use crate::session::layout::{frame_size, is_hdr};
+    let hevc = |dr, cs| Stream { coding: 0x24, dynamic_range: dr, color_space: cs, ..Stream::default() };
+    assert!(is_hdr(&hevc(1, 0)));
+    assert!(is_hdr(&hevc(0, 2)));
+    assert!(!is_hdr(&hevc(0, 1)));
+    assert!(!is_hdr(&Stream { coding: 0x1b, dynamic_range: 1, ..Stream::default() }));
+    assert_eq!(frame_size(8).1, 2160);
+    assert_eq!(frame_size(6).1, 1080);
+    assert_eq!(frame_size(1).1, 480);
+}

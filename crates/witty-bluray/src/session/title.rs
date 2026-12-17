@@ -23,6 +23,7 @@ impl BluraySession {
         let it = &pl.items[st.item];
         let (audio_n, audio) = self.audio_for(it);
         let mut m = self.build_media(&laid, it, audio)?;
+        p.music = self.music_for(&pl, audio);
         m.still_sec = st.still_sec;
         let mut start = 0.0;
         if let Some(pi) = laid.find(st.item) {

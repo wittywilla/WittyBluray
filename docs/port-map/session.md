@@ -93,3 +93,13 @@ the test process (Go ran the engine's export test and read `expected.json`); the
   `PollBDJ`/`BDJFrame` behind `Bdj`, the `menu` action under `MenuCallMask`, the menu-exit counter.
 - Subtitle pictures and a real IG menu through a full disc are covered by the engine's own tests and the transfer tests; no
   synthetic disc here has a PG stream, so `Session::subtitles` is tested only for its errors.
+
+## WittyDisc 512a0e9: the contract's new fields
+
+- `Media.hdr` and `Media.pictureHeight`: set in `build_media` from the first video stream (Go's `isHDR`; the height
+  from the playlist's video format). Tone mapping and scaling are the host's, given these and the module's highest height.
+  Test: `tests/session.rs::hdr_and_picture_height`.
+- `Presentation.music`: a browsable slideshow's music kept in a sub-path, from `music_for` (`sub_path_media`, looping when
+  the sub-path repeats), for titles and menus. No synthetic disc has such a sub-path yet.
+- `SubEvent.outline`: a text subtitle's outline colour when its style has an outline.
+- `ButtonView.cmd`: dropped on purpose (debug only). `TitleView.wide`: covered by `TitleView.aspect`.

@@ -285,6 +285,7 @@ impl BluraySession {
         let laid = self.layout(&pl, Self::one_item(st));
         let (_, audio) = self.audio_for(it);
         let mut m = self.build_media(&laid, it, audio)?;
+        p.music = self.music_for(&pl, audio);
         p.kind = "menu".to_string();
         // A menu loops only if the disc's program plays it again when it ends; a menu that moves on by
         // itself (to the film, after a while) must get to.

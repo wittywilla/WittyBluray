@@ -48,6 +48,11 @@ impl Laid {
 }
 
 /// 480i, 576i and 1080i discs.
+/// Whether a picture is high dynamic range: HEVC with an HDR transfer, or the wide BT.2020 colours.
+pub(crate) fn is_hdr(v: &Stream) -> bool {
+    v.coding == 0x24 && (v.dynamic_range >= 1 || v.color_space == 2)
+}
+
 pub(crate) fn is_interlaced(it: &PlayItem) -> bool {
     matches!(it.video.first().map(|v| v.format), Some(1 | 2 | 4))
 }
@@ -181,8 +186,8 @@ impl BluraySession {
         if let Some(v) = it.video.first() {
             m.video = i64::from(v.pid);
         }
-        // A sound kept outside the main stream (a browsable slideshow's music) isn't in this media:
-        // see `sub_path_media`. The picture carries on without it.
+        // A sound kept outside the main stream (a browsable slideshow's music) isn't in this media: it
+        // is the presentation's `music`, from `music_for`.
         if let Some(a) = audio.filter(|a| a.entry_type == 1) {
             m.audio = i64::from(a.pid);
             m.token += &format!("-a{:x}", m.audio);
@@ -190,13 +195,26 @@ impl BluraySession {
         m.duration = laid.duration;
         m.deinterlace = is_interlaced(it);
         m.aspect = self.aspect_of(it).to_string();
+        if let Some(v) = it.video.first() {
+            m.hdr = is_hdr(v);
+            m.picture_height = frame_size(v.format).1;
+        }
         Ok(m)
     }
 
+    /// The music under a still picture or a browsable slideshow: the chosen audio stream when the disc
+    /// keeps it in a sub-path, as a second stream on its own clock. It plays again when it ends if
+    /// the sub-path says so.
+    pub(crate) fn music_for(&self, pl: &Playlist, audio: Option<&Stream>) -> Option<Media> {
+        let a = audio.filter(|a| a.entry_type != 1)?;
+        let (mut m, repeat) = self.sub_path_media(pl, a).ok()?;
+        m.r#loop = repeat;
+        Some(m)
+    }
+
     /// The clips of a sub-path as a stream of their own, for a stream kept outside the main path
-    /// (browsable slideshow music, for one), and whether it plays again when it ends. The contract's
-    /// `Media` carries one stream, so no presentation holds this yet: it is laid out for the day a
-    /// player can take a second one.
+    /// (browsable slideshow music, for one), and whether it plays again when it ends. A presentation
+    /// carries it as `music`, beside its `media`.
     pub fn sub_path_media(&self, pl: &Playlist, st: &Stream) -> Result<(Media, bool)> {
         let sp: &SubPath = pl.sub_paths.get(st.sub_path).ok_or_else(|| Error::other("the stream's sub-path is missing"))?;
         let mut parts = Vec::new();

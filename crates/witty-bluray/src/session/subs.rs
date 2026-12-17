@@ -125,6 +125,7 @@ impl BluraySession {
                 valign: y.v_align,
                 bold: y.bold,
                 italic: y.italic,
+                outline: if y.outline { hex_color(y.outline_color) } else { String::new() },
                 ..SubEvent::default()
             });
         }
