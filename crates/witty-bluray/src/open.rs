@@ -47,6 +47,14 @@ pub trait Source: Send + Sync {
     fn read_file(&self, name: &str, max: i64) -> Result<Vec<u8>>;
     /// Where a stream file's bytes lie.
     fn extents(&self, name: &str) -> Result<Vec<FileExtent>>;
+    /// Where a stream file's bytes lie for a reader outside the engine (a player's demuxer, the
+    /// host's transcoder): the file the offsets count in, and the file's bytes in order. A source
+    /// that cannot say more than `extents` does gives those, from the first extent's file.
+    fn place(&self, name: &str) -> Result<witty_disc_fs::Place> {
+        let ext = self.extents(name)?;
+        let source = ext.first().map(|e| e.path.clone()).unwrap_or_default();
+        Ok(witty_disc_fs::Place { source, extents: ext.iter().map(|e| witty_isofs::Extent::new(e.offset, e.length)).collect() })
+    }
     /// The names of the files in a folder of the disc, sorted.
     fn list(&self, dir: &str) -> Result<Vec<String>>;
     /// The path of every file of the disc, sorted.
@@ -132,6 +140,10 @@ impl Source for FsSource {
             None => e.path.clone(),
         };
         Ok(vec![FileExtent { path, offset: 0, length: e.size }])
+    }
+
+    fn place(&self, name: &str) -> Result<witty_disc_fs::Place> {
+        Ok(self.fs.place(name)?)
     }
 
     fn list(&self, dir: &str) -> Result<Vec<String>> {
@@ -847,6 +859,21 @@ impl Disc {
         let mut last = Error::other(format!("{name}: not on this disc"));
         for ext in self.layout.streams {
             match src.extents(&format!("{}/STREAM/{name}{ext}", self.layout.root)) {
+                Ok(out) => return Ok(out),
+                Err(e) => last = e,
+            }
+        }
+        Err(last)
+    }
+
+    /// Where a clip's stream file lies, as `DiscFs::place` says it: the file the offsets count in and
+    /// its extents, a part the disc does not record being a zero extent.
+    pub fn clip_place(&self, name: &str) -> Result<witty_disc_fs::Place> {
+        Self::check_clip_name(name)?;
+        let src = self.src()?;
+        let mut last = Error::other(format!("{name}: not on this disc"));
+        for ext in self.layout.streams {
+            match src.place(&format!("{}/STREAM/{name}{ext}", self.layout.root)) {
                 Ok(out) => return Ok(out),
                 Err(e) => last = e,
             }

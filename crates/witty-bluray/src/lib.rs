@@ -24,6 +24,7 @@ pub mod mpls;
 pub mod nav;
 pub mod open;
 pub mod pg;
+pub mod session;
 pub mod sound;
 #[cfg(any(test, feature = "synth"))]
 pub mod synth;
