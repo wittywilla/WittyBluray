@@ -21,6 +21,7 @@ witty-disc-session.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 
 [lints.rust]
 # deny, not forbid: the libbluray feature allows it in that one module.

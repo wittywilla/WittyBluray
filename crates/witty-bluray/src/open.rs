@@ -9,16 +9,17 @@
 //! Nothing is ever decrypted. An encrypted disc opens (so it can be described and refused with
 //! words) but `Disc::encrypted` is set, and whoever plays refuses it.
 
+use crate::bdjstatic::BDJHints;
 use crate::clpi::{Clip, parse_clip};
 use crate::consistency::Inconsistency;
 use crate::index::{Index, IndexObject, ObjectKind, parse_index};
 use crate::meta::DiscMeta;
 use crate::mobj::{MovieObject, parse_movie_objects};
 use crate::mpls::{AngleClip, Mark, PlayItem, Playlist, StnCache, Stream, parse_playlist_cached};
+use crate::sound::{Sounds, parse_sounds};
 use crate::ts::{ClipReader, PACKET_SIZE};
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
-use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -265,11 +266,11 @@ pub struct Disc {
     pub(crate) stn: StnCache,
     pub(crate) cons: OnceLock<Vec<Inconsistency>>,
     pub(crate) meta: OnceLock<Option<DiscMeta>>,
-    /// Placeholder for `BDJHints` (bdjstatic port): worked out once per disc.
-    pub bdj_hints: OnceLock<Option<Arc<dyn Any + Send + Sync>>>,
-    /// Placeholder for `Sounds` (sound port): worked out once per disc.
-    pub sounds: OnceLock<Option<Arc<dyn Any + Send + Sync>>>,
-    /// The main playlist's number (heuristics port), worked out once per disc.
+    /// What the static look at the BD-J programs found, worked out once per disc.
+    pub(crate) bdj_hints: OnceLock<Option<BDJHints>>,
+    /// The disc's button sounds, read once.
+    pub(crate) sounds: OnceLock<Option<Sounds>>,
+    /// The main playlist's number, worked out once per disc.
     pub main: OnceLock<Option<i32>>,
     pub(crate) sizes: OnceLock<Sizes>,
 }
@@ -803,6 +804,17 @@ impl Disc {
             }
         }
         (false, sampled)
+    }
+
+    /// The disc's button sounds (BDMV/AUXDATA/sound.bdmv); `None` when it has none.
+    pub fn sounds(&self) -> Option<&Sounds> {
+        self.sounds
+            .get_or_init(|| {
+                let src = self.source.as_deref()?;
+                let b = src.read_file(&format!("{}/AUXDATA/sound.bdmv", self.layout.root), MAX_STRUCTURE_BYTES).ok()?;
+                parse_sounds(&b).ok()
+            })
+            .as_ref()
     }
 
     /// Returns a playlist by number.
