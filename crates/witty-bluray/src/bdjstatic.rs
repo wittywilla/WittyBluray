@@ -241,8 +241,8 @@ pub(crate) fn playlist_numbers_in(s: &str) -> Vec<i32> {
 // ------------------------------------------------------------------------------------- ZIP
 
 /// One entry of a ZIP archive's central directory.
-struct ZipFile {
-    name: String,
+pub(crate) struct ZipFile {
+    pub(crate) name: String,
     method: u16,
     comp_size: u64,
     /// Where its local header lies (the archive's own offset plus any data before the archive).
@@ -250,9 +250,9 @@ struct ZipFile {
 }
 
 /// The directory of a ZIP archive held in memory.
-struct Zip<'a> {
+pub(crate) struct Zip<'a> {
     b: &'a [u8],
-    files: Vec<ZipFile>,
+    pub(crate) files: Vec<ZipFile>,
 }
 
 fn le16(b: &[u8], o: usize) -> Option<u16> {
@@ -272,7 +272,7 @@ impl<'a> Zip<'a> {
     /// locator and record that sit before the plain end record when a count or offset does not
     /// fit it, and the ZIP64 extra field of an entry), every offset and length checked against the
     /// bytes in hand.
-    fn new(b: &'a [u8]) -> Option<Self> {
+    pub(crate) fn new(b: &'a [u8]) -> Option<Self> {
         let len = b.len();
         if len < 22 {
             return None;
@@ -392,7 +392,7 @@ impl<'a> Zip<'a> {
     /// The bytes of an entry, at most `limit` of them: stored or deflated. `None` for any other
     /// method or a local header that is not where the directory says. A cut-short or damaged
     /// stream gives what could be read, as the class reader copes with that.
-    fn read(&self, f: &ZipFile, limit: usize) -> Option<Vec<u8>> {
+    pub(crate) fn read(&self, f: &ZipFile, limit: usize) -> Option<Vec<u8>> {
         let h = usize::try_from(f.header).ok()?;
         if le32(self.b, h)? != 0x0403_4b50 {
             return None;

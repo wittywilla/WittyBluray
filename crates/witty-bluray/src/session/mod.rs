@@ -18,7 +18,8 @@ mod subs;
 mod title;
 
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use witty_disc_fs::DiscFs;
@@ -27,7 +28,7 @@ use witty_disc_session::{
     Presentation, RefusalError, Session, Start, SubEvent, TitleInfo, plain_reason, stop_presentation,
 };
 
-pub use bdj::{BDJ_HEIGHT, BDJ_WIDTH, JavaEvent, JavaHost};
+pub use bdj::{BDJ_HEIGHT, BDJ_IDLE, BDJ_WIDTH, JavaEvent, JavaHost, JavaLauncher, JavaSink};
 pub use encrypted::scrambled;
 pub use guide::{Choice, Guide, MAX_OTHERS};
 
@@ -44,8 +45,20 @@ use layout::Laid;
 use menu::{Art, MenuState};
 
 /// Opens a disc for a session and refuses it if it is protected. `drive` says the disc is read
-/// straight from a drive, where a disc the engine can't open at all counts as unreadable.
+/// straight from a drive, where a disc the engine can't open at all counts as unreadable. No Java runs:
+/// a disc with Java titles plays from its playlists.
 pub fn open_session(fs: Box<dyn DiscFs>, drive: bool, prefs: Prefs) -> Result<BluraySession, BoxError> {
+    open_session_with(fs, drive, prefs, None)
+}
+
+/// As [`open_session`], with a way to start Java for the disc's applications (used when
+/// `Prefs::bdj` is on).
+pub fn open_session_with(
+    fs: Box<dyn DiscFs>,
+    drive: bool,
+    prefs: Prefs,
+    java: Option<Arc<dyn JavaLauncher>>,
+) -> Result<BluraySession, BoxError> {
     // The session looks at the disc's streams itself, before anything else is done with it.
     if scrambled(fs.as_ref()) {
         return Err(Box::new(RefusalError::new(CODE_PROTECTED, MSG_BLURAY_PROTECTED)));
@@ -74,11 +87,19 @@ pub fn open_session(fs: Box<dyn DiscFs>, drive: bool, prefs: Prefs) -> Result<Bl
             },
         },
     );
-    let mut s = BluraySession::new(disc, nav, prefs);
-    if s.prefs.angle > 0 {
-        s.nav.set_angle(s.prefs.angle as u32);
+    let mut core = Core::new(disc.clone(), nav, prefs);
+    if core.prefs.angle > 0 {
+        core.nav.set_angle(core.prefs.angle as u32);
     }
-    Ok(s)
+    if core.prefs.bdj && java.is_some() {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        core.bd.id = format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+        core.bd.link = Some(bdj::Link::new());
+    }
+    core.bd.launcher = java;
+    let core = Arc::new(Mutex::new(core));
+    core.lock().unwrap_or_else(|e| e.into_inner()).bd.me = Arc::downgrade(&core);
+    Ok(BluraySession { core, disc })
 }
 
 /// Opens a disc as a boxed session, as `Opener` does.
@@ -86,9 +107,14 @@ pub fn open(fs: Box<dyn DiscFs>, drive: bool, prefs: Prefs) -> Result<Box<dyn Se
     Ok(Box::new(open_session(fs, drive, prefs)?))
 }
 
-/// The opener a module's routes and a player take: it runs for many sessions at once.
+/// The opener a module's routes and a player take: it runs for many sessions at once. No Java runs.
 pub fn opener() -> Opener {
     Arc::new(open)
+}
+
+/// The opener of sessions that run a disc's Java applications through `java` when `Prefs::bdj` is on.
+pub fn opener_with_java(java: Arc<dyn JavaLauncher>) -> Opener {
+    Arc::new(move |fs, drive, prefs| Ok(Box::new(open_session_with(fs, drive, prefs, Some(java.clone()))?) as Box<dyn Session>))
 }
 
 /// A two-letter language as the disc's three letters: "" when it isn't a language known here.
@@ -136,8 +162,9 @@ fn same_playlist(a: &Option<Arc<Playlist>>, b: &Option<Arc<Playlist>>) -> bool {
     }
 }
 
-/// One opened Blu-ray.
-pub struct BluraySession {
+/// One opened Blu-ray, as the session works it: what the Java applications' events also reach
+/// through the lock of [`BluraySession`].
+pub(crate) struct Core {
     prefs: Prefs,
     disc: Arc<Disc>,
     nav: Nav,
@@ -167,11 +194,11 @@ pub struct BluraySession {
     /// The playlist the viewer asked for by number or from the guide. It presents as a title, with its
     /// chapters and a place to seek to, even when no title of the disc's index names it.
     asked: Option<Arc<Playlist>>,
-    /// The disc's Java applications: the seam the Java port fills.
+    /// The disc's Java applications.
     bd: bdj::BdjState,
 }
 
-impl BluraySession {
+impl Core {
     fn new(disc: Arc<Disc>, nav: Nav, prefs: Prefs) -> Self {
         Self {
             prefs,
@@ -197,17 +224,6 @@ impl BluraySession {
             asked: None,
             bd: bdj::BdjState::default(),
         }
-    }
-
-    /// The disc, for callers that want to look at it.
-    pub fn disc(&self) -> &Arc<Disc> {
-        &self.disc
-    }
-
-    /// The navigator, for tests that look at what the disc's own program does.
-    #[cfg(test)]
-    pub(crate) fn nav_mut(&mut self) -> &mut Nav {
-        &mut self.nav
     }
 
     /// What is showing, or a stop that says nothing has started.
@@ -340,12 +356,14 @@ impl BluraySession {
         match st.kind {
             StepKind::Stay => return self.cur(),
             StepKind::Stop => {
+                self.leave_bdj();
                 let r = st.reason.clone();
                 return self.stop(&r);
             }
             StepKind::Unsupported => return self.present_bdj(&st, rebuild),
             StepKind::Play => {}
         }
+        self.leave_bdj();
         if st.playlist.is_none() {
             return self.stop("There is nothing to play here.");
         }
@@ -408,9 +426,12 @@ impl BluraySession {
         p
     }
 
-    /// Plays what a Java title's own object says it plays, else the main feature: no Java runs
-    /// here. (The Java port starts the title's applications before this is reached when it can.)
+    /// Runs a Java title's applications when Java can run here. Otherwise plays what the title's own
+    /// object says it plays, else the main feature.
     fn present_bdj(&mut self, st: &Step, rebuild: bool) -> Presentation {
+        if let Some(p) = self.start_bdj_title(st) {
+            return p;
+        }
         let mut pl = None;
         if st.title >= 1
             && st.title != 0xffff
@@ -427,8 +448,12 @@ impl BluraySession {
             return self.stop(&r);
         };
         let mut st2 = self.nav.play_playlist(&pl, 0, 0);
-        st2.reason = if self.prefs.bdj {
+        st2.reason = if let (true, Some(e)) = (self.prefs.bdj, &self.bd.start_error) {
+            format!("This disc's menu is a Java program, and Java could not start ({e}). Playing the main feature.")
+        } else if self.prefs.bdj && self.bd.launcher.is_none() {
             "This disc's menu is a Java program, which this player doesn't run yet. Playing the main feature.".to_string()
+        } else if self.prefs.bdj {
+            "This disc's menu is a Java program that could not run. Playing the main feature.".to_string()
         } else {
             "This disc's menu is a Java program, and Java is off. Playing the main feature.".to_string()
         };
@@ -605,15 +630,22 @@ impl BluraySession {
     }
 }
 
-impl Session for BluraySession {
+impl Session for Core {
     fn info(&self) -> Info {
         let mut s = Self::info_of(&self.disc, self.main_number());
         if self.disc.bdj && self.bd.host.is_none() {
-            s.notes.push(if self.prefs.bdj {
-                "This disc's menus are Java programs, which this player doesn't run yet. It plays the disc's titles instead.".to_string()
-            } else {
-                "This disc's menus are Java programs, and Java is off. It plays the disc's titles instead.".to_string()
-            });
+            if !self.prefs.bdj {
+                s.notes.push("This disc's menus are Java programs, and Java is off. It plays the disc's titles instead.".to_string());
+            } else if self.bd.launcher.is_none() {
+                s.notes.push(
+                    "This disc's menus are Java programs, which this player doesn't run yet. It plays the disc's titles instead."
+                        .to_string(),
+                );
+            } else if let Some(e) = &self.bd.start_error {
+                s.notes.push(format!(
+                    "This disc's menus are Java programs, and Java could not start ({e}). It plays the disc's titles instead."
+                ));
+            }
         }
         s
     }
@@ -667,18 +699,17 @@ impl Session for BluraySession {
     }
 
     fn bdj(&self) -> Option<Arc<dyn Bdj>> {
-        self.bd.poll.clone()
+        self.bd.link.clone().map(|l| l as Arc<dyn Bdj>)
     }
 
     fn close(&mut self) -> Result<(), BoxError> {
-        self.bd.host = None;
-        self.bd.poll = None;
+        self.close_bdj();
         self.disc.close()?;
         Ok(())
     }
 }
 
-impl BluraySession {
+impl Core {
     fn main_number(&self) -> Option<i32> {
         Some(self.rank().main)
     }
@@ -712,9 +743,160 @@ impl BluraySession {
 }
 
 #[cfg(test)]
-impl BluraySession {
+impl Core {
     /// Makes a presentation the one showing, for tests of the menu's keys.
     pub(crate) fn current_for_test(&mut self, p: Presentation) {
         self.current = Some(p);
+    }
+}
+
+/// One opened Blu-ray. The disc's Java applications act on it from a thread of their own, so the
+/// session's state sits behind a lock that its methods and that thread take in turn.
+pub struct BluraySession {
+    core: Arc<Mutex<Core>>,
+    disc: Arc<Disc>,
+}
+
+impl BluraySession {
+    fn lock(&self) -> MutexGuard<'_, Core> {
+        self.core.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Runs something on the session's state, and shows a player what it did.
+    fn with<R>(&self, f: impl FnOnce(&mut Core) -> R) -> R {
+        let mut c = self.lock();
+        if let Some(l) = &c.bd.link {
+            l.touch();
+        }
+        let r = f(&mut c);
+        c.publish();
+        r
+    }
+
+    /// The disc, for callers that want to look at it.
+    pub fn disc(&self) -> &Arc<Disc> {
+        &self.disc
+    }
+
+    /// The engine's ranking of the disc in a form for a window. It is built once.
+    pub fn guide(&mut self) -> Guide {
+        self.with(|c| c.guide())
+    }
+
+    /// Plays one of the guide's choices.
+    pub fn choose(&mut self, id: &str) -> Result<Presentation, RefusalError> {
+        self.with(|c| c.choose(id))
+    }
+
+    /// The clips of a sub-path as a stream of their own, for a stream kept outside the main path
+    /// (browsable slideshow music, for one), and whether it plays again when it ends.
+    pub fn sub_path_media(&self, pl: &crate::mpls::Playlist, st: &crate::mpls::Stream) -> crate::Result<(witty_disc_session::Media, bool)> {
+        self.lock().sub_path_media(pl, st)
+    }
+
+    /// What Java and its applications printed lately, and what the session said about them.
+    pub fn java_log(&self) -> Vec<String> {
+        self.lock().bd.link.as_ref().map(|l| l.log()).unwrap_or_default()
+    }
+}
+
+impl Drop for BluraySession {
+    fn drop(&mut self) {
+        self.lock().close_bdj();
+    }
+}
+
+impl Session for BluraySession {
+    fn info(&self) -> Info {
+        self.lock().info()
+    }
+    fn start(&mut self, how: &Start) -> Presentation {
+        self.with(|c| c.start(how))
+    }
+    fn current(&self) -> Presentation {
+        self.lock().current()
+    }
+    fn do_action(&mut self, a: Action) -> Presentation {
+        self.with(|c| c.do_action(a))
+    }
+    fn locate(&mut self, sec: f64) -> Result<Location, BoxError> {
+        self.lock().locate(sec)
+    }
+    fn art(&mut self, art: i64, kind: &str, n: i64, f: i64) -> Option<Vec<u8>> {
+        self.lock().art(art, kind, n, f)
+    }
+    fn sound(&mut self, id: i64) -> Option<Vec<u8>> {
+        self.lock().sound(id)
+    }
+    fn subtitles(&mut self, ttn: i64, n: i64, from: f64, to: f64) -> Result<Vec<SubEvent>, BoxError> {
+        self.lock().subtitles(ttn, n, from, to)
+    }
+    fn sub_pic(&mut self, key: &str) -> Option<Vec<u8>> {
+        self.lock().sub_pic(key)
+    }
+    fn bdj(&self) -> Option<Arc<dyn Bdj>> {
+        self.lock().bdj()
+    }
+    fn close(&mut self) -> Result<(), BoxError> {
+        self.lock().close()
+    }
+}
+
+/// The navigator behind the session's lock, for tests that look at what the disc's own program does.
+#[cfg(test)]
+pub(crate) struct NavGuard<'a>(MutexGuard<'a, Core>);
+
+#[cfg(test)]
+impl std::ops::Deref for NavGuard<'_> {
+    type Target = Nav;
+    fn deref(&self) -> &Nav {
+        &self.0.nav
+    }
+}
+
+#[cfg(test)]
+impl std::ops::DerefMut for NavGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Nav {
+        &mut self.0.nav
+    }
+}
+
+#[cfg(test)]
+impl BluraySession {
+    /// The session's state, for tests that reach into it.
+    pub(crate) fn core(&self) -> MutexGuard<'_, Core> {
+        self.lock()
+    }
+
+    pub(crate) fn nav_mut(&self) -> NavGuard<'_> {
+        NavGuard(self.lock())
+    }
+
+    /// Makes a presentation the one showing, for tests of the menu's keys.
+    pub(crate) fn current_for_test(&mut self, p: Presentation) {
+        self.lock().current_for_test(p);
+    }
+
+    /// Gives the session running applications of a host of the test's own.
+    pub(crate) fn attach_java(&mut self, host: Arc<dyn JavaHost>) {
+        let mut c = self.lock();
+        if c.bd.link.is_none() {
+            c.bd.link = Some(bdj::Link::new());
+        }
+        c.bd.host = Some(host.clone());
+        if let Some(l) = &c.bd.link {
+            l.set_host(Some(host));
+        }
+    }
+
+    /// Says the applications are on screen (or not): their graphics plane goes over the current
+    /// presentation, and the viewer's keys go to them.
+    pub(crate) fn java_on_screen(&mut self, on: bool) {
+        self.lock().java_on_screen(on);
+    }
+
+    /// Carries out what an application asked for.
+    pub(crate) fn java_event(&mut self, e: &JavaEvent) {
+        self.with(|c| c.bdj_event(e));
     }
 }

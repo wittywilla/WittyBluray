@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use witty_disc_session::{Extent, Location, Media, new_media};
 
-use super::BluraySession;
+use super::Core;
 use crate::mpls::{PlayItem, Playlist, Stream, SubPath};
 use crate::vm::{PSR_ANGLE, PSR_AUDIO};
 use crate::{Error, Result};
@@ -68,7 +68,7 @@ pub(crate) fn frame_size(format: i32) -> (i64, i64) {
     }
 }
 
-impl BluraySession {
+impl Core {
     /// Puts a playlist's items on one timeline, each starting at the entry point at or before its IN
     /// time. `only` picks one item.
     pub(crate) fn layout(&self, pl: &Arc<Playlist>, only: Option<usize>) -> Laid {

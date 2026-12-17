@@ -6,7 +6,7 @@
 
 use witty_disc_session::SubEvent;
 
-use super::BluraySession;
+use super::Core;
 use super::layout::PlayedItem;
 use crate::graphics::Rgba;
 use crate::mpls::{Playlist, Stream, SubPlayItem};
@@ -25,7 +25,7 @@ fn hex_color(c: Rgba) -> String {
     if c.a == 0 { String::new() } else { format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b) }
 }
 
-impl BluraySession {
+impl Core {
     /// The subtitle events (text subtitles and sub-paths) of stream `n` that overlap `[from, to]`
     /// seconds of playlist `ttn`.
     pub(crate) fn subtitle_events(&mut self, ttn: i64, n: i64, from: f64, to: f64) -> Result<Vec<SubEvent>> {

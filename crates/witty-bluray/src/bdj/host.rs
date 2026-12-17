@@ -1,0 +1,602 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 WittyWilla and contributors
+
+//! One running Java process with one disc's applications, and the pipe protocol it speaks.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, channel, sync_channel};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use super::limits::{self, Limits, Watch};
+use super::{HEIGHT, Java, WIDTH, jvm_args, proc, write_runtime};
+use crate::bdjo::{BDJObject, safe_name};
+use crate::open::Disc;
+use crate::vm::Registers;
+use crate::{Error, Result};
+
+/// Something the applications asked for: play, stop, pause, resume, seek, rate, video, sound, psr, gpr,
+/// title, appstarted, appfailed, appdestroyed, limit, exit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Event {
+    /// What was asked for.
+    pub kind: String,
+    /// Its arguments, as text.
+    pub args: Vec<String>,
+}
+
+/// What hears the process: all of it may be called from threads of the host's own.
+type OnEvent = Box<dyn Fn(Event) + Send + Sync>;
+type OnFrame = Box<dyn Fn(i64) + Send + Sync>;
+type OnLog = Box<dyn Fn(&str) + Send + Sync>;
+type OnExit = Box<dyn Fn(Option<String>, bool) + Send + Sync>;
+
+/// What starts a host.
+pub struct Options {
+    /// The Java to run.
+    pub java: Java,
+    /// Holds the runtime's jar.
+    pub cache_dir: PathBuf,
+    /// This session's: the disc's program files and temporary area, removed on close.
+    pub work_dir: PathBuf,
+    /// The disc's storage for high scores and bookmarks, kept between sessions.
+    pub persist_dir: PathBuf,
+    /// Hears what the applications ask for.
+    pub on_event: Option<OnEvent>,
+    /// Hears the number of each new picture.
+    pub on_frame: Option<OnFrame>,
+    /// Hears what the process prints.
+    pub log: Option<OnLog>,
+    /// Ends the process when it uses too much; `None` means [`Limits::default`].
+    pub limits: Option<Limits>,
+    /// Hears how the process ended, once it has. `stopped` means `close` asked it to go; otherwise
+    /// it ended by itself, or sent something it shouldn't.
+    pub on_exit: Option<OnExit>,
+}
+
+impl Options {
+    /// Options with nothing listening.
+    pub fn new(java: Java, cache_dir: PathBuf, work_dir: PathBuf, persist_dir: PathBuf) -> Self {
+        Options { java, cache_dir, work_dir, persist_dir, on_event: None, on_frame: None, log: None, limits: None, on_exit: None }
+    }
+}
+
+#[derive(Default)]
+struct Shared {
+    /// RGBA, not premultiplied.
+    frame: Vec<u8>,
+    version: i64,
+    changes: i64,
+    png: Option<(Vec<u8>, i64)>,
+    ready: bool,
+    done: bool,
+}
+
+enum Msg {
+    Line(String),
+    Quit,
+}
+
+struct Inner {
+    o: Options,
+    tx: SyncSender<Msg>,
+    sh: Mutex<Shared>,
+    cv: Condvar,
+    /// `close` was called before the process ended by itself.
+    closed: AtomicBool,
+    ended: AtomicBool,
+    kill: Mutex<Option<Sender<()>>>,
+    watch_stop: Mutex<Option<Sender<()>>>,
+}
+
+/// One running Java process with one disc's applications. Dropping it ends the process.
+pub struct Host {
+    i: Arc<Inner>,
+    pid: u32,
+}
+
+/// Log limits: a disc's own printing costs it, not the host. Past the rate the pipe is read slowly,
+/// which holds the disc's next print back.
+const LOG_LINES_PER_SECOND: usize = 100;
+const LOG_LINE_MAX: usize = 4 << 10;
+/// Nothing real sends more than a few messages a second. Reading a flood slowly holds back the
+/// disc that sends it, and the host's other work goes on.
+const LINK_WINDOW: Duration = Duration::from_millis(100);
+const LINES_PER_WINDOW: usize = 500;
+/// The longest line the runtime may send.
+const LINE_MAX: usize = 64 << 10;
+
+impl Inner {
+    fn lock(&self) -> MutexGuard<'_, Shared> {
+        self.sh.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn logf(&self, s: &str) {
+        if let Some(l) = &self.o.log {
+            l(s);
+        }
+    }
+
+    fn notify(&self) {
+        self.cv.notify_all();
+    }
+
+    /// `close`, or the process having ended by itself; whichever came first says how it ended.
+    fn end(&self) {
+        if self.ended.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let _ = self.tx.try_send(Msg::Quit);
+        self.watch_stop.lock().unwrap_or_else(|e| e.into_inner()).take();
+        // The reaper kills it after a moment's grace if it has not gone.
+        if let Some(k) = self.kill.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = k.send(());
+        }
+    }
+}
+
+impl Host {
+    /// Exports the disc's program files and starts Java. Returns when the runtime answers.
+    pub fn start(d: &Disc, o: Options) -> Result<Host> {
+        let jar = write_runtime(&o.cache_dir)?;
+        let (vfs, tmp) = (o.work_dir.join("vfs"), o.work_dir.join("tmp"));
+        for p in [&vfs, &tmp, &o.persist_dir] {
+            std::fs::create_dir_all(p)?;
+        }
+        d.export_program(&vfs, 1 << 30).map_err(|e| Error::other(format!("reading the disc's program: {e}")))?;
+        let mut args = jvm_args(&jar);
+        args.push(format!("-Djava.io.tmpdir={}", tmp.display()));
+        args.extend([
+            "witty.bdj.Main".to_string(),
+            vfs.display().to_string(),
+            o.persist_dir.display().to_string(),
+            tmp.display().to_string(),
+        ]);
+        let mut cmd = proc::java_command(&o.java.path, &args);
+        cmd.current_dir(&tmp).env_clear().envs(proc::minimal_env());
+        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = cmd.spawn()?;
+        let pid = child.id();
+        let stdin = child.stdin.take().ok_or_else(|| Error::other("no pipe to the runtime"))?;
+        let stdout = child.stdout.take().ok_or_else(|| Error::other("no pipe from the runtime"))?;
+        let stderr = child.stderr.take().ok_or_else(|| Error::other("no pipe from the runtime"))?;
+        let (tx, rx) = sync_channel::<Msg>(8192);
+        let (ktx, krx) = channel::<()>();
+        let (wtx, wrx) = channel::<()>();
+        let limits = o.limits.unwrap_or_default();
+        let work_dir = o.work_dir.clone();
+        let i = Arc::new(Inner {
+            o,
+            tx,
+            sh: Mutex::new(Shared { frame: vec![0; WIDTH * HEIGHT * 4], ..Shared::default() }),
+            cv: Condvar::new(),
+            closed: AtomicBool::new(false),
+            ended: AtomicBool::new(false),
+            kill: Mutex::new(Some(ktx)),
+            watch_stop: Mutex::new(Some(wtx)),
+        });
+        let h = Host { i: i.clone(), pid };
+        // The process: ended on request, after a moment's grace, with what it started.
+        {
+            let i = i.clone();
+            std::thread::spawn(move || reap(child, krx, &i, &work_dir));
+        }
+        {
+            let i = i.clone();
+            std::thread::spawn(move || drain_log(&i, stderr));
+        }
+        std::thread::spawn(move || write_pipe(stdin, rx));
+        {
+            let i = i.clone();
+            std::thread::spawn(move || watch(&i, pid, limits, wrx));
+        }
+        {
+            let i = i.clone();
+            std::thread::spawn(move || read_pipe(&i, stdout));
+        }
+        // ready returns when the runtime answers.
+        let end = Instant::now() + Duration::from_secs(30);
+        let mut g = h.i.lock();
+        loop {
+            if g.ready {
+                drop(g);
+                return Ok(h);
+            }
+            if g.done {
+                drop(g);
+                return Err(Error::other("the Java runtime exited at once"));
+            }
+            let Some(left) = end.checked_duration_since(Instant::now()) else {
+                drop(g);
+                h.close();
+                return Err(Error::other("the Java runtime did not start in time"));
+            };
+            g = h.i.cv.wait_timeout(g, left).unwrap_or_else(|e| e.into_inner()).0;
+        }
+    }
+
+    /// The process's id.
+    pub fn pid(&self) -> u32 {
+        self.pid
+    }
+
+    /// Counts the frames so far.
+    pub fn version(&self) -> i64 {
+        self.i.lock().version
+    }
+
+    /// Wakes whoever waits in [`Host::wait_change`]: something other than the picture changed.
+    pub fn kick(&self) {
+        self.i.lock().changes += 1;
+        self.i.notify();
+    }
+
+    /// The change count now (it moves with every picture and every `kick`).
+    pub fn changes(&self) -> i64 {
+        self.i.lock().changes
+    }
+
+    /// Returns a change count newer than `since`, or `since` when the wait runs out.
+    pub fn wait_change(&self, since: i64, max: Duration) -> i64 {
+        let end = Instant::now() + max;
+        let mut g = self.i.lock();
+        loop {
+            if g.changes != since {
+                return g.changes;
+            }
+            if g.done {
+                return since;
+            }
+            let Some(left) = end.checked_duration_since(Instant::now()) else { return since };
+            g = self.i.cv.wait_timeout(g, left).unwrap_or_else(|e| e.into_inner()).0;
+        }
+    }
+
+    /// The graphics plane as it stands now, as PNG, with the picture's number.
+    pub fn png(&self) -> (Vec<u8>, i64) {
+        let mut g = self.i.lock();
+        if let Some((b, v)) = &g.png
+            && *v == g.version
+        {
+            return (b.clone(), *v);
+        }
+        let mut out = Vec::with_capacity(WIDTH * HEIGHT / 8);
+        let mut enc = png::Encoder::new(&mut out, WIDTH as u32, HEIGHT as u32);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.set_compression(png::Compression::Fast);
+        if let Ok(mut w) = enc.write_header() {
+            let _ = w.write_image_data(&g.frame);
+            let _ = w.finish();
+        }
+        let v = g.version;
+        g.png = Some((out.clone(), v));
+        (out, v)
+    }
+
+    /// Reads one pixel of the plane (for tests): r, g, b, a.
+    pub fn pixel(&self, x: usize, y: usize) -> (u8, u8, u8, u8) {
+        let g = self.i.lock();
+        let o = (y * WIDTH + x) * 4;
+        (g.frame[o], g.frame[o + 1], g.frame[o + 2], g.frame[o + 3])
+    }
+
+    /// Queues one line for the runtime.
+    pub fn send(&self, line: &str) {
+        if self.i.tx.try_send(Msg::Line(line.to_string())).is_err() {
+            self.i.logf("the link to the BD-J runtime is full; a message was lost");
+        }
+    }
+
+    /// Sends every register, so the applications start from the player's state.
+    pub fn sync(&self, r: &Registers) {
+        for (i, v) in r.psr.iter().enumerate() {
+            self.send(&format!("psr {i} {v}"));
+        }
+        for (i, v) in r.gpr.iter().enumerate() {
+            if *v != 0 {
+                self.send(&format!("gpr {i} {v}"));
+            }
+        }
+    }
+
+    /// Ends what is running and starts a title's applications.
+    pub fn start_title(&self, title: i64, o: &BDJObject) {
+        self.send("stopapps");
+        self.send(&format!("title {title}"));
+        for c in &o.cache {
+            if safe(&c.name) {
+                self.send(&format!("cache {}", c.name));
+            }
+        }
+        for a in &o.apps {
+            if !safe(&a.base_dir) {
+                continue;
+            }
+            let mut line = format!("app {} {} {} {} {} {}", a.org, a.id, a.control, a.priority, a.base_dir, query_escape(&a.initial_class));
+            for p in &a.params {
+                line.push(' ');
+                line.push_str(&query_escape(p));
+            }
+            self.send(&line);
+        }
+        self.send("start");
+    }
+
+    /// Whether the process has ended.
+    pub fn is_done(&self) -> bool {
+        self.i.lock().done
+    }
+
+    /// Waits for the process to end, for as long as `max`; true when it has.
+    pub fn wait_done(&self, max: Duration) -> bool {
+        let end = Instant::now() + max;
+        let mut g = self.i.lock();
+        while !g.done {
+            let Some(left) = end.checked_duration_since(Instant::now()) else { return false };
+            g = self.i.cv.wait_timeout(g, left).unwrap_or_else(|e| e.into_inner()).0;
+        }
+        true
+    }
+
+    /// Ends the process and removes the session's files.
+    pub fn close(&self) {
+        self.i.closed.store(true, Ordering::SeqCst);
+        self.i.end();
+    }
+
+    /// The processor time and memory the process has now, for the diagnostic.
+    pub fn usage(&self) -> Option<limits::ProcUsage> {
+        limits::usage(self.pid)
+    }
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+/// Names that go on a line unescaped.
+fn safe(s: &str) -> bool {
+    safe_name(s) && s.len() <= 32
+}
+
+/// Escapes text as a query string does: letters, digits and `-_.~` stay, a space is `+`.
+pub(crate) fn query_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// Owns the process: waits for it to end, or for the request to end it.
+fn reap(mut child: std::process::Child, krx: Receiver<()>, i: &Arc<Inner>, work_dir: &std::path::Path) {
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break Ok(s),
+            Err(e) => break Err(e),
+            Ok(None) => {}
+        }
+        match krx.recv_timeout(Duration::from_millis(20)) {
+            Err(RecvTimeoutError::Timeout) => {}
+            Ok(()) | Err(RecvTimeoutError::Disconnected) => {
+                // `end` was called: it has half a second to leave by itself after "quit".
+                let until = Instant::now() + Duration::from_millis(500);
+                while Instant::now() < until && matches!(child.try_wait(), Ok(None)) {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                proc::kill_tree(&mut child);
+                break child.wait();
+            }
+        }
+    };
+    let _ = std::fs::remove_dir_all(work_dir);
+    let stopped = i.closed.load(Ordering::SeqCst);
+    let err = match status {
+        Ok(s) if s.success() => None,
+        Ok(s) => Some(s.to_string()),
+        Err(e) => Some(e.to_string()),
+    };
+    // The process is gone: so is whatever reads it.
+    {
+        let mut g = i.lock();
+        g.done = true;
+    }
+    i.notify();
+    i.ended.store(true, Ordering::SeqCst);
+    if let Some(f) = &i.o.on_exit {
+        f(err, stopped);
+    }
+}
+
+fn write_pipe(mut w: std::process::ChildStdin, rx: Receiver<Msg>) {
+    while let Ok(m) = rx.recv() {
+        match m {
+            Msg::Line(l) => {
+                if w.write_all(l.as_bytes()).and_then(|()| w.write_all(b"\n")).and_then(|()| w.flush()).is_err() {
+                    return;
+                }
+            }
+            Msg::Quit => {
+                let _ = w.write_all(b"quit\n");
+                let _ = w.flush();
+                return;
+            }
+        }
+    }
+}
+
+fn drain_log(i: &Inner, r: impl Read) {
+    let mut br = BufReader::with_capacity(16 << 10, r);
+    let mut window = Instant::now();
+    let mut lines = 0usize;
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        // At most one buffer of a line is kept; the rest of a long line is thrown away.
+        match br.by_ref().take(LOG_LINE_MAX as u64).read_until(b'\n', &mut buf) {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {}
+        }
+        if buf.last() != Some(&b'\n') {
+            let mut skip = Vec::new();
+            let _ = br.read_until(b'\n', &mut skip); // a very long line: its end is not kept
+        }
+        if window.elapsed() >= Duration::from_secs(1) {
+            window = Instant::now();
+            lines = 0;
+        }
+        lines += 1;
+        if lines <= LOG_LINES_PER_SECOND {
+            i.logf(String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']));
+        } else {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+/// Reads one line of at most 64 KB, without its end; `None` at the end of the pipe, `Err` when the
+/// line is too long.
+fn read_line(br: &mut BufReader<impl Read>, buf: &mut Vec<u8>) -> std::io::Result<Option<String>> {
+    buf.clear();
+    let n = br.by_ref().take(LINE_MAX as u64 + 1).read_until(b'\n', buf)?;
+    if n == 0 {
+        return Ok(None);
+    }
+    if buf.last() != Some(&b'\n') {
+        if n > LINE_MAX {
+            return Err(std::io::Error::other("a line too long"));
+        }
+        return Ok(None); // the pipe ended in the middle of a line
+    }
+    Ok(Some(String::from_utf8_lossy(buf).trim_end_matches(['\r', '\n']).to_string()))
+}
+
+/// Handles everything the runtime sends. It is the trust boundary on this side: a disc controls what
+/// comes down this pipe, so sizes are checked before anything is read, and nonsense ends the process.
+fn read_pipe(i: &Arc<Inner>, r: impl Read) {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| read_loop(i, r)));
+    if res.is_err() {
+        // What comes down this pipe is a disc's to choose: a bug it finds here ends this process,
+        // not the host.
+        i.logf("crashed reading from the runtime");
+    }
+    i.end();
+    // The process may still be going down: `done` is set by whoever sees it gone, but nothing more
+    // will be read, so the readers of the picture are woken now.
+    i.notify();
+    if let Some(f) = &i.o.on_event {
+        f(Event { kind: "exit".into(), args: Vec::new() });
+    }
+}
+
+fn read_loop(i: &Arc<Inner>, r: impl Read) {
+    let mut br = BufReader::with_capacity(1 << 16, r);
+    let mut buf = Vec::new();
+    let mut row: Vec<u8> = Vec::new();
+    let mut window = Instant::now();
+    let mut lines = 0usize;
+    loop {
+        let line = match read_line(&mut br, &mut buf) {
+            Ok(Some(l)) => l,
+            Ok(None) => return,
+            Err(e) => {
+                i.logf(&format!("could not read from the runtime: {e}"));
+                return;
+            }
+        };
+        lines += 1;
+        if lines > LINES_PER_WINDOW {
+            if let Some(wait) = LINK_WINDOW.checked_sub(window.elapsed()) {
+                std::thread::sleep(wait);
+            }
+            window = Instant::now();
+            lines = 0;
+        }
+        let w: Vec<&str> = line.split(' ').collect();
+        match w[0] {
+            "ready" => {
+                i.lock().ready = true;
+                i.notify();
+            }
+            "log" => i.logf(line.strip_prefix("log ").unwrap_or("")),
+            "frame" => {
+                if w.len() != 5 {
+                    i.logf("bad frame message");
+                    return;
+                }
+                let n = |s: &str| s.parse::<i64>().unwrap_or(0);
+                let (x, y, fw, fh) = (n(w[1]), n(w[2]), n(w[3]), n(w[4]));
+                if x < 0 || y < 0 || fw <= 0 || fh <= 0 || x + fw > WIDTH as i64 || y + fh > HEIGHT as i64 {
+                    i.logf("bad frame size");
+                    return;
+                }
+                let (x, y, fw, fh) = (x as usize, y as usize, fw as usize, fh as usize);
+                row.resize(fw * 4, 0);
+                for j in 0..fh {
+                    if br.read_exact(&mut row).is_err() {
+                        return;
+                    }
+                    let mut g = i.lock();
+                    let o = ((y + j) * WIDTH + x) * 4;
+                    let px = &mut g.frame[o..o + fw * 4];
+                    for (d, s) in px.chunks_exact_mut(4).zip(row.chunks_exact(4)) {
+                        // ARGB to RGBA, not premultiplied in either
+                        d.copy_from_slice(&[s[1], s[2], s[3], s[0]]);
+                    }
+                }
+            }
+            "flush" => {
+                let v = {
+                    let mut g = i.lock();
+                    g.version += 1;
+                    g.changes += 1;
+                    g.version
+                };
+                i.notify();
+                if let Some(f) = &i.o.on_frame {
+                    f(v);
+                }
+            }
+            kind => {
+                if let Some(f) = &i.o.on_event {
+                    f(Event { kind: kind.to_string(), args: w[1..].iter().map(|s| s.to_string()).collect() });
+                }
+            }
+        }
+    }
+}
+
+/// Ends the process when it passes a limit.
+fn watch(i: &Arc<Inner>, pid: u32, l: Limits, stop: Receiver<()>) {
+    if l.every.is_zero() {
+        return;
+    }
+    let mut w = Watch::default();
+    let every = limits::sampling(l.every);
+    loop {
+        match stop.recv_timeout(every) {
+            Err(RecvTimeoutError::Timeout) => {}
+            _ => return,
+        }
+        let Some(u) = limits::usage(pid) else { continue };
+        if let Some(why) = w.check(&l, Instant::now(), u) {
+            i.logf(&format!("ending the disc's Java process: {why}"));
+            if let Some(f) = &i.o.on_event {
+                f(Event { kind: "limit".into(), args: vec![why] });
+            }
+            i.closed.store(true, Ordering::SeqCst);
+            i.end();
+            return;
+        }
+    }
+}

@@ -5,6 +5,7 @@
 //! program; reads its menus and subtitles; and works out which playlist is the film. It never
 //! decrypts anything: an AACS disc is refused before anything else.
 
+pub mod bdj;
 pub mod bdjo;
 pub mod bdjstatic;
 pub mod bytes;

@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 use witty_disc_session::{CODE_MISSING, Presentation, RefusalError};
 
-use super::BluraySession;
+use super::Core;
 use crate::heuristics::*;
 
 /// Limits on what a guide lists. A disc with a thousand playlists isn't a menu.
@@ -185,7 +185,7 @@ fn why_line(c: &Candidate) -> String {
     format!("Playlist {:05} is the main feature because {}.", c.playlist_num, parts.join(", "))
 }
 
-impl BluraySession {
+impl Core {
     /// The engine's ranking of the disc in a form for a window. It is built once.
     pub fn guide(&mut self) -> Guide {
         if self.guide.is_none() {

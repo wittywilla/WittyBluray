@@ -5,14 +5,14 @@
 
 use witty_disc_session::{Presentation, TitleView, Track};
 
-use super::BluraySession;
+use super::Core;
 use super::lang3;
 use super::layout::frame_size;
 use crate::nav::Step;
 use crate::vm::{PSR_ANGLE, PSR_PG};
 use crate::{Error, Result};
 
-impl BluraySession {
+impl Core {
     pub(crate) fn build_title(&mut self, st: &Step, p: &mut Presentation) -> Result<()> {
         let pl = st.playlist.clone().ok_or_else(|| Error::other("the playlist is empty"))?;
         if st.item >= pl.items.len() {

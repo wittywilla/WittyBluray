@@ -6,11 +6,10 @@
 //! refusals before anything is drawn.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use witty_disc_session::{Action, Bdj, BdjPoll, MSG_BLURAY_PROTECTED, Prefs, Presentation, Session, Start, is_protected};
+use witty_disc_session::{Action, MSG_BLURAY_PROTECTED, Prefs, Presentation, Session, Start, is_protected};
 
 use super::transfer::test_menu;
 use crate::mobj::MovieObject;
@@ -181,7 +180,7 @@ fn menu_view_keys_and_art() {
     s.start(&Start::Disc);
     let menu = Arc::new(test_menu());
     let mut p = Presentation { serial: 1, ..Presentation::default() };
-    s.menu_view(&mut p, &menu, false, 0);
+    s.core().menu_view(&mut p, &menu, false, 0);
     let v = p.menu.clone().unwrap();
     assert_eq!((v.width, v.height, v.aspect.as_str(), v.buttons.len(), v.selected), (64, 48, "4:3", 1, 2));
     let b = &v.buttons[0];
@@ -206,13 +205,13 @@ fn menu_view_keys_and_art() {
     big.height = 2160;
     let big = Arc::new(big);
     let mut q = Presentation { serial: 2, ..Presentation::default() };
-    s.menu_view(&mut q, &big, false, 0);
+    s.core().menu_view(&mut q, &big, false, 0);
     let key = q.menu.unwrap().art;
     assert!(s.art(key, "overlay", 0, 0).is_none(), "a menu wider than 3840 was drawn");
     let mut uhd = test_menu();
     (uhd.width, uhd.height) = (3840, 2160);
     let mut q = Presentation { serial: 3, ..Presentation::default() };
-    s.menu_view(&mut q, &Arc::new(uhd), false, 0);
+    s.core().menu_view(&mut q, &Arc::new(uhd), false, 0);
     assert_eq!(&s.art(q.menu.unwrap().art, "overlay", 0, 0).unwrap()[..4], b"\x89PNG");
 }
 
@@ -222,27 +221,21 @@ fn menu_view_keys_and_art() {
 #[derive(Default)]
 struct SentHost {
     sent: Arc<Mutex<Vec<String>>>,
-    kicks: Arc<AtomicUsize>,
 }
 
 impl JavaHost for SentHost {
-    fn send(&mut self, line: &str) {
+    fn sync(&self, _r: &crate::vm::Registers) {}
+    fn start_title(&self, _title: i64, _o: &crate::BDJObject) {}
+    fn send(&self, line: &str) {
         self.sent.lock().unwrap().push(line.to_string());
     }
-    fn kick(&self) {
-        self.kicks.fetch_add(1, Ordering::SeqCst);
+    fn png(&self) -> (Vec<u8>, i64) {
+        (Vec::new(), 0)
     }
-}
-
-struct NoPoll;
-
-impl Bdj for NoPoll {
-    fn poll(&self, since: i64, _wait: Duration) -> BdjPoll {
-        BdjPoll { change: since, ..BdjPoll::default() }
+    fn version(&self) -> i64 {
+        0
     }
-    fn frame(&self) -> Option<Vec<u8>> {
-        None
-    }
+    fn close(&self) {}
 }
 
 #[test]
@@ -251,8 +244,8 @@ fn taps_reach_only_applications_that_take_a_pointer() {
     let mut s = session_of(&dir, Prefs::default());
     s.start(&Start::Disc);
     let host = SentHost::default();
-    let (sent, kicks) = (host.sent.clone(), host.kicks.clone());
-    s.attach_java(Box::new(host), Arc::new(NoPoll));
+    let sent = host.sent.clone();
+    s.attach_java(Arc::new(host));
     s.java_on_screen(true);
     assert!(s.bdj().is_some());
     let tap = Action { kind: "pointer".into(), x: 960, y: 540, ..Action::default() };
@@ -260,7 +253,8 @@ fn taps_reach_only_applications_that_take_a_pointer() {
     assert!(p.bdj.is_some());
     assert!(sent.lock().unwrap().is_empty(), "sent {:?} to applications that take no pointer", sent.lock().unwrap());
     s.java_event(&JavaEvent { kind: "pointer".into(), args: vec!["1".into()] });
-    assert!(s.current().bdj.unwrap().pointer && kicks.load(Ordering::SeqCst) > 0, "the player hears that the applications take a pointer");
+    assert!(s.current().bdj.unwrap().pointer, "the player hears that the applications take a pointer");
+    assert!(s.bdj().unwrap().poll(0, Duration::from_millis(10)).presentation.is_some_and(|p| p.bdj.is_some_and(|v| v.pointer)));
     s.do_action(tap);
     s.do_action(Action { kind: "pointer".into(), x: 1920, y: 10, ..Action::default() });
     s.do_action(Action { kind: "pointer".into(), x: -1, y: 10, ..Action::default() });

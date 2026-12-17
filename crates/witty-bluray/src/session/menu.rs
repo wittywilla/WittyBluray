@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use witty_disc_session::{ButtonView, Menu as MenuView, Presentation};
 
-use super::BluraySession;
+use super::Core;
 use super::png::encode;
 use crate::graphics::{Nrgba, Rect};
 use crate::ig::{Button, ButtonState, Menu, NO_BUTTON, Page};
@@ -84,7 +84,7 @@ fn reference(id: i64) -> i64 {
     if id == NO_BUTTON { 0 } else { id + 1 }
 }
 
-impl BluraySession {
+impl Core {
     fn menu_page(&self) -> Option<(&MenuState, &Page)> {
         let ms = self.menu.as_ref()?;
         Some((ms, ms.page()?))
