@@ -116,7 +116,7 @@ fn usage_ps(pid: u32) -> Option<ProcUsage> {
 }
 
 /// Parses `ps -o rss= -o time=`: kilobytes, then `[dd-]hh:mm:ss[.cc]` or `mm:ss.cc`.
-#[cfg_attr(target_os = "linux", allow(dead_code))] // Linux reads /proc; the tests run it everywhere.
+#[cfg_attr(any(target_os = "linux", windows), allow(dead_code))] // Linux and Windows read the numbers otherwise; the tests run it everywhere.
 pub(crate) fn parse_ps(out: &str) -> Option<ProcUsage> {
     let w: Vec<&str> = out.split_whitespace().collect();
     if w.len() != 2 {
@@ -150,7 +150,7 @@ fn threads_ps(pid: u32) -> usize {
 }
 
 /// The non-blank lines of a listing, less its heading.
-#[cfg_attr(target_os = "linux", allow(dead_code))] // Linux reads /proc; the tests run it everywhere.
+#[cfg_attr(any(target_os = "linux", windows), allow(dead_code))] // Linux and Windows read the numbers otherwise; the tests run it everywhere.
 pub(crate) fn count_lines(s: &str, heading: usize) -> usize {
     s.lines().filter(|l| !l.trim().is_empty()).count().saturating_sub(heading)
 }
