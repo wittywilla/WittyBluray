@@ -3,7 +3,7 @@
 
 //! Go `bdj/confine_linux_test.go`, and what else the namespaces promise: the process a disc's code runs in
 //! has no network beyond a loopback of its own, no shared IPC, and only the server's own id mapped. Linux only; skipped (with a line saying so) where unprivileged user namespaces are
-//! refused, unless WMS_REQUIRE_NAMESPACES is set, as on CI.
+//! refused, unless WITTY_REQUIRE_NAMESPACES is set, as on CI.
 
 use std::net::TcpListener;
 use std::process::Command;
@@ -14,7 +14,7 @@ fn allowed() -> bool {
     if linux::allowed() {
         return true;
     }
-    assert!(std::env::var_os("WMS_REQUIRE_NAMESPACES").is_none(), "user namespaces are refused here, and the run requires them");
+    assert!(std::env::var_os("WITTY_REQUIRE_NAMESPACES").is_none(), "user namespaces are refused here, and the run requires them");
     eprintln!("skipped: user namespaces aren't allowed here");
     false
 }
