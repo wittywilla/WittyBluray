@@ -3,12 +3,18 @@
 
 //! The ported tests, one module per Go test file.
 
+mod bluray;
+mod export_synth;
 mod fuzz;
+mod heuristics;
 mod integration;
 mod lead;
 mod limits;
 mod nonetwork;
+mod property;
 mod quirks;
+mod retail;
 mod robust;
+mod scenarios;
 mod transfer;
 mod udf;

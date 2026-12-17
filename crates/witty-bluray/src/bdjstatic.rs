@@ -203,7 +203,7 @@ fn path4(n: &str) -> &str {
 /// Finds the playlists a string constant names: the whole string when it is five digits, or each
 /// five-digit run in a string that reads as a locator or a playlist file ("PLAYLIST:00800",
 /// "00800.mpls").
-fn playlist_numbers_in(s: &str) -> Vec<i32> {
+pub(crate) fn playlist_numbers_in(s: &str) -> Vec<i32> {
     if s.len() < 5 || s.len() > 512 {
         return Vec::new();
     }
