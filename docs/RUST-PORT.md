@@ -98,7 +98,7 @@ the port maps. Fuzz targets run their seeds as ordinary tests; benchmarks are on
 - **`declares.logTopics`** carries ids only; the topics' labels are in `docs/description.md`.
 - **No `check`, guide or play routes** existed in the Go Blu-ray API; the check is new in Rust.
 
-- **The play address of server-built items (DSC-026, partial).** The page rows go to `/play/disc/wittybluray/{item}?mode=…`. Library rows and item pages are built by the server, and the SDK has no hook yet for a module to give them `playRoute`. The `fx=` part waits for the disc settings view.
+- **The play address of server-built items (DSC-026, partial).** The page rows go to `/play/disc/wittybluray/{item}?mode=…` and carry it as `playRoute`; the film's row adds `&t=` from a resume point (`tests::rows_that_play_carry_play_route`). Library rows and item pages are built by the server, and the SDK has no hook yet for a module to give them `playRoute`. The `fx=` part waits for the disc settings view.
 
 ## Windows handoff
 

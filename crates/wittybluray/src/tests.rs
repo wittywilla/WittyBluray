@@ -910,3 +910,35 @@ mod disc_check {
         assert_eq!(a["paths"]["/discs/{item}/check"]["post"]["x-witty-auth"], "admin");
     }
 }
+
+/// DSC-026: every row that plays carries `playRoute` to the module's disc player, and the film's
+/// row starts from the resume point the source was asked with.
+#[test]
+fn rows_that_play_carry_play_route() {
+    let info = Fixed::info(Want { page: true });
+    let none = Labels::default();
+    let ask = |t: Option<Value>, source: &str| {
+        let mut params = BTreeMap::from([("item".to_string(), json!("7"))]);
+        if let Some(t) = t {
+            params.insert("t".into(), t);
+        }
+        let req = SourceRequest { params, limit: Some(5000), ..Default::default() };
+        let r = Rows { source, item: "7", info: &info, labels: &none, choice: None, who: VIEWER, req: &req };
+        sections::answer(&r).items.into_iter().map(|m| json!(m)).collect::<Vec<Value>>()
+    };
+    let f = ask(None, "wittybluray.feature");
+    assert_eq!(f[0]["playRoute"], "/play/disc/wittybluray/7?mode=title");
+    let f = ask(Some(json!("1200.5")), "wittybluray.feature");
+    assert_eq!(f[0]["playRoute"], "/play/disc/wittybluray/7?mode=title&t=1200");
+    // Only the film resumes; a scene starts where it starts.
+    assert_eq!(f[1]["playRoute"], f[1]["route"]);
+    let s = ask(Some(json!(1200)), "wittybluray.scenes");
+    assert!(s.iter().all(|r| r["playRoute"] == r["route"] && r["route"].as_str().unwrap().starts_with(sections::PLAY)), "{s:?}");
+    // A row that plays has one; a row that doesn't (the reason itself) has none.
+    let why = ask(None, "wittybluray.why");
+    assert!(
+        why.iter().all(|r| r.get("playRoute") == r.get("route").filter(|x| x.as_str().is_some_and(|x| x.starts_with(sections::PLAY)))),
+        "{why:?}"
+    );
+    assert!(why[0].get("playRoute").is_none() && why[1]["playRoute"] == "/play/disc/wittybluray/7?mode=title&ttn=2", "{why:?}");
+}
