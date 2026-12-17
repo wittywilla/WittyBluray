@@ -4,10 +4,14 @@
 //! Damage, truncation and hostile input: what a 1:1 copy that went wrong, or a file made to break
 //! a parser, must not be able to do.
 
+use crate::bdjstatic::{class_constants, playlist_numbers_in};
 use crate::clpi::{MAX_EP_ENTRIES_PER_CLIP, parse_clip};
-use crate::index::parse_index;
-use crate::mobj::{MovieObject, parse_movie_objects};
+use crate::heuristics::{Flag, RankOptions};
+use crate::index::{Index, IndexObject, ObjectKind, Title, parse_index};
+use crate::mobj::{Command, MovieObject, parse_movie_objects};
+use crate::mobj_static::object_targets;
 use crate::mpls::{Mark, PlayItem, Playlist, parse_playlist};
+use crate::open::Disc;
 use crate::synth::*;
 use crate::{bdjo::parse_bdj_object, meta::parse_disc_meta, open::open};
 use std::sync::Arc;
@@ -67,8 +71,6 @@ fn find(hay: &[u8], needle: &str) -> usize {
     hay.windows(needle.len()).position(|w| w == needle.as_bytes()).expect("the name is in the file")
 }
 
-// LEFT for the ranking port: the `Analyze` assertions (main 800, first play 800, the candidate's
-// MissingClip flag).
 #[test]
 fn backup_fallback_and_repair() {
     let (s, film) = small_disc(21);
@@ -98,10 +100,15 @@ fn backup_fallback_and_repair() {
     assert!(d.damaged.is_empty(), "damaged: {:?}", d.damaged);
     assert!(same_clips(d.playlists.get(&800).map(|p| &**p), &film), "playlist 800 was not repaired");
     assert!(d.notes.join("\n").contains("Playlist 00800 contradicts"), "notes: {:?}", d.notes);
+    let r = d.analyze(&RankOptions::default());
+    assert!(r.main == 800 && r.first_play == 800, "main {}, first play {}", r.main, r.first_play);
 
     // Both copies of a playlist damaged the same way: it stays, flagged.
     write(dir, "BACKUP/PLAYLIST/00800.mpls", &bad);
     let d2 = open(dir).expect("opens");
+    let r = d2.analyze(&RankOptions::default());
+    let c = r.candidate(800);
+    assert!(c.is_some_and(|c| c.flags.has(Flag::MISSING_CLIP)), "playlist 800 with a missing clip: {c:?}");
     assert!(
         d2.consistency().iter().any(|x| x.kind == "clipMissing" && x.playlist == 800 && x.severity == "error"),
         "consistency does not name the missing clip: {:?}",
@@ -109,7 +116,6 @@ fn backup_fallback_and_repair() {
     );
 }
 
-// LEFT for the ranking port: `Analyze(...).FirstPlay == 800`.
 #[test]
 fn mismatched_index_and_movie_objects() {
     let (s, _) = small_disc(22);
@@ -126,6 +132,8 @@ fn mismatched_index_and_movie_objects() {
         d.from_backup,
         d.notes
     );
+    let r = d.analyze(&RankOptions::default());
+    assert_eq!(r.first_play, 800, "first play {}", r.first_play);
     // A backup that merely differs from a good first copy is only remarked on.
     let (s2, _) = small_disc(23);
     let tmp2 = s2.write_folder();
@@ -139,10 +147,10 @@ fn mismatched_index_and_movie_objects() {
     );
 }
 
-// LEFT for the ranking and navigation ports: the main playlist and `Nav::Start` of a movie-only copy.
+// LEFT(nav): `Nav::Start` of a movie-only copy (Go: a movie-only copy must start).
 #[test]
 fn movie_only_folders() {
-    let (mut s, _film) = small_disc(24);
+    let (mut s, film) = small_disc(24);
     s.no_program = true;
     let tmp = s.write_folder();
     let dir = tmp.path();
@@ -156,6 +164,7 @@ fn movie_only_folders() {
             d.damaged,
             d.encrypted
         );
+        assert!(same_clips(d.main_playlist().map(|p| &**p), &film), "main playlist: {:?}", d.main_playlist());
     }
     // Playlists gone too: each clip plays by itself.
     std::fs::remove_dir_all(dir.join("BDMV/PLAYLIST")).expect("removed");
@@ -370,6 +379,188 @@ fn movie_object_counts_are_not_trusted() {
     let start = Instant::now();
     assert!(parse_movie_objects(&b).is_err(), "a cut-off file parsed");
     assert!(start.elapsed() < Duration::from_secs(1));
+}
+
+fn cmd(op: u32, dst: u32, src: u32) -> Command {
+    Command { op, dst, src }
+}
+
+fn mo(commands: Vec<Command>) -> MovieObject {
+    MovieObject { commands, ..Default::default() }
+}
+
+#[test]
+fn abstract_reading_of_programs() {
+    let eq = |gpr, v| cmd(0x4840_0200, gpr, v); // EQ GPRn, v
+    let goto_pc = |pc| cmd(0x2081_0000, pc, 0); // GOTO pc
+    let play_reg = |gpr| cmd(0x2200_0000, gpr, 0); // PLAY_PL GPRn
+    let add = |gpr, v| cmd(0x5040_0003, gpr, v); // ADD GPRn, v
+    let mul = |gpr, v| cmd(0x5040_0005, gpr, v); // MUL GPRn, v
+    let call_obj = |n| cmd(0x2182_0000, n, 0); // CALL_OBJECT n
+    let rnd = |gpr, v| cmd(0x5040_0008, gpr, v); // RND GPRn, v
+    let move_reg = |dst, src| cmd(0x5000_0001, dst, src);
+    let disc = |objs: Vec<MovieObject>| Disc {
+        movie_objects: objs,
+        index: Index {
+            first_play: hdmv(0),
+            titles: vec![Title { number: 1, object: hdmv(1), ..Default::default() }],
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+
+    // A register computed in first play chooses among a hundred playlists in title 1; only the
+    // one it selects is reached.
+    let mut table = Vec::new();
+    for n in 0..100 {
+        table.push(eq(9, n));
+        table.push(play(n));
+    }
+    let d = disc(vec![mo(vec![move_(9, 6), mul(9, 7), add(9, 1), jump_title(1)]), mo(table)]);
+    let r = d.first_play_reach();
+    assert!(r.playlists == [43] && r.certain == [43] && r.unknown == 0 && !r.incomplete, "computed register: {:?}", r.playlists);
+    // The same title entered with unknown registers could play any of them.
+    let r = d.title_reach(1);
+    assert!(r.playlists.len() == 100 && r.certain.is_empty(), "unknown register: {} playlists, certain {:?}", r.playlists.len(), r.certain);
+
+    // "Have I been here before": on a disc just put in the registers are zero, so the first-run
+    // branch is the one taken.
+    let d = disc(vec![mo(vec![
+        eq(1, 1),
+        goto_pc(5), // if GPR1 == 1 goto 5
+        move_(1, 1),
+        play(10),
+        goto_pc(6),
+        play(20),
+        play(30),
+    ])]);
+    assert_eq!(d.first_play_reach().playlists, [10, 30], "first run");
+    assert_eq!(d.static_reach(&hdmv(0), false).playlists, [10, 20, 30], "any run");
+
+    // A register that may hold several values gives one target each; one drawn at random from a
+    // hundred gives none, counted as unknown.
+    let d = disc(vec![mo(vec![rnd(2, 3), add(2, 800), play_reg(2), rnd(3, 100), play_reg(3), play_reg(0x8000_0004)])]);
+    let r = d.first_play_reach();
+    assert!(
+        r.playlists == [801, 802, 803] && r.unknown == 2 && r.certain.is_empty(),
+        "sets of values: {:?}, unknown {}, certain {:?}",
+        r.playlists,
+        r.unknown,
+        r.certain
+    );
+    let ts = object_targets(&d.movie_objects[0], 0);
+    assert!(ts.len() == 5 && ts[0].alternatives == 3 && ts[0].from_register, "targets: {ts:?}");
+
+    // Registers travel into called objects and back out as unknown.
+    let d = disc(vec![mo(vec![move_(5, 77), call_obj(1), play_reg(5)]), mo(vec![move_reg(6, 5), play_reg(6)])]);
+    let r = d.first_play_reach();
+    assert!(r.playlists == [77] && r.objects == [0, 1], "through a call: {r:?}");
+
+    // After a playlist with a menu the registers may be anything, so both ways of a comparison
+    // are followed; after one without, they are known.
+    let menu = Playlist {
+        number: 1,
+        items: vec![PlayItem {
+            clip: "00001".into(),
+            ig: Arc::from(vec![crate::mpls::Stream { kind: "ig", ..Default::default() }]),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let logo = Playlist { number: 2, items: vec![PlayItem { clip: "00002".into(), ..Default::default() }], ..Default::default() };
+    let prog = |first| mo(vec![move_(4, 1), play(first), eq(4, 1), goto_pc(5), play(50), play(60)]);
+    let mut d = disc(vec![prog(1)]);
+    d.playlists = [(1, Arc::new(menu)), (2, Arc::new(logo))].into();
+    assert_eq!(d.first_play_reach().playlists, [1, 50, 60], "after a menu");
+    d.movie_objects[0] = prog(2);
+    assert_eq!(d.first_play_reach().playlists, [2, 60], "after a logo");
+
+    // Loops end: a counter that never stops, a jump to itself, objects that call each other, and
+    // a program far past the budget.
+    let d = disc(vec![
+        mo(vec![add(1, 1), play(5), goto_pc(0)]),
+        mo(vec![goto_pc(0)]),
+        mo(vec![cmd(0x2180_0000, 3, 0)]),
+        mo(vec![cmd(0x2180_0000, 2, 0)]),
+    ]);
+    for o in 0..3 {
+        let r = d.static_reach(&hdmv(o), true);
+        assert!(o != 0 || r.playlists == [5], "loop: {r:?}");
+    }
+    // A long program is read to its end: 124,000 commands that write every register and compare
+    // them all.
+    let mut long = Vec::new();
+    for i in 0..4096 {
+        long.push(move_(i, i));
+    }
+    for i in 0..60000u32 {
+        long.push(add(i % 4096, 1));
+        long.push(eq(i % 4096, 7));
+    }
+    long.push(move_(0, 0));
+    long.push(play(9));
+    let d = disc(vec![mo(long)]);
+    let start = Instant::now();
+    let r = d.first_play_reach();
+    assert!(!r.incomplete && r.playlists == [9], "a long program: incomplete {}, playlists {:?}", r.incomplete, r.playlists);
+    // One made to cost as much as it can (a loop in which every register keeps taking new values)
+    // stops at the budget and says so.
+    let mut lp: Vec<Command> = (0..4096).map(|i| add(i, 1)).collect();
+    lp.push(goto_pc(0));
+    lp.push(play(9));
+    let d = disc(vec![mo(lp)]);
+    assert!(d.first_play_reach().incomplete, "a program past the budget was read to the end");
+    let el = start.elapsed();
+    assert!(el < Duration::from_secs(10), "reading two large programs took {el:?}");
+}
+
+#[test]
+fn class_constants_and_bdj_hints() {
+    let class = syn_class(&["bd://0.PLAYLIST:00800", "00801", "see 00802.mpls", "12 and 99999 monkeys"], &[5, 1000, 40000, -3]);
+    let (strs, ints) = class_constants(&class);
+    assert!(strs.len() == 4 && ints == [5, 1000, 40000, -3], "strings {strs:?}, numbers {ints:?}");
+    for n in 0..class.len() {
+        class_constants(&class[..n]);
+    }
+    let (s, i) = class_constants(b"not a class");
+    assert!(s.is_empty() && i.is_empty(), "constants from nothing");
+    let cases: [(&str, &[i32]); 8] = [
+        ("bd://0.PLAYLIST:00800", &[800]),
+        ("00801", &[801]),
+        ("BDMV/PLAYLIST/00802.mpls", &[802]),
+        ("12345 monkeys", &[]),
+        ("0080", &[]),
+        ("008000", &[]),
+        ("bd://1.PLAYLIST:00001,bd://1.PLAYLIST:00002", &[1, 2]),
+        ("abcde", &[]),
+    ];
+    for (s, want) in cases {
+        assert_eq!(playlist_numbers_in(s), want, "{s:?}");
+    }
+    let mut s = new_syn(29);
+    for n in [800, 801, 802, 1000, 5] {
+        let name = s.free_names(1).remove(0);
+        s.add_clip(&name, 10 * SEC, 600.0);
+        let items = s.items(&[name.as_str()]);
+        s.pl(n, SynPlaylist { items, ..Default::default() });
+    }
+    let j = IndexObject { kind: ObjectKind::Bdj, bdj_name: "00000".into(), ..Default::default() };
+    s.first = j.clone();
+    s.titles = vec![j];
+    s.extra.insert("BDMV/BDJO/00000.bdjo".into(), syn_bdjo("00000", &[5, 801]));
+    s.extra.insert("BDMV/JAR/00000.jar".into(), syn_jar(&["bd://0.PLAYLIST:00800", "00801", "see 00802.mpls", "77777"], &[5, 1000, 40000]));
+    s.extra.insert("BDMV/JAR/00001.jar".into(), b"PK\x03\x04 a damaged archive".to_vec());
+    let d = s.open();
+    let h = d.bdj_static_hints();
+    let h = h.filter(|h| h.jars == 1 && h.classes == 1 && h.objects == 1 && h.hints.len() == 5);
+    let Some(h) = h else { panic!("{:?}", d.bdj_static_hints()) };
+    let x = h.hint(800);
+    assert!(x.is_some_and(|x| x.locators == 1 && !x.listed), "800: {x:?}");
+    let x = h.hint(801);
+    assert!(x.is_some_and(|x| x.names == 1 && x.listed), "801: {x:?}");
+    let x = h.hint(1000);
+    assert!(x.is_some_and(|x| x.numbers == 1), "1000: {x:?}");
+    assert!(h.hint(40000).is_none() && h.hint(77777).is_none(), "a playlist the disc does not have was reported");
 }
 
 #[test]

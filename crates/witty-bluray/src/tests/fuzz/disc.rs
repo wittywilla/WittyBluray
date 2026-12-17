@@ -7,6 +7,7 @@
 
 use crate::bdjo::parse_bdj_object;
 use crate::clpi::{Clip, MAX_EP_ENTRIES_PER_CLIP, MAX_STC_PER_CLIP, parse_clip};
+use crate::heuristics::RankOptions;
 use crate::index::parse_index;
 use crate::meta::parse_disc_meta;
 use crate::mobj::parse_movie_objects;
@@ -61,6 +62,23 @@ fn fuzz_movie_objects() {
         let Ok(objs) = parse_movie_objects(b) else { return };
         let n: usize = objs.iter().map(|o| o.commands.len()).sum();
         assert!(n * 12 <= b.len(), "{n} commands from {} bytes", b.len());
+        let d = crate::open::Disc {
+            movie_objects: objs,
+            index: crate::index::Index {
+                first_play: hdmv(0),
+                titles: vec![crate::index::Title { number: 1, object: hdmv(1), ..Default::default() }],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        for r in [d.first_play_reach(), d.title_reach(1), d.static_reach(&hdmv(0), false)] {
+            assert!(
+                r.objects.len() <= crate::mobj_static::MAX_REACH_OBJECTS && r.targets.len() <= crate::mobj_static::MAX_ABS_TARGETS,
+                "{} objects, {} targets",
+                r.objects.len(),
+                r.targets.len()
+            );
+        }
     });
 }
 
@@ -116,8 +134,13 @@ fn fuzz_playlist() {
                 chs.len()
             );
         }
-        // LEFT for the ranking port: ranked by itself and beside a copy, never a pick that
-        // cannot play.
+        // Ranked by itself and beside a copy: never a pick that cannot play.
+        let pl = std::sync::Arc::new(pl);
+        let mut d = crate::open::Disc::default();
+        d.playlists.insert(7, pl.clone());
+        d.playlists.insert(8, pl);
+        let r = d.analyze(&RankOptions::default());
+        assert!(r.main < 0 || r.candidate(r.main).is_some_and(|c| c.distinct > 0.0), "picked a playlist with nothing to play");
     });
 }
 
@@ -262,7 +285,7 @@ fn fuzz_ts() {
 
 /// Changes one file of a whole disc and opens it: the cross-checks and the backup repair see the
 /// damage.
-// LEFT for the ranking and navigation ports: ranking the disc and starting `Nav`.
+// LEFT(nav): starting `Nav` on the damaged disc (the disc must always start).
 #[test]
 fn fuzz_disc() {
     let (s, files) = fuzz_seed_disc();
@@ -277,7 +300,17 @@ fn fuzz_disc() {
             k += 1;
             let m = src.with_file(name, b, rnd.intn(2) == 0);
             if let Ok(d) = open_source(Box::new(m)) {
+                let r = d.analyze(&RankOptions::default());
+                let _ = r.explain();
                 d.consistency();
+                d.bdj_static_hints();
+                if r.main >= 0 {
+                    let ok = d.playlists.contains_key(&r.main)
+                        && r.candidate(r.main).is_some_and(|c| c.distinct > 0.0)
+                        && r.confidence > 0.0
+                        && r.confidence <= 1.0;
+                    assert!(ok, "main {}: {:?}", r.main, r.candidate(r.main));
+                }
             }
         });
     }

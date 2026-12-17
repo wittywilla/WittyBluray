@@ -39,7 +39,6 @@ fn good_playlist() -> Vec<u8> {
     build_mpls(1, 0, &one_item(), &[])
 }
 
-// LEFT for the ranking port: the BDAV case also asks `MainPlaylist` for playlist 7.
 #[test]
 fn backup_and_layouts() {
     let good = good_playlist();
@@ -96,12 +95,65 @@ fn backup_and_layouts() {
     ]);
     let dir = write_disc(&f);
     let d = open(dir.path()).expect("opens");
-    assert!(d.recording && d.playlist(7).is_some(), "BDAV: {:?}", d.playlists);
+    assert!(d.recording && d.playlist(7).is_some() && d.main_playlist().is_none_or(|p| p.number == 7), "BDAV: {:?}", d.playlists);
     // Names in the wrong case, as a copy from another system leaves them.
     let f: Files = base().into_iter().map(|(k, v)| (k.to_lowercase(), v)).collect();
     let dir = write_disc(&f);
     let d = open(dir.path()).expect("opens");
     assert!(d.playlist(1).is_some(), "lower case: {:?}", d.playlists);
+}
+
+#[test]
+fn main_playlist_decoys() {
+    let at = |clip: &str, from: u32, to: u32| TestItem {
+        clip: clip.into(),
+        in_: 45000 * from,
+        out: 45000 * to,
+        audio: vec![0x1100],
+        ..Default::default()
+    };
+    let real = vec![at("00001", 1, 500), at("00002", 500, 1000)];
+    let shuffled = vec![real[1].clone(), real[0].clone()];
+    let looped: Vec<TestItem> = (0..6).map(|_| real[0].clone()).collect();
+    let missing = vec![at("00009", 1, 9000)];
+    let past = vec![at("00001", 1, 5000)];
+    let mut f = files(vec![
+        ("BDMV/index.bdmv", build_index("0200", &hdmv(0), &hdmv(0), &[])),
+        ("BDMV/MovieObject.bdmv", build_mobj(&[MovieObject { commands: vec![play(5)], ..Default::default() }])),
+        ("BDMV/PLAYLIST/00001.mpls", build_mpls(1, 0, &shuffled, &[])),
+        ("BDMV/PLAYLIST/00002.mpls", build_mpls(1, 0, &looped, &[])),
+        ("BDMV/PLAYLIST/00003.mpls", build_mpls(1, 0, &missing, &[])),
+        ("BDMV/PLAYLIST/00004.mpls", build_mpls(1, 0, &past, &[])),
+        ("BDMV/PLAYLIST/00005.mpls", build_mpls(1, 0, &real, &[])),
+        ("BDMV/CLIPINF/00001.clpi", build_clip(32, &[STCSequence { start: 45000, end: 45000 * 500, ..Default::default() }])),
+        ("BDMV/CLIPINF/00002.clpi", build_clip(32, &[STCSequence { start: 45000 * 500, end: 45000 * 1000, ..Default::default() }])),
+        ("BDMV/STREAM/00001.m2ts", stream(32)),
+        ("BDMV/STREAM/00002.m2ts", stream(32)),
+    ]);
+    let dir = write_disc(&f);
+    let d = open(dir.path()).expect("opens");
+    let pl = d.main_playlist();
+    assert!(pl.is_some_and(|p| p.number == 5), "main playlist {pl:?}");
+    // With no program to name it, the clips that meet in time win.
+    f.insert("BDMV/PLAYLIST/00001.mpls".into(), build_mpls(1, 0, &real, &[]));
+    f.insert("BDMV/PLAYLIST/00005.mpls".into(), build_mpls(1, 0, &shuffled, &[]));
+    f.insert("BDMV/MovieObject.bdmv".into(), build_mobj(&[]));
+    let dir = write_disc(&f);
+    let d2 = open(dir.path()).expect("opens");
+    let pl = d2.main_playlist();
+    assert!(pl.is_some_and(|p| p.number == 1), "seams: {pl:?}");
+}
+
+#[test]
+fn audio_only_disc() {
+    // A playlist with no video stream is a music disc's feature.
+    let mut pl = crate::mpls::parse_playlist(1, &good_playlist()).expect("parses");
+    pl.items[0].video = Default::default();
+    let pl = std::sync::Arc::new(pl);
+    let mut d = crate::open::Disc::default();
+    d.playlists.insert(1, pl.clone());
+    d.clips.insert("00001".into(), std::sync::Arc::new(crate::clpi::Clip { name: "00001".into(), ..Default::default() }));
+    assert!(d.main_playlist().is_some_and(|m| std::sync::Arc::ptr_eq(m, &pl)), "no feature on an audio-only disc");
 }
 
 fn encrypted_stream(units: usize) -> Vec<u8> {
