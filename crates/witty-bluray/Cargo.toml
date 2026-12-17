@@ -12,7 +12,7 @@ publish.workspace = true
 # Builders of synthetic discs for tests (here and in other crates).
 synth = []
 # Loads an owner-installed libbluray at run time for a second opinion. The only unsafe code.
-libbluray = []
+libbluray = ["dep:libloading"]
 
 [dependencies]
 witty-isofs.workspace = true
@@ -22,6 +22,7 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 png = { version = "0.18", default-features = false }
+libloading = { version = "0.9", optional = true }
 miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 
 [dev-dependencies]

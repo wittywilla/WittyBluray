@@ -76,14 +76,21 @@ Go files ported to `crates/witty-bluray/src/`: `heuristics.go` -> `heuristics.rs
 | core LEFT: udf `udf_image`, `udf_image_of_ultra_hd_size` | filled in tests/udf.rs |
 | core LEFT: quirks `backup_and_layouts` (BDAV main), fuzz `fuzz_playlist`, `fuzz_disc`, `fuzz_movie_objects` (reach) | filled in tests/quirks/disc.rs, tests/fuzz/disc.rs |
 
+| crosscheck_test.go TestCrossCheckWithInstalledLibbluray | tests/crosscheck.rs `cross_check_with_installed_libbluray` (feature `libbluray`; prints a skip message when the library is absent) |
+| crosscheck_test.go TestHelperRankingCalls | tests/crosscheck.rs `helper_ranking_calls` (the helper is gone: the same ranking calls in process) |
+| (new) ZIP64 JAR reading | tests/zip64.rs `zip64_archive_is_read`, `zip64_archive_with_data_in_front`, `zip64_damage_is_skipped_not_followed` |
+
 The benchmarks (`BenchmarkOpenAndRank2000Playlists`, `BenchmarkRank2000Playlists`,
-`BenchmarkOpenImage2000Playlists`) are not ported; `large_disc_is_bounded` checks the growth of
-the time (4x the playlists must cost under 10x) and a bound on the 2,000-playlist time.
+`BenchmarkOpenImage2000Playlists`) are replaced by `crates/witty-bluray/tests/memory_budget.rs`
+(`stress_disc_memory_is_bounded`, run with `--features synth`): an integration test binary whose
+allocator is wrapped by `cap`, asserting a peak and a total for opening and ranking the
+2,000-playlist disc. The numbers and limits are in `docs/RUST-PORT.md`, "Budgets".
+`large_disc_is_bounded` checks the growth of the time (4x the playlists must cost under 10x) and a
+bound on the 2,000-playlist time.
 
 ## Left for later
 
 - `LEFT(nav)`: all filled in (see nav.md).
-- `TestCrossCheckWithInstalledLibbluray` (needs the libbluray bindings) and `TestHelperRankingCalls`
-  (needs the helper crate): neither exists in this workspace.
-- `large_disc_is_bounded` does not measure kept heap (Go read `runtime.MemStats`).
+- (done, see libbluray.md) `TestCrossCheckWithInstalledLibbluray` and `TestHelperRankingCalls`.
+- `large_disc_is_bounded` does not measure kept heap (Go read `runtime.MemStats`); the memory budget test does.
 - (done, see nav.md) the vm.md wrappers `Disc::load_menu`, `subtitles`, `text_subtitles`.

@@ -17,6 +17,8 @@ pub mod graphics;
 pub mod heuristics;
 pub mod ig;
 pub mod index;
+#[cfg(feature = "libbluray")]
+pub mod libbluray;
 pub mod meta;
 pub mod mobj;
 pub mod mobj_static;
