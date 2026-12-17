@@ -527,3 +527,37 @@ fn local_java_runs_a_title_through_the_session() {
     s.close().unwrap();
     assert!(poll.poll(0, Duration::from_millis(10)).gone, "the applications ended with the session");
 }
+
+// ------------------------------------------------------------------ slideshow music
+
+/// A browsable slideshow keeps its music in a sub-path: `Presentation.music` is that stream laid
+/// out with its extents on a clock of its own, and it loops exactly when the sub-path repeats.
+#[test]
+fn music_is_laid_out_and_loops_with_the_sub_path() {
+    for repeat in [true, false] {
+        let mut syn = new_syn(if repeat { 91 } else { 92 });
+        let (pics, music) = syn.slideshow(1, 90.0, repeat);
+        let dir = syn.shrink().write_folder();
+        let mut s = session_of(&dir, Prefs::default());
+        let p = s.start(&Start::Title { ttn: 1, chapter: 0 });
+        assert_eq!(p.kind, "title", "repeat {repeat}: {p:?}");
+        let main = p.media.as_ref().expect("the pictures' stream");
+        assert_eq!(main.token, "p00001-g1", "the music is not part of the main stream");
+        assert_eq!(main.audio, 0, "no audio in the main stream");
+        let m = p.music.as_ref().unwrap_or_else(|| panic!("repeat {repeat}: no music in {p:?}"));
+        assert_eq!(m.r#loop, repeat, "the loop follows the sub-path's repeat flag");
+        assert_eq!((m.kind.as_str(), m.container.as_str(), m.audio), ("clip", "mpegts", 0x1100));
+        assert_eq!(m.token, "s0-1100");
+        assert!((m.duration - 90.0).abs() < 0.01, "{}", m.duration);
+        assert!(!m.extents.is_empty() && m.extents.iter().all(|e| e[2] > 0), "laid out with its extents: {:?}", m.extents);
+        assert_eq!(m.files.len(), 1, "{:?}", m.files);
+        assert!(m.files[0].to_uppercase().ends_with(&format!("{music}.M2TS")), "{:?}", m.files);
+        let want: i64 = s.disc().clip(&music).map_or(0, |c| i64::from(c.packets)) * 192;
+        assert_eq!(m.extents.iter().map(|e| e[2]).sum::<i64>(), want, "the whole clip, to its last packet");
+        assert!(!m.files[0].to_uppercase().contains(&pics.to_uppercase()), "the music comes from its own clip");
+        // The same stream through the public sub-path call.
+        let pl = s.disc().playlist(1).cloned().unwrap();
+        let (media, again) = s.sub_path_media(&pl, &pl.items[0].audio[0]).unwrap();
+        assert_eq!((media.extents == m.extents, again), (true, repeat));
+    }
+}

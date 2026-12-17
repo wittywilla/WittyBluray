@@ -423,6 +423,26 @@ pub struct SynItem {
     pub angles: Vec<String>,
     /// An interactive graphics (menu) stream.
     pub ig: bool,
+    /// Audio streams kept in a sub-path: the sub-path's index and the language of each.
+    pub sub_audio: Vec<(usize, String)>,
+}
+
+/// One stretch of a clip in a synthetic sub-path.
+#[derive(Debug, Clone, Default)]
+pub struct SynSubItem {
+    pub clip: String,
+    pub in_: u32,
+    pub out: u32,
+    pub stc: i32,
+}
+
+/// A synthetic playlist's sub-path.
+#[derive(Debug, Clone, Default)]
+pub struct SynSubPath {
+    /// 2 = the audio of a browsable slideshow.
+    pub type_: i32,
+    pub repeat: bool,
+    pub items: Vec<SynSubItem>,
 }
 
 /// A synthetic playlist.
@@ -437,6 +457,8 @@ pub struct SynPlaylist {
     pub hdr_plus: bool,
     /// A Dolby Vision enhancement-layer stream.
     pub dv: bool,
+    /// Sub-paths, after the play items.
+    pub sub_paths: Vec<SynSubPath>,
 }
 
 /// A synthetic disc being put together.
@@ -501,6 +523,17 @@ fn syn_stream(coding: u8, pid: u16, attrs: &[u8]) -> Vec<u8> {
     b
 }
 
+/// A stream entry that names a sub-path (entry type 2) instead of a stream in the play item's clip.
+fn syn_sub_stream(coding: u8, pid: u16, sub_path: usize, attrs: &[u8]) -> Vec<u8> {
+    let mut b = syn_stream(coding, pid, attrs);
+    b[1] = 2;
+    b[2] = sub_path as u8;
+    b[3] = 0;
+    b[4] = (pid >> 8) as u8;
+    b[5] = pid as u8;
+    b
+}
+
 impl SynDisc {
     /// Adds a clip of the given length whose clock starts at `start` (45 kHz), laid on the disc
     /// after every clip added before it.
@@ -524,6 +557,26 @@ impl SynDisc {
         self.order.push(name.into());
         self.clips.insert(name.into(), c);
         self.clips.get_mut(name).expect("the clip just added")
+    }
+
+    /// Adds a browsable slideshow, playlist `num`: a picture clip whose music lies in a sub-path of
+    /// its own (a clip of `music_sec` seconds), that plays again when it ends if `repeat`. Returns the
+    /// picture's clip name and the music's.
+    pub fn slideshow(&mut self, num: i32, music_sec: f64, repeat: bool) -> (String, String) {
+        let names = self.free_names(2);
+        self.add_clip(&names[0], 10 * SEC, 60.0);
+        self.add_clip(&names[1], 10 * SEC, music_sec);
+        let mut item = self.item(&names[0]);
+        item.audio.clear();
+        item.pg.clear();
+        item.sub_audio = vec![(0, "eng".into())];
+        let m = &self.clips[&names[1]];
+        let sub = SynSubItem { clip: names[1].clone(), in_: m.start, out: m.end, stc: 0 };
+        self.pl(
+            num,
+            SynPlaylist { items: vec![item], sub_paths: vec![SynSubPath { type_: 2, repeat, items: vec![sub] }], ..Default::default() },
+        );
+        (names[0].clone(), names[1].clone())
     }
 
     /// Plays a whole clip.
@@ -575,7 +628,7 @@ impl SynDisc {
         copy_at(&mut head, 0, format!("MPLS{}", self.version).as_bytes());
         head[45] = 1;
         put32(&mut head, 8, 58);
-        let mut list = cat(&[&[0u8; 6], &be16(p.items.len()), &be16(0)]);
+        let mut list = cat(&[&[0u8; 6], &be16(p.items.len()), &be16(p.sub_paths.len())]);
         for it in &p.items {
             let cc = if it.cc == 0 { 1 } else { it.cc };
             let mut flags = cc as usize;
@@ -600,7 +653,7 @@ impl SynDisc {
             }
             let mut stn = vec![0u8; 16];
             stn[4] = 1;
-            stn[5] = it.audio.len() as u8;
+            stn[5] = (it.audio.len() + it.sub_audio.len()) as u8;
             stn[6] = it.pg.len() as u8;
             if it.ig {
                 stn[7] = 1;
@@ -618,6 +671,10 @@ impl SynDisc {
                 let l = l.as_bytes();
                 stn.extend(syn_stream(0x81, 0x1100 + k as u16, &[0x61, l[0], l[1], l[2]]));
             }
+            for (k, (sp, l)) in it.sub_audio.iter().enumerate() {
+                let l = l.as_bytes();
+                stn.extend(syn_sub_stream(0x81, 0x1100 + (it.audio.len() + k) as u16, *sp, &[0x61, l[0], l[1], l[2]]));
+            }
             for (k, l) in it.pg.iter().enumerate() {
                 let l = l.as_bytes();
                 stn.extend(syn_stream(0x90, 0x1200 + k as u16, &[l[0], l[1], l[2]]));
@@ -633,6 +690,24 @@ impl SynDisc {
             pi.extend(stn);
             list.extend(be16(pi.len()));
             list.extend(pi);
+        }
+        for sp in &p.sub_paths {
+            let mut body = vec![0u8, sp.type_ as u8, 0, u8::from(sp.repeat), 0, sp.items.len() as u8];
+            for it in &sp.items {
+                let item = cat(&[
+                    format!("{}M2TS", it.clip).as_bytes(),
+                    &be32(1 << 1), // connection condition 1, one clip
+                    &[it.stc as u8],
+                    &be32(it.in_),
+                    &be32(it.out),
+                    &be16(0),
+                    &be32(0),
+                ]);
+                body.extend(be16(item.len()));
+                body.extend(item);
+            }
+            list.extend(be32(body.len() as u32));
+            list.extend(body);
         }
         let l = list.len() - 4;
         put32(&mut list, 0, l as u32);

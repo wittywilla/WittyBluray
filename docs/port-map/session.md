@@ -22,11 +22,10 @@ Go `wittyblurayplayer/` (session.go, guide.go, module.go) and the server's `bdse
 - Added to the engine core: `Source::place` (default from `extents`), `Disc::clip_place` (the media's byte ranges come from
   `DiscFs::place`, zero extent -> offset -1), and `FsSource::extents` now reads an image given as a `DiscFs` through `place`
   (so ranking has the clip-order evidence for images opened by the module).
-- Java seam (`session/bdj.rs`, for the Java port): `JavaHost` (`send(line)`, `kick()`), `BluraySession::attach_java(host, Arc<dyn Bdj>)`,
-  `java_on_screen(bool)`, `java_event(&JavaEvent) -> bool` (handles `video` and `pointer`; false for the rest), and `Session::bdj()`
-  returns what was attached. `do_action` sends `key`/`pointer`/`tick`/`ended` lines to the host while the applications are on screen;
-  a tap reaches only applications that said they take a pointer, inside 1920x1080. With no Java, `present_bdj` plays the object's first
-  playlist or the main feature and `Info.notes` says the menus are Java (or that Java is off, from `Prefs.bdj`).
+- Java (`session/bdj.rs`; see bdj.md): `JavaLauncher`/`JavaHost`/`JavaSink`, `opener_with_java`, `open_session_with`; `BluraySession` is
+  a handle on a locked `Core` so the applications' requests can be followed from a thread of the session's own. `Session::bdj()` is
+  the poll/frame link. With no Java, `present_bdj` plays the object's first playlist or the main feature and `Info.notes` says the
+  menus are Java (or that Java is off, from `Prefs.bdj`, or why it could not start).
 
 ## Test map
 
@@ -89,8 +88,7 @@ the test process (Go ran the engine's export test and read `expected.json`); the
 
 ## Left for later
 
-- BD-J itself (next agent): starting a title's applications, `bdjPlay`, `bdjFallback`, psr/gpr/title/sound/pause/seek events,
-  `PollBDJ`/`BDJFrame` behind `Bdj`, the `menu` action under `MenuCallMask`, the menu-exit counter.
+- BD-J itself: done, see bdj.md.
 - Subtitle pictures and a real IG menu through a full disc are covered by the engine's own tests and the transfer tests; no
   synthetic disc here has a PG stream, so `Session::subtitles` is tested only for its errors.
 
@@ -100,6 +98,6 @@ the test process (Go ran the engine's export test and read `expected.json`); the
   from the playlist's video format). Tone mapping and scaling are the host's, given these and the module's highest height.
   Test: `tests/session.rs::hdr_and_picture_height`.
 - `Presentation.music`: a browsable slideshow's music kept in a sub-path, from `music_for` (`sub_path_media`, looping when
-  the sub-path repeats), for titles and menus. No synthetic disc has such a sub-path yet.
+  the sub-path repeats), for titles and menus. Tested on a synthetic slideshow (`SynDisc::slideshow`): see bdj.md.
 - `SubEvent.outline`: a text subtitle's outline colour when its style has an outline.
 - `ButtonView.cmd`: dropped on purpose (debug only). `TitleView.wide`: covered by `TitleView.aspect`.
