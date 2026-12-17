@@ -38,7 +38,7 @@ figure); opening and ranking 2,000 playlists took about 48 ms in a release build
 | Decision | Why |
 |---|---|
 | libbluray is loaded only behind the crate feature `libbluray`, for the command line. The module is built without it. | A module cannot load a library. So the module has no second opinion and no libbluray setting. This is an open gap for the owner (parity row DVD-007). |
-| Java confinement by namespaces is dropped (`confine_linux.go` and its test). | In API 7 the host's sandbox confines what a module starts. The runtime exits when its stdin closes, `Host` ends the process on drop, and on Unix the process leads a group that closing takes down whole. |
+| Java confinement by namespaces is **not ported, pending the owner** (`confine_linux.go`, BLU-046 `todo`). | The host sandbox is meant to confine what a module starts, but nothing here tests that it gives a disc's Java its own user, no network and no shared IPC on Linux. `tests::attack::sandbox_holds` proves only that the runtime itself stops file reads and writes outside its folder, outgoing connections and listening. The owner decides whether to port the namespaces or rely on the host. Until then, Java menus stay off unless an administrator turns them on. |
 | BD-J runs in the `main` process for now, through `bdj::LocalJava`. When the host's process-to-process socket lands, it moves to a second process `bdj`. | The manifest has one process until then. The session talks to Java through the `JavaLauncher` and `JavaHost` traits, so only a launcher changes. |
 | The BD-J storage key text changed (the same things are hashed, in Rust's `Debug` text). | A disc's saved Java scores start again. This is alpha: no migration. |
 | Test JARs are stored (not deflated), and the JAR reader reads stored, deflated and ZIP64 entries itself (`miniz_oxide` only inflates). | No ZIP crate is needed, and every length is checked against the file. |
@@ -103,6 +103,8 @@ WittyDisc's disc-settings and disc-names views are mounted with the routes and l
 - **No `check`, guide or play routes** existed in the Go Blu-ray API; the check is new in Rust.
 
 - **The play address of server-built items (DSC-026, partial).** The page rows go to `/play/disc/wittybluray/{item}?mode=…` and carry it as `playRoute`; the film's row adds `&t=` from a resume point (`tests::rows_that_play_carry_play_route`). Library rows and item pages are built by the server, and the SDK has no hook yet for a module to give them `playRoute`. The `fx=` part waits for the disc settings view.
+
+- **Linux namespaces for Java (BLU-046):** not ported. Owner's decision (see Decisions).
 
 ## Windows handoff
 
