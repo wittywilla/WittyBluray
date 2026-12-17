@@ -226,15 +226,7 @@ pub struct DiscOptions {
 
 impl Default for DiscOptions {
     fn default() -> DiscOptions {
-        DiscOptions {
-            crawl: false,
-            from: 0.0,
-            to: 1.0,
-            crawl_budget: CRAWL_BUDGET,
-            bdj: false,
-            java: String::new(),
-            second_opinion: false,
-        }
+        DiscOptions { crawl: false, from: 0.0, to: 1.0, crawl_budget: CRAWL_BUDGET, bdj: false, java: String::new(), second_opinion: false }
     }
 }
 
@@ -463,7 +455,11 @@ fn encryption(job: &dyn Job, d: &Disc) {
             "The disc still has an AACS folder, as decrypted copies usually do, but samples of the streams are clear.",
         ));
     } else {
-        job.add(Finding::new(Severity::Ok, "The video isn't encrypted", "Samples of the streams are clear, and the disc has no AACS folder."));
+        job.add(Finding::new(
+            Severity::Ok,
+            "The video isn't encrypted",
+            "Samples of the streams are clear, and the disc has no AACS folder.",
+        ));
     }
     if d.bd_plus {
         let mut advice = ENCRYPTED_ADVICE.chars();
@@ -579,7 +575,11 @@ fn structure(job: &dyn Job, d: &Disc, main: Option<&Playlist>) {
             plural(chapters(main), "chapter", "chapters"),
             plural(main.items.len(), "clip", "clips")
         ));
-        let mut line = format!("{}, {}", plural(it.audio.len(), "audio track", "audio tracks"), plural(it.pg.len(), "subtitle track", "subtitle tracks"));
+        let mut line = format!(
+            "{}, {}",
+            plural(it.audio.len(), "audio track", "audio tracks"),
+            plural(it.pg.len(), "subtitle track", "subtitle tracks")
+        );
         if it.angles.len() > 1 {
             line += &format!(", {}", plural(it.angles.len(), "angle", "angles"));
         }
@@ -651,7 +651,8 @@ fn ranking_report(job: &dyn Job, d: &Disc) {
             det.push(format!("    {why}"));
         }
     }
-    let mut what = "How the engine chose the main feature: every playlist is scored from the disc's navigation and clip information alone.".to_string();
+    let mut what = "How the engine chose the main feature: every playlist is scored from the disc's navigation and clip information alone."
+        .to_string();
     if r.bdj {
         what += " The disc starts with a Java program, which isn't run for this: its class files are read for the playlists they name, and the playlists' structure decides the rest.";
     }
@@ -729,9 +730,13 @@ fn consistency_report(job: &dyn Job, d: &Disc) {
     if !notes.is_empty() {
         let (list, more) = clip(notes, 30);
         job.add(
-            Finding::new(Severity::Info, "How this copy was read", "Remarks on reading the disc's structure that aren't damage by themselves.")
-                .details(list)
-                .more(more),
+            Finding::new(
+                Severity::Info,
+                "How this copy was read",
+                "Remarks on reading the disc's structure that aren't damage by themselves.",
+            )
+            .details(list)
+            .more(more),
         );
     }
     if errs.len() + warns.len() == 0 {
@@ -787,10 +792,14 @@ fn clips(job: &dyn Job, d: &Disc, main: Option<&Playlist>) {
     if !missing.is_empty() {
         let (list, more) = clip(missing, 50);
         job.add(
-            Finding::new(sev, "Video files of this Blu-ray are missing", "The disc describes these clips, but their stream files aren't there.")
-                .fix("Make a new copy of the disc, with its whole BDMV folder.")
-                .details(list)
-                .more(more),
+            Finding::new(
+                sev,
+                "Video files of this Blu-ray are missing",
+                "The disc describes these clips, but their stream files aren't there.",
+            )
+            .fix("Make a new copy of the disc, with its whole BDMV folder.")
+            .details(list)
+            .more(more),
         );
     }
     if !short.is_empty() {
@@ -914,8 +923,12 @@ fn bdj_report(job: &dyn Job, d: &Disc, o: &DiscOptions) {
         );
     } else if java.is_err() {
         job.add(
-            Finding::new(Severity::Warn, "BD-J is on, but Java wasn't found", "Without Java the disc plays from its playlists, without its Java menus.")
-                .fix("Install any Java 8 or newer, or set where it is under Settings, Playback & discs."),
+            Finding::new(
+                Severity::Warn,
+                "BD-J is on, but Java wasn't found",
+                "Without Java the disc plays from its playlists, without its Java menus.",
+            )
+            .fix("Install any Java 8 or newer, or set where it is under Settings, Playback & discs."),
         );
     } else {
         job.add(Finding::new(
@@ -1004,15 +1017,15 @@ fn libbluray_cross_check(job: &dyn Job, d: &Disc) {
 /// The different dead ends a crawl finds. One broken button can be reached along many paths, and the first path says
 /// all there is to say.
 #[derive(Default)]
-struct DeadEnds {
+pub(crate) struct DeadEnds {
     index: HashMap<String, usize>,
-    lines: Vec<String>,
+    pub(crate) lines: Vec<String>,
     counts: Vec<usize>,
-    total: usize,
+    pub(crate) total: usize,
 }
 
 impl DeadEnds {
-    fn add(&mut self, key: &str, line: String) {
+    pub(crate) fn add(&mut self, key: &str, line: String) {
         if let Some(i) = self.index.get(key) {
             self.counts[*i] += 1;
             return;
@@ -1026,7 +1039,7 @@ impl DeadEnds {
         self.counts.push(0);
     }
 
-    fn report(&self) -> Vec<String> {
+    pub(crate) fn report(&self) -> Vec<String> {
         self.lines
             .iter()
             .zip(&self.counts)
@@ -1073,7 +1086,8 @@ fn report_crawl(
             .fix("Please send this report (it holds no disc content) with a bug report."),
         );
     }
-    let summary = vec![format!("{} visited, {} pressed", plural(screens, "menu screen", "menu screens"), plural(pressed, "button", "buttons"))];
+    let summary =
+        vec![format!("{} visited, {} pressed", plural(screens, "menu screen", "menu screens"), plural(pressed, "button", "buttons"))];
     if !ok {
         return;
     }
@@ -1084,7 +1098,8 @@ fn report_crawl(
     }
     let all = unvisited == 0 && !out_of_time;
     if !all {
-        let why = if out_of_time { format!("the time limit of {}", go_duration(budget)) } else { format!("the limit of {MAX_SCREENS} screens") };
+        let why =
+            if out_of_time { format!("the time limit of {}", go_duration(budget)) } else { format!("the limit of {MAX_SCREENS} screens") };
         job.add(
             Finding::new(
                 Severity::Info,
@@ -1298,7 +1313,11 @@ impl Crawler<'_> {
                 return Settled { step: Some(st), fine, ..Settled::default() };
             }
             if st.still_sec < 0.0 {
-                return Settled { step: Some(st), bad: "it holds on a picture for ever, with no buttons to press".into(), ..Settled::default() };
+                return Settled {
+                    step: Some(st),
+                    bad: "it holds on a picture for ever, with no buttons to press".into(),
+                    ..Settled::default()
+                };
             }
             st = nav.playlist_ended();
         }
@@ -1386,15 +1405,8 @@ fn crawl(job: &dyn Job, d: &Arc<Disc>, o: &DiscOptions) {
         };
         let sp = menu.first_page();
         let mut seen: HashSet<String> = HashSet::from([screen_key(&step, sp)]);
-        let mut queue: VecDeque<Screen> = VecDeque::from([Screen {
-            nav,
-            step,
-            menu,
-            page: sp,
-            enabled: BTreeSet::new(),
-            disabled: BTreeSet::new(),
-            path: Vec::new(),
-        }]);
+        let mut queue: VecDeque<Screen> =
+            VecDeque::from([Screen { nav, step, menu, page: sp, enabled: BTreeSet::new(), disabled: BTreeSet::new(), path: Vec::new() }]);
         while let Some(cur) = queue.pop_front() {
             if screens >= MAX_SCREENS || c.out_of_time() || c.crashes >= MAX_CRASHES {
                 queue.push_front(cur);

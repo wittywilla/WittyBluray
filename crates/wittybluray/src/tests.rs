@@ -836,3 +836,77 @@ fn the_opener_opens_a_real_disc_with_and_without_java() {
     assert!(!s.info().titles.is_empty());
     assert!(open(true).is_ok());
 }
+
+// ---------------------------------------------------------------- the disc check
+
+mod disc_check {
+    use super::*;
+    use crate::check::{CheckAnswer, CheckBody, Checks, check_fs, do_check, do_library_check};
+    use witty_bluray::diagnose::{DiscOptions, Finding, Severity};
+
+    /// Checks that answer from a list, the way the host's items would.
+    struct Fixed(Vec<Result<CheckAnswer, Problem>>);
+
+    impl Checks for Fixed {
+        async fn check(&self, item: &Item, _: DiscOptions, run: Option<String>) -> Result<CheckAnswer, Problem> {
+            assert!(run.is_none());
+            let n: usize = item.id.parse().unwrap_or(0) % self.0.len();
+            self.0[n].clone()
+        }
+        async fn discs(&self) -> Result<Vec<Item>, Problem> {
+            Ok((0..self.0.len()).map(|i| Item { id: i.to_string(), title: format!("Disc {i}"), ..Default::default() }).collect())
+        }
+    }
+
+    fn answer(f: Vec<Finding>) -> Result<CheckAnswer, Problem> {
+        Ok(CheckAnswer { ok: crate::check::is_ok(&f), scrambled: false, label: String::new(), findings: f })
+    }
+
+    #[tokio::test]
+    async fn a_disc_is_checked_by_an_administrator() {
+        let k = Fixed(vec![answer(vec![])]);
+        let body = || CheckBody { crawl: false, run: None };
+        let a = do_check(&Fake::as_person(1, true), &k, "7", body()).await.expect("an answer");
+        assert!(a.0.ok);
+        assert_eq!(do_check(&Fake::as_person(2, false), &k, "7", body()).await.err().map(|p| p.status), Some(403));
+        assert_eq!(do_check(&Fake::default(), &k, "7", body()).await.err().map(|p| p.status), Some(401));
+        assert_eq!(do_check(&Fake::as_person(1, true), &k, "8", body()).await.err().map(|p| p.status), Some(404));
+    }
+
+    #[tokio::test]
+    async fn the_hosts_disc_check_says_which_discs_have_problems() {
+        let bad = Finding::new(Severity::Problem, "This Blu-ray is encrypted", "x");
+        let fixed = Finding { fix: "Use a clear copy.".into(), ..bad.clone() };
+        let r = do_library_check(&Fixed(vec![])).await.unwrap();
+        assert_eq!((r.ok, r.detail.as_deref()), (true, Some("The library has no Blu-rays to check.")));
+        let r = do_library_check(&Fixed(vec![answer(vec![Finding::new(Severity::Warn, "w", "x")])])).await.unwrap();
+        assert_eq!((r.ok, r.detail.as_deref()), (true, Some("1 Blu-ray checked, none has a problem.")));
+        let r = do_library_check(&Fixed(vec![answer(vec![]), answer(vec![fixed]), Err(Problem::new(422, "X", "t", "can't read"))]))
+            .await
+            .unwrap();
+        assert!(!r.ok);
+        assert_eq!(r.detail.as_deref(), Some("Disc 1: This Blu-ray is encrypted\nDisc 2: can't read"));
+        assert_eq!(r.fix.as_deref(), Some("Use a clear copy."));
+    }
+
+    #[test]
+    fn a_real_disc_is_checked_through_its_files() {
+        let (s, _) = synth::small_disc(5);
+        let dir = s.write_folder();
+        let fs: Arc<dyn witty_disc_fs::DiscFs> = Arc::from(witty_disc_fs::open_path(dir.path()).unwrap());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let s2 = seen.clone();
+        let a = check_fs(fs, &DiscOptions::default(), move |f, _| s2.lock().unwrap().push(f));
+        assert!(a.ok && !a.scrambled && a.findings.len() > 3, "{a:?}");
+        assert!(seen.lock().unwrap().windows(2).all(|w| w[0] <= w[1]), "progress only goes forward");
+    }
+
+    #[test]
+    fn the_manifest_declares_the_check() {
+        let w: Value = serde_json::from_str(include_str!("../../../witty.json")).unwrap();
+        assert_eq!(w["extends"]["checks"][0]["id"], "disc");
+        let a: Value = serde_json::from_str(include_str!("../../../api.json")).unwrap();
+        assert_eq!(a["paths"]["/discs/{item}/check"]["post"]["operationId"], "checkDisc");
+        assert_eq!(a["paths"]["/discs/{item}/check"]["post"]["x-witty-auth"], "admin");
+    }
+}

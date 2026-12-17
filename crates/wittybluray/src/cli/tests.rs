@@ -4,7 +4,7 @@
 //! The command line on synthetic discs. The Go command had no tests of its own; these hold what it printed.
 
 use super::{COMMANDS, hms, is_command, key_code, quoted, run_with, scan_int, usage};
-use witty_bluray::synth::{self, SynPlaylist, TempDir, be16, be32, cat, hdmv, new_syn, play};
+use witty_bluray::synth::{self, SynPlaylist, TempDir, hdmv, new_syn, play};
 use witty_bluray::{IndexObject, MovieObject, ObjectKind};
 
 const SEC: u32 = 45000;

@@ -1407,7 +1407,6 @@ pub fn syn_bdjo(jar: &str, playlists: &[i32]) -> Vec<u8> {
 
 // ---------------------------------------------------------------- a menu stream
 
-/// One source packet of a clip: the 4-byte time stamp, then a transport packet of `pid` carrying `payload`.
 /// One source packet: the time stamp, then a transport packet of `pid` carrying `payload`.
 pub fn ts_packet(pid: u16, first: bool, payload: &[u8]) -> Vec<u8> {
     let mut p = vec![0u8; 4];
