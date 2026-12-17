@@ -880,9 +880,9 @@
     },
     "/views/disc-settings/{item}": {
       "get": {
-        "operationId": "getDiscSettings",
-        "summary": "The disc settings view: how this disc plays (start with its menu or the film, insert effects).",
-        "x-witty-auth": "user",
+        "operationId": "discSettingsDialog",
+        "summary": "The Disc settings dialog: its fields, their choices and the saved values.",
+        "description": "Anyone who may see the disc. An item that isn't this module's disc answers 404. The menu start is only among the choices for a disc that has menus.",
         "parameters": [
           {
             "name": "item",
@@ -897,11 +897,11 @@
         ],
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "The dialog's fields and values.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DiscViewForm"
+                  "$ref": "#/components/schemas/DiscSettingsDialog"
                 }
               }
             }
@@ -918,12 +918,13 @@
           "413": {
             "$ref": "#/components/responses/Problem"
           }
-        }
+        },
+        "x-witty-auth": "user"
       },
       "put": {
-        "operationId": "putDiscSettings",
-        "summary": "Saves how this disc plays. Administrators only.",
-        "x-witty-auth": "admin",
+        "operationId": "discSettingsSave",
+        "summary": "Saves a disc's settings: content (empty, movie or tv), playMode (empty, menu or title), insertFx (empty, on or off).",
+        "description": "Administrators only (403 otherwise). A choice that isn't one, or menus on a disc with none, answers 422.",
         "parameters": [
           {
             "name": "item",
@@ -936,19 +937,9 @@
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DiscSettings"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "What was kept.",
             "content": {
               "application/json": {
                 "schema": {
@@ -969,14 +960,25 @@
           "413": {
             "$ref": "#/components/responses/Problem"
           }
-        }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscSettings"
+              }
+            }
+          }
+        },
+        "x-witty-auth": "admin"
       }
     },
     "/views/disc-names/{item}": {
       "get": {
-        "operationId": "getDiscNames",
-        "summary": "The disc names view: the names of this disc's playlists and chapters.",
-        "x-witty-auth": "user",
+        "operationId": "discNamesDialog",
+        "summary": "The Name titles and scenes dialog: the film, its scenes, the bonus titles and the saved names.",
+        "description": "Anyone who may see the disc. An item that isn't this module's disc answers 404.",
         "parameters": [
           {
             "name": "item",
@@ -991,11 +993,11 @@
         ],
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "The dialog's fields and values.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DiscViewForm"
+                  "$ref": "#/components/schemas/DiscNamesDialog"
                 }
               }
             }
@@ -1012,12 +1014,13 @@
           "413": {
             "$ref": "#/components/responses/Problem"
           }
-        }
+        },
+        "x-witty-auth": "user"
       },
       "put": {
-        "operationId": "putDiscNames",
-        "summary": "Saves the names of this disc's playlists and chapters, the same names as putLabels. Administrators only.",
-        "x-witty-auth": "admin",
+        "operationId": "discNamesSave",
+        "summary": "Saves a disc's names: titles by number and chapters by title and number. Empty names are dropped and their placeholders stay.",
+        "description": "Administrators only (403 otherwise). A number a disc can't have, or a name over 200 characters, answers 422.",
         "parameters": [
           {
             "name": "item",
@@ -1030,19 +1033,9 @@
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DiscNames"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "What was kept.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1063,7 +1056,18 @@
           "413": {
             "$ref": "#/components/responses/Problem"
           }
-        }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscNames"
+              }
+            }
+          }
+        },
+        "x-witty-auth": "admin"
       }
     }
   },
@@ -2116,7 +2120,7 @@
       },
       "DiscSettings": {
         "type": "object",
-        "description": "A disc's own play settings; an empty string is the server's default.",
+        "description": "A disc's own settings, for everyone.",
         "properties": {
           "content": {
             "type": "string",
@@ -2124,7 +2128,8 @@
               "",
               "movie",
               "tv"
-            ]
+            ],
+            "description": "What is on the disc; empty: worked out from the name."
           },
           "playMode": {
             "type": "string",
@@ -2132,7 +2137,8 @@
               "",
               "menu",
               "title"
-            ]
+            ],
+            "description": "When it is inserted; empty: the server default."
           },
           "insertFx": {
             "type": "string",
@@ -2140,19 +2146,21 @@
               "",
               "on",
               "off"
-            ]
+            ],
+            "description": "The insert effect; empty: the server default."
           }
         }
       },
       "DiscNames": {
         "type": "object",
-        "description": "An administrator's names for a disc: titles by number, chapters by title and number.",
+        "description": "An administrator's names for a disc's titles and scenes.",
         "properties": {
           "titles": {
             "type": "object",
             "additionalProperties": {
               "type": "string"
-            }
+            },
+            "description": "A title's name by its number."
           },
           "chapters": {
             "type": "object",
@@ -2161,13 +2169,162 @@
               "additionalProperties": {
                 "type": "string"
               }
+            },
+            "description": "A scene's name by title number, then scene number."
+          }
+        }
+      },
+      "DialogField": {
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "options"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DialogOption"
             }
           }
         }
       },
-      "DiscViewForm": {
+      "DialogOption": {
         "type": "object",
-        "description": "A disc view's form: its fields and their values, editable for administrators."
+        "required": [
+          "value",
+          "label"
+        ],
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      },
+      "DiscNamesDialog": {
+        "type": "object",
+        "description": "The Name titles and scenes dialog.",
+        "required": [
+          "title",
+          "editable",
+          "bonus",
+          "values"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "editable": {
+            "type": "boolean"
+          },
+          "film": {
+            "$ref": "#/components/schemas/NamedTitle"
+          },
+          "bonus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NamedTitle"
+            }
+          },
+          "values": {
+            "$ref": "#/components/schemas/DiscNames"
+          }
+        }
+      },
+      "DiscSettingsDialog": {
+        "type": "object",
+        "description": "The Disc settings dialog: its fields and the saved values.",
+        "required": [
+          "title",
+          "editable",
+          "hasMenus",
+          "values",
+          "fields"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "editable": {
+            "type": "boolean"
+          },
+          "hasMenus": {
+            "type": "boolean"
+          },
+          "values": {
+            "$ref": "#/components/schemas/DiscSettings"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DialogField"
+            }
+          }
+        }
+      },
+      "NamedScene": {
+        "type": "object",
+        "required": [
+          "n",
+          "name",
+          "placeholder"
+        ],
+        "properties": {
+          "n": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "placeholder": {
+            "type": "string"
+          }
+        }
+      },
+      "NamedTitle": {
+        "type": "object",
+        "required": [
+          "ttn",
+          "label",
+          "name",
+          "placeholder"
+        ],
+        "properties": {
+          "ttn": {
+            "type": "integer"
+          },
+          "label": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "scenes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NamedScene"
+            }
+          }
+        }
       }
     }
   }

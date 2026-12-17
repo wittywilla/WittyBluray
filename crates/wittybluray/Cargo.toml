@@ -26,6 +26,10 @@ witty-disc-fs.workspace = true
 witty-disc-routes.workspace = true
 witty-disc-session.workspace = true
 
+[build-dependencies]
+# The dialog views it ships (build.rs writes them to views/).
+witty-disc-routes.workspace = true
+
 [dev-dependencies]
 tempfile = "3"
 witty-bluray = { path = "../witty-bluray", features = ["synth"] }

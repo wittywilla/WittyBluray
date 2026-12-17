@@ -950,3 +950,19 @@ fn rows_that_play_carry_play_route() {
     );
     assert!(why[0].get("playRoute").is_none() && why[1]["playRoute"] == "/play/disc/wittybluray/7?mode=title&ttn=2", "{why:?}");
 }
+
+/// DSC-024/025: witty.json carries WittyDisc's dialog views and their item actions exactly as
+/// `manifest_fragment` gives them, and the build wrote the views where their roots point.
+#[test]
+fn manifest_has_the_disc_dialogs() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let m: Value = serde_json::from_slice(&std::fs::read(root.join("witty.json")).unwrap()).unwrap();
+    let f = witty_disc_routes::manifest_fragment("views", engine_glue::KINDS);
+    for (name, view) in f["views"].as_object().unwrap() {
+        assert_eq!(&m["views"][name], view, "view {name}");
+        assert!(root.join(view["root"].as_str().unwrap()).join("index.html").is_file(), "{name} written");
+    }
+    for a in f["extends"]["actions"].as_array().unwrap() {
+        assert!(m["extends"]["actions"].as_array().unwrap().contains(a), "action {}", a["id"]);
+    }
+}
