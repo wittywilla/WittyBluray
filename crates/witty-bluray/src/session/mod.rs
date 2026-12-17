@@ -13,7 +13,7 @@ mod encrypted;
 mod guide;
 pub(crate) mod layout;
 mod menu;
-mod png;
+pub(crate) mod png;
 mod subs;
 mod title;
 

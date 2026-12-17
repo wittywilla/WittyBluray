@@ -1405,6 +1405,70 @@ pub fn syn_bdjo(jar: &str, playlists: &[i32]) -> Vec<u8> {
     cat(&[&b, &term, &cache, &access, &apps, &be32(0), &be16(0)])
 }
 
+// ---------------------------------------------------------------- a menu stream
+
+/// One source packet: the time stamp, then a transport packet of `pid` carrying `payload`.
+pub fn ts_packet(pid: u16, first: bool, payload: &[u8]) -> Vec<u8> {
+    let mut p = vec![0u8; 4];
+    p.extend([0x47, (u8::from(first) << 6) | (pid >> 8) as u8, pid as u8, 0x10]);
+    p.extend(payload);
+    p.resize(192, 0);
+    p
+}
+
+/// A segment of a graphics stream.
+fn seg(typ: u8, data: &[u8]) -> Vec<u8> {
+    cat(&[&[typ], &be16(data.len()), data])
+}
+
+/// A menu stream (IG, PID `pid`) as source packets: one page of 1920x1080 with two buttons, each drawn as a tiny
+/// picture. Button 1 plays playlist `target`; button 2 has no commands. Write it over a clip's stream file.
+pub fn ig_menu_stream(pid: u16, target: u32) -> Vec<u8> {
+    let pds = seg(0x14, &[0, 0, 1, 235, 128, 128, 255]);
+    let pic = |id: u16| seg(0x15, &cat(&[&be16(usize::from(id)), &[0, 0xc0], &[0, 0, 12], &be16(2), &be16(2), &[1, 1, 0, 0, 1, 1, 0, 0]]));
+    let button = |id: u16, left: u16, right: u16, cmds: &[Command]| {
+        let mut b = cat(&[&be16(usize::from(id)), &be16(0), &[0], &be16(100 * usize::from(id)), &be16(50)]);
+        b.extend(cat(&[&be16(0xffff), &be16(0xffff), &be16(usize::from(left)), &be16(usize::from(right))]));
+        b.extend(cat(&[&be16(1), &be16(1), &[0], &[0], &be16(2), &be16(2), &[0], &[0], &be16(0xffff), &be16(0xffff), &be16(cmds.len())]));
+        for c in cmds {
+            b.extend(cat(&[&be32(c.op), &be32(c.dst), &be32(c.src)]));
+        }
+        b
+    };
+    let group = |id: u16, left: u16, right: u16, cmds: &[Command]| {
+        let mut g = cat(&[&be16(usize::from(id)), &[1]]);
+        g.extend(button(id, left, right, cmds));
+        g
+    };
+    let mut page = vec![0u8, 0];
+    page.extend([0u8; 8]); // the user operations the page forbids
+    page.extend([0, 0, 0, 0]); // no effects in, none out
+    page.push(0); // animation rate
+    page.extend(cat(&[&be16(1), &be16(0xffff), &[0], &[2]]));
+    page.extend(group(1, 2, 2, &[play(target)]));
+    page.extend(group(2, 1, 1, &[]));
+    let mut ic = vec![0, 0, 0, 0x00]; // the length, then the flags: in a clip, not a pop-up
+    ic.extend([0u8; 10]); // the timeouts
+    ic.extend([0, 0, 0]);
+    ic.push(1);
+    ic.extend(page);
+    let mut ics = cat(&[&be16(1920), &be16(1080), &[0x10, 0, 0, 0x80, 0xc0]]);
+    ics.extend(ic);
+    let segs = cat(&[&pds, &pic(1), &pic(2), &seg(0x18, &ics), &seg(0x80, &[])]);
+    let mut pes = vec![0, 0, 1, 0xbd];
+    pes.extend(be16(segs.len() + 3));
+    pes.extend([0x80, 0, 0]);
+    pes.extend(segs);
+    while !pes.len().is_multiple_of(184) {
+        pes.push(0);
+    }
+    let mut out = Vec::new();
+    for (i, c) in pes.chunks(184).enumerate() {
+        out.extend(ts_packet(pid, i == 0, c));
+    }
+    out
+}
+
 // ---------------------------------------------------------------- fixtures written to folders
 
 /// One play item of an `Fx` fixture.

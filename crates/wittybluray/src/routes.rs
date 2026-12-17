@@ -298,5 +298,6 @@ pub fn router() -> Router {
         .route("/discs/{item}/analysis", get(get_analysis).merge(post(post_analysis)))
         .route("/discs/{item}/choice", put(put_choice).merge(delete(delete_choice)))
         .route("/discs/{item}/labels", put(put_labels))
+        .route("/discs/{item}/check", post(crate::check::post_check))
         .route("/bdj/status", get(get_bdj_status))
 }

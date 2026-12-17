@@ -12,6 +12,7 @@ pub mod bytes;
 pub mod chapters;
 pub mod clpi;
 pub mod consistency;
+pub mod diagnose;
 mod episodes;
 mod error;
 pub mod graphics;

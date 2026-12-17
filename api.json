@@ -820,6 +820,63 @@
           }
         }
       }
+    },
+    "/discs/{item}/check": {
+      "post": {
+        "operationId": "checkDisc",
+        "summary": "Checks the disc and says everything found. Administrators only.",
+        "description": "Body up to 4 KB. The disc's structure, the playlists and clips against their stream files, the ranking, whether the video is encrypted, what a disc's Java menus need and, when asked, a menu crawl. A job's run is told how far the check is. Nothing is decrypted and no Java is run.",
+        "x-witty-auth": "admin",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "description": "The disc's item.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1781,6 +1838,91 @@
           "error": {
             "type": "string",
             "description": "Why Java can't be used, when it can't."
+          }
+        }
+      },
+      "CheckRequest": {
+        "type": "object",
+        "description": "What to check.",
+        "properties": {
+          "crawl": {
+            "type": "boolean",
+            "description": "Press every menu button; this can take minutes."
+          },
+          "run": {
+            "type": "string",
+            "description": "The job's run, to report progress to."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CheckFinding": {
+        "type": "object",
+        "required": [
+          "severity",
+          "title",
+          "what",
+          "fix",
+          "details",
+          "more"
+        ],
+        "properties": {
+          "severity": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "info",
+              "warn",
+              "problem"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string"
+          },
+          "fix": {
+            "type": "string",
+            "description": "What to do about it; empty when nothing."
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "more": {
+            "type": "integer",
+            "description": "How many more lines there were than are shown."
+          }
+        }
+      },
+      "CheckAnswer": {
+        "type": "object",
+        "required": [
+          "ok",
+          "scrambled",
+          "label",
+          "findings"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "No finding is a problem."
+          },
+          "scrambled": {
+            "type": "boolean",
+            "description": "Some of the sampled video is scrambled."
+          },
+          "label": {
+            "type": "string"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckFinding"
+            }
           }
         }
       }

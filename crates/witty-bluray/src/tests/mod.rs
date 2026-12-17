@@ -7,6 +7,7 @@ mod attack;
 mod bdj;
 mod bluray;
 mod crosscheck;
+mod diagnose;
 mod export_synth;
 mod fuzz;
 mod heuristics;

@@ -359,6 +359,11 @@ impl Nrgba {
         Self { rect, pix: vec![0; n] }
     }
 
+    /// The picture as a PNG file; `None` when it is empty or bigger than any frame a disc has.
+    pub fn to_png(&self) -> Option<Vec<u8>> {
+        crate::session::png::encode(self)
+    }
+
     /// Where pixel (x, y) starts in `pix`.
     pub fn pix_offset(&self, x: i64, y: i64) -> usize {
         ((y - self.rect.min_y) * self.rect.dx() * 4 + (x - self.rect.min_x) * 4) as usize
