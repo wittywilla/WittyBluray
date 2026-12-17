@@ -91,11 +91,10 @@ the port maps. Fuzz targets run their seeds as ordinary tests; benchmarks are on
 - **The 3-minute idle stop of Java** has no test of its own.
 - **Linux limits** (`/proc`) are covered by parser tests only; the real-Java tests ran on macOS.
 - **The transcode request** at the pinned SDK has no `hdr` or picture height, so the module does not send them.
-- **`host_disc` in `witty-disc-routes`** may fail for folder items (it uses the item's name as the path). Reported to the lead.
 - **Secondary audio and picture in picture** are recorded, not mixed in; the 2D view of a 3D disc plays.
 - **A sub-path audio stream** is laid out as its own `Media`, but a `Presentation` holds one, so only a slideshow's music is carried.
 - **No PG stream in a synthetic disc**, so `Session::subtitles` is tested only for its errors.
-- **The cross-check test with a real libbluray** found that it could not open the synthetic UDF image, because the writer's tags had no checksum. The writer now seals every tag; the test has not been run again against a real library.
+- **The cross-check test with a real libbluray** (1.5.0, run again for 0.10.0) checks the synthetic folder, but libbluray still refuses the synthetic UDF image: its Logical Volume Descriptor has no OSTA domain ID. The engine reads the image either way; only the comparison on the image is missing.
 - **`declares.logTopics`** carries ids only; the topics' labels are in `docs/description.md`.
 - **No `check`, guide or play routes** existed in the Go Blu-ray API; the check is new in Rust.
 
