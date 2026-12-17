@@ -31,9 +31,7 @@ by concatenation. Helpers copied privately from Go quirks_test.go: `be16`, `be32
 
 ## Left for later
 
-- `TestButtonJumpsAndCalls` (quirks_test.go): needs `Disc` and `Nav` (`simpleDisc`, `NewNav`).
-- `TestNavProgramsCantRecurse`, `FuzzNav` (fuzz_test.go): need `Disc` and `Nav`. `fuzz_vm_run` covers
-  the machine itself.
+- `TestButtonJumpsAndCalls`, `TestNavProgramsCantRecurse`, `FuzzNav`: done, see nav.md.
 - `FuzzParsers` cases 0, 2, 3 (index, playlist, clip) and the BD-J part of case 5: belong to the
   disc port; add them to `fuzz_parsers` (the `_ =>` arm).
 - Not ported on purpose: gob. `Menu`/`Sounds`/`Effect` implement serde `Serialize`/`Deserialize` in
@@ -69,7 +67,7 @@ by concatenation. Helpers copied privately from Go quirks_test.go: `be16`, `be32
 `read` is a closure `FnOnce(&mut dyn FnMut(&[u8] /*PES payload*/, u64 /*pts 90 kHz*/) -> bool) -> Result<()>`:
 Go's `Disc.ReadPID(clip, pid, from, to, fn)` with everything but `fn` bound.
 
-## Disc wrappers to add
+## Disc wrappers (added, see nav.md)
 
 | Go method | Do this |
 | --- | --- |

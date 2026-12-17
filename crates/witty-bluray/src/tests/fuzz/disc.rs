@@ -12,6 +12,7 @@ use crate::index::parse_index;
 use crate::meta::parse_disc_meta;
 use crate::mobj::parse_movie_objects;
 use crate::mpls::{MAX_MARKS, MAX_PLAY_ITEMS, MAX_PLAYLIST_STREAMS, MAX_STREAMS_PER_ITEM, parse_playlist};
+use crate::nav::{Nav, NavOptions};
 use crate::open::open_source;
 use crate::synth::*;
 use crate::ts::scan_lead;
@@ -285,7 +286,6 @@ fn fuzz_ts() {
 
 /// Changes one file of a whole disc and opens it: the cross-checks and the backup repair see the
 /// damage.
-// LEFT(nav): starting `Nav` on the damaged disc (the disc must always start).
 #[test]
 fn fuzz_disc() {
     let (s, files) = fuzz_seed_disc();
@@ -311,6 +311,8 @@ fn fuzz_disc() {
                         && r.confidence <= 1.0;
                     assert!(ok, "main {}: {:?}", r.main, r.candidate(r.main));
                 }
+                // The disc must always start: the navigator answers, whatever the damage.
+                let _ = Nav::new(std::sync::Arc::new(d), NavOptions::default()).start();
             }
         });
     }

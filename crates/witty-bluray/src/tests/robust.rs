@@ -11,6 +11,7 @@ use crate::index::{Index, IndexObject, ObjectKind, Title, parse_index};
 use crate::mobj::{Command, MovieObject, parse_movie_objects};
 use crate::mobj_static::object_targets;
 use crate::mpls::{Mark, PlayItem, Playlist, parse_playlist};
+use crate::nav::{Nav, NavOptions};
 use crate::open::Disc;
 use crate::synth::*;
 use crate::{bdjo::parse_bdj_object, meta::parse_disc_meta, open::open};
@@ -147,7 +148,6 @@ fn mismatched_index_and_movie_objects() {
     );
 }
 
-// LEFT(nav): `Nav::Start` of a movie-only copy (Go: a movie-only copy must start).
 #[test]
 fn movie_only_folders() {
     let (mut s, film) = small_disc(24);
@@ -165,6 +165,8 @@ fn movie_only_folders() {
             d.encrypted
         );
         assert!(same_clips(d.main_playlist().map(|p| &**p), &film), "main playlist: {:?}", d.main_playlist());
+        // A movie-only copy must start (`start` always answers; it must not panic or hang).
+        let _ = Nav::new(Arc::new(d), NavOptions::default()).start();
     }
     // Playlists gone too: each clip plays by itself.
     std::fs::remove_dir_all(dir.join("BDMV/PLAYLIST")).expect("removed");

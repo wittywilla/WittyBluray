@@ -78,10 +78,8 @@ the time (4x the playlists must cost under 10x) and a bound on the 2,000-playlis
 
 ## Left for later
 
-- `LEFT(nav)`: `Nav::Start` of a movie-only copy (tests/robust.rs `movie_only_folders`), `Nav`
-  on the damaged disc (tests/fuzz/disc.rs `fuzz_disc`), the navigator run at the end of
-  `real_disc`.
+- `LEFT(nav)`: all filled in (see nav.md).
 - `TestCrossCheckWithInstalledLibbluray` (needs the libbluray bindings) and `TestHelperRankingCalls`
   (needs the helper crate): neither exists in this workspace.
 - `large_disc_is_bounded` does not measure kept heap (Go read `runtime.MemStats`).
-- The vm.md wrappers `Disc::load_menu`, `subtitles`, `text_subtitles`.
+- (done, see nav.md) the vm.md wrappers `Disc::load_menu`, `subtitles`, `text_subtitles`.

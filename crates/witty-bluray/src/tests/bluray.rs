@@ -6,8 +6,10 @@
 
 use crate::bytes::ticks45;
 use crate::mobj::Command;
+use crate::nav::{Nav, NavOptions, StepKind};
 use crate::open::open;
 use crate::vm::{Effects, PSR_ANGLE, PSR_AUDIO, PSR_IG_STREAM, PSR_PG, RegisterOptions, Registers, ResultKind, RunOptions};
+use std::sync::Arc;
 
 fn c(op: u32, dst: u32, src: u32) -> Command {
     Command { op, dst, src }
@@ -128,5 +130,15 @@ fn real_disc() {
     let c = d.clip(&it.clip).expect("main clip missing");
     let e = c.spn_at(c.video_pid(), it.in_);
     assert!(e.as_ref().is_some_and(|e| e.pts <= it.in_ && ticks45(it.in_ - e.pts) <= 10.0), "entry point for IN {}: {e:?}", it.in_);
-    // LEFT(nav): a navigator run from first play reaches a playlist.
+    // A navigator run reaches a playlist.
+    let main = main.clone();
+    let mut nav = Nav::new(Arc::new(d), NavOptions::default());
+    let mut st = nav.start();
+    for _ in 0..10 {
+        if !(st.kind == StepKind::Play && st.playlist.as_ref().is_some_and(|p| !Arc::ptr_eq(p, &main)) && !st.menu) {
+            break;
+        }
+        st = nav.playlist_ended();
+    }
+    assert_eq!(st.kind, StepKind::Play, "first play did not reach a playlist: {st:?}");
 }

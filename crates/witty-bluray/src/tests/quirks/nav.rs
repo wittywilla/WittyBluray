@@ -176,3 +176,18 @@ fn stream_selection_and_chapters() {
     n.play_playlist(&pl, 0, 0);
     assert_eq!(n.registers().psr[PSR_AUDIO], 1, "audio");
 }
+
+/// (New) The `Disc` wrappers for menus and subtitles refuse a clip the disc has no information on,
+/// and read a clip that has no such stream as empty.
+#[test]
+fn disc_wrappers_refuse_unknown_clips() {
+    let (d, _dir) = disc(&[obj(vec![play(1)])], &[("00001", build_mpls(1, 0, &one_item(), &[]))], &[]);
+    assert!(d.load_menu("99999", 0x1400, 0).is_err());
+    assert!(d.subtitles("99999", 0x1200, 0, 100).is_err());
+    assert!(d.subtitles_in("99999", 0x1200, 0, 0, 100).is_err());
+    assert!(d.text_subtitles("99999", 0x1800, 1).is_err());
+    // A clip the disc has, with no menu in it, gives a menu of nothing (or an error), never a panic.
+    let _ = d.load_menu("00001", 0x1400, 0);
+    let _ = d.subtitles("00001", 0x1200, 0, 45000 * 10);
+    let _ = d.text_subtitles("00001", 0x1800, 1);
+}
