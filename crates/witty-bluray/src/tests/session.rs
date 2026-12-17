@@ -303,3 +303,227 @@ fn hdr_and_picture_height() {
     assert_eq!(frame_size(6).1, 1080);
     assert_eq!(frame_size(1).1, 480);
 }
+
+// ------------------------------------------------------------------ Java through a launcher
+
+use crate::session::{JavaLauncher, JavaSink, open_session_with};
+
+/// A Java that is only a recording: what the session sends it, and the sink the test speaks through.
+#[derive(Default)]
+struct Fake {
+    sent: Mutex<Vec<String>>,
+    titles: Mutex<Vec<i64>>,
+    closed: std::sync::atomic::AtomicBool,
+}
+
+impl JavaHost for Fake {
+    fn sync(&self, _r: &crate::vm::Registers) {}
+    fn start_title(&self, title: i64, _o: &crate::BDJObject) {
+        self.titles.lock().unwrap().push(title);
+    }
+    fn send(&self, line: &str) {
+        self.sent.lock().unwrap().push(line.to_string());
+    }
+    fn png(&self) -> (Vec<u8>, i64) {
+        (b"\x89PNG".to_vec(), 1)
+    }
+    fn version(&self) -> i64 {
+        0
+    }
+    fn close(&self) {
+        self.closed.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[derive(Default)]
+struct FakeLauncher {
+    host: Arc<Fake>,
+    sink: Mutex<Option<Arc<dyn JavaSink>>>,
+    fail: Option<String>,
+}
+
+impl JavaLauncher for FakeLauncher {
+    fn start(&self, _d: &Arc<crate::open::Disc>, session: &str, sink: Arc<dyn JavaSink>) -> Result<Arc<dyn JavaHost>, String> {
+        assert!(!session.is_empty());
+        if let Some(e) = &self.fail {
+            return Err(e.clone());
+        }
+        *self.sink.lock().unwrap() = Some(sink);
+        Ok(self.host.clone())
+    }
+}
+
+impl FakeLauncher {
+    fn say(&self, kind: &str, args: &[&str]) {
+        let sink = self.sink.lock().unwrap().clone().expect("Java was started");
+        sink.event(JavaEvent { kind: kind.into(), args: args.iter().map(|a| a.to_string()).collect() });
+    }
+}
+
+/// A disc whose first play runs a Java title that plays playlist 1.
+fn java_disc() -> crate::synth::TempDisc {
+    use crate::index::{IndexObject, ObjectKind};
+    let mut pls = BTreeMap::new();
+    pls.insert("00001".to_string(), build_mpls(1, 0, &one_item(), &[]));
+    // The top menu goes to the Java title too.
+    let objs = vec![obj(vec![jump_title(1)]), obj(vec![jump_title(1)])];
+    let java = IndexObject { kind: ObjectKind::Bdj, bdj_name: "00000".into(), interactive: true, ..Default::default() };
+    let td = simple_disc(&objs, &pls, &[java]);
+    let p = td.dir.path().join("BDMV/BDJO/00000.bdjo");
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, super::bdj::bdjo("t.TestXlet", &[])).unwrap();
+    td
+}
+
+fn java_session(td: &crate::synth::TempDisc, l: &Arc<FakeLauncher>) -> BluraySession {
+    open_session_with(fs_of(td.dir.path()), false, Prefs { bdj: true, ..Prefs::default() }, Some(l.clone())).expect("a session")
+}
+
+fn eventually(what: &str, mut ok: impl FnMut() -> bool) {
+    assert!(super::bdj::wait_for(Duration::from_secs(10), &mut ok), "timed out waiting for {what}");
+}
+
+#[test]
+fn a_java_title_starts_follows_requests_and_gives_up() {
+    let td = java_disc();
+    let l = Arc::new(FakeLauncher::default());
+    let mut s = java_session(&td, &l);
+    assert!(s.info().notes.is_empty(), "{:?}", s.info().notes);
+    let p = s.start(&Start::Disc);
+    assert!(p.kind == "menu" && p.bdj.is_some(), "{p:?}");
+    assert_eq!(*l.host.titles.lock().unwrap(), vec![1]);
+    let poll = s.bdj().expect("a poll");
+    // The applications ask for a playlist: it plays under their graphics, and they hear its length.
+    l.say("play", &["1", "-1", "-1", "0"]);
+    eventually("the playlist", || s.current().media.is_some_and(|m| m.kind == "clip"));
+    assert!(s.current().bdj.is_some());
+    assert!(l.host.sent.lock().unwrap().iter().any(|x| x.starts_with("plinfo 1 ")), "{:?}", l.host.sent.lock().unwrap());
+    // One that the disc doesn't have is answered, not played.
+    l.say("play", &["77"]);
+    eventually("the refusal", || l.host.sent.lock().unwrap().iter().any(|x| x == "playfailed no-such-playlist"));
+    // Sounds, pause and seek reach the player once, with the change count.
+    l.say("sound", &["3"]);
+    l.say("pause", &[]);
+    l.say("seek", &["12.5"]);
+    let mut seen = (Vec::new(), None, None);
+    eventually("what they asked of the player", || {
+        let r = poll.poll(0, Duration::from_millis(10));
+        seen.0.extend(r.sounds);
+        seen.1 = seen.1.or(r.pause);
+        seen.2 = seen.2.or(r.seek);
+        seen.0 == [3] && seen.1 == Some(true) && seen.2 == Some(12.5)
+    });
+    assert!(poll.poll(0, Duration::from_millis(10)).sounds.is_empty(), "a sound is played once");
+    assert_eq!(poll.frame().as_deref(), Some(b"\x89PNG".as_slice()));
+    // The viewer's keys go to them.
+    s.do_action(Action { kind: "key".into(), key: "up".into(), ..Action::default() });
+    assert_eq!(l.host.sent.lock().unwrap().last().map(String::as_str), Some("key 38"));
+    // A title whose applications cannot run plays the feature.
+    l.say("appfailed", &["0", "boom"]);
+    eventually("the fallback", || s.current().bdj.is_none() && s.current().reason.contains("could not run (boom)"));
+    assert!(l.host.sent.lock().unwrap().iter().any(|x| x == "stopapps"));
+    // The process ends: the player hears it is gone.
+    l.say("exit", &[]);
+    eventually("gone", || poll.poll(0, Duration::from_millis(10)).gone);
+    s.close().unwrap();
+}
+
+#[test]
+fn a_java_process_that_stops_on_screen_plays_the_feature() {
+    let td = java_disc();
+    let l = Arc::new(FakeLauncher::default());
+    let mut s = java_session(&td, &l);
+    s.start(&Start::Disc);
+    l.say("limit", &["it used 800 MB of memory"]);
+    l.say("exit", &[]);
+    eventually("the feature", || s.current().bdj.is_none() && s.current().kind == "title");
+    assert!(s.current().reason.contains("stopped because it used 800 MB"), "{:?}", s.current().reason);
+}
+
+#[test]
+fn a_menu_that_keeps_closing_gives_way_to_the_feature() {
+    let td = java_disc();
+    let l = Arc::new(FakeLauncher::default());
+    let mut s = java_session(&td, &l);
+    s.start(&Start::Disc);
+    for n in 1..=3 {
+        // Its one application ends itself: the disc goes back to its menu, which starts it again.
+        l.say("appdestroyed", &[]);
+        eventually("the menu again", || l.host.titles.lock().unwrap().len() == n + 1 && s.current().bdj.is_some());
+    }
+    l.say("appdestroyed", &[]);
+    eventually("the feature", || s.current().bdj.is_none() && s.current().reason.contains("keeps closing"));
+}
+
+#[test]
+fn the_menu_key_stays_with_a_title_that_masks_it() {
+    let td = java_disc();
+    let l = Arc::new(FakeLauncher::default());
+    let mut s = java_session(&td, &l);
+    let p = s.start(&Start::Disc);
+    s.core().mask_menu_call_for_test(true);
+    let q = s.do_action(Action { kind: "menu".into(), ..Action::default() });
+    assert_eq!(q.serial, p.serial, "the menu call went on to the navigator");
+    s.core().mask_menu_call_for_test(false);
+    let q = s.do_action(Action { kind: "menu".into(), ..Action::default() });
+    assert_ne!(q.serial, p.serial, "the navigator takes the menu call when the title lets it");
+}
+
+#[test]
+fn java_that_cannot_start_is_said_and_the_disc_plays_without_it() {
+    let td = java_disc();
+    let l = Arc::new(FakeLauncher { fail: Some("no Java found".into()), ..FakeLauncher::default() });
+    let mut s = java_session(&td, &l);
+    let p = s.start(&Start::Disc);
+    assert!(p.kind == "title" && p.reason.contains("Java could not start (no Java found)"), "{p:?}");
+    let notes = s.info().notes;
+    assert!(notes.len() == 1 && notes[0].contains("no Java found"), "{notes:?}");
+    assert!(s.java_log().iter().any(|x| x.contains("no Java found")));
+}
+
+#[test]
+fn closing_the_session_ends_java() {
+    let td = java_disc();
+    let l = Arc::new(FakeLauncher::default());
+    let mut s = java_session(&td, &l);
+    s.start(&Start::Disc);
+    drop(s);
+    assert!(l.host.closed.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+/// The whole way, with a real Java: a session over a disc of Java titles starts the title's
+/// applications through `LocalJava`, a player polls their picture, and the viewer's key reaches them.
+#[test]
+fn local_java_runs_a_title_through_the_session() {
+    use super::bdj::{bdjo, disc_with, java_for_test, wait_for};
+    let Some(j) = java_for_test() else { return };
+    let Some(td) = disc_with("00000.jar", bdjo("t.TestXlet", &["hello world"])) else { return };
+    let data = TempDir::new();
+    let launcher = Arc::new(crate::bdj::LocalJava::new(data.path()).with_java(&j.path.display().to_string()));
+    let mut s = open_session_with(fs_of(td.path()), false, Prefs { bdj: true, ..Prefs::default() }, Some(launcher)).expect("a session");
+    let p = s.start(&Start::Disc);
+    assert!(p.kind == "menu" && p.bdj.is_some(), "{p:?}");
+    let poll = s.bdj().unwrap();
+    let mut change = 0;
+    let mut drawn = false;
+    assert!(
+        wait_for(Duration::from_secs(30), || {
+            let r = poll.poll(change, Duration::from_millis(200));
+            change = r.change;
+            drawn |= r.frame;
+            drawn
+        }),
+        "no picture came"
+    );
+    let png = poll.frame().expect("a frame");
+    assert_eq!(&png[..4], b"\x89PNG");
+    let old = s.current().serial;
+    s.do_action(Action { kind: "key".into(), key: "enter".into(), ..Action::default() });
+    assert!(
+        wait_for(Duration::from_secs(20), || poll.poll(change, Duration::from_millis(200)).frame),
+        "the key did not reach the applications"
+    );
+    assert_eq!(s.current().serial, old);
+    s.close().unwrap();
+    assert!(poll.poll(0, Duration::from_millis(10)).gone, "the applications ended with the session");
+}

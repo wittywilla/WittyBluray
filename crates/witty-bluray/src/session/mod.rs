@@ -748,6 +748,11 @@ impl Core {
     pub(crate) fn current_for_test(&mut self, p: Presentation) {
         self.current = Some(p);
     }
+
+    /// Sets whether the running title's object masks the menu call.
+    pub(crate) fn mask_menu_call_for_test(&mut self, on: bool) {
+        self.bd.obj.as_mut().expect("the title's object").menu_call_mask = on;
+    }
 }
 
 /// One opened Blu-ray. The disc's Java applications act on it from a thread of their own, so the

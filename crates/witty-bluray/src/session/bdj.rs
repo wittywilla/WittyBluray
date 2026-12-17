@@ -607,7 +607,7 @@ impl Core {
 
     /// Marks a presentation as having the applications' graphics plane over it.
     pub(crate) fn bdj_over(&self, mut p: Presentation) -> Presentation {
-        if self.bd.host.is_some() || self.bd.active {
+        if self.bd.active {
             p.bdj = Some(BdjView { video: self.bd.video.clone(), pointer: self.bd.pointer });
         }
         p

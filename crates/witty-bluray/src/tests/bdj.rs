@@ -122,6 +122,13 @@ pub(super) struct TestDisc {
     _dir: TempDir,
 }
 
+impl TestDisc {
+    /// The folder the disc is in.
+    pub fn path(&self) -> &std::path::Path {
+        self._dir.path()
+    }
+}
+
 /// A folder holding a disc whose first play is the test application.
 pub(super) fn test_disc() -> Option<TestDisc> {
     disc_with("00000.jar", bdjo("t.TestXlet", &["hello world"]))
@@ -370,4 +377,144 @@ fn missing_classes_of_the_test_jar() {
     assert!(n != 0 && missing.is_empty(), "{n} classes, missing {missing:?}");
     assert!(missing_classes(b"not a jar").is_err(), "expected an error");
     assert!(!jdk_classes(&jar).unwrap().is_empty());
+}
+
+// ------------------------------------------------------------------ what the Go tests did not name
+
+#[test]
+fn proc_stat_and_status_are_read() {
+    use crate::bdj::limits::parse_proc;
+    // The name may hold spaces and parentheses; the numbers follow the last parenthesis.
+    let stat = "123 (a (b) c) S 1 123 123 0 -1 4194560 100 0 0 0 250 50 0 0 20 0 17 0 100 1000000 5000 18446744073709551615";
+    let u = parse_proc(stat, "Name:\tjava\nVmRSS:\t   2048 kB\nThreads:\t17\n").unwrap();
+    assert_eq!((u.cpu, u.threads, u.memory), (Duration::from_millis(3000), 17, 2048 * 1024));
+    assert!(parse_proc("1 (x) S 1 2", "").is_none());
+    assert!(parse_proc("garbage", "").is_none());
+}
+
+#[test]
+fn ps_and_powershell_answers_are_read() {
+    use crate::bdj::limits::{count_lines, parse_ps, parse_windows};
+    let u = parse_ps(" 51200 0:12.50\n").unwrap();
+    assert_eq!((u.memory, u.cpu), (51200 * 1024, Duration::from_millis(12500)));
+    let u = parse_ps("100 1-02:03:04\n").unwrap();
+    assert_eq!(u.cpu, Duration::from_secs(86400 + 2 * 3600 + 3 * 60 + 4));
+    assert!(parse_ps("").is_none() && parse_ps("1 2 3").is_none() && parse_ps("x 0:01").is_none());
+    assert_eq!(count_lines("USER PID\nme 1\n\nme 1\nme 1\n", 1), 3);
+    assert_eq!(count_lines("", 1), 0);
+    let u = parse_windows("1000 2000 1,5 33\r\n").unwrap();
+    assert_eq!((u.memory, u.cpu, u.threads), (2000, Duration::from_millis(1500), 33), "committed memory, not just RAM");
+    assert!(parse_windows("nothing").is_none());
+}
+
+/// The watch ends a process for memory, for threads and for cores busy over the whole window, and
+/// for nothing less.
+#[test]
+fn limits_are_applied() {
+    use crate::bdj::{Limits, ProcUsage};
+    let l = Limits { memory: 100 << 20, threads: 10, cores: 1.0, window: Duration::from_secs(10), every: Duration::from_secs(1) };
+    let t0 = Instant::now();
+    let mut w = crate::bdj::limits::Watch::default();
+    let u = |mb: u64, th: usize, cpu: u64| ProcUsage { memory: mb << 20, threads: th, cpu: Duration::from_secs(cpu) };
+    assert!(w.check(&l, t0, u(99, 10, 0)).is_none());
+    assert!(w.check(&l, t0 + Duration::from_secs(1), u(101, 5, 1)).unwrap().contains("101 MB"));
+    assert!(w.check(&l, t0 + Duration::from_secs(2), u(5, 11, 2)).unwrap().contains("11 threads"));
+    // Two cores busy, but not for the whole window yet.
+    let mut w = crate::bdj::limits::Watch::default();
+    for s in 0..10 {
+        assert!(w.check(&l, t0 + Duration::from_secs(s), u(5, 5, 2 * s)).is_none(), "{s}");
+    }
+    let why = w.check(&l, t0 + Duration::from_secs(10), u(5, 5, 20)).unwrap();
+    assert!(why.contains("cores") && why.contains("10s"), "{why}");
+    // One core busy is a menu waiting for a key.
+    let mut w = crate::bdj::limits::Watch::default();
+    for s in 0..30 {
+        assert!(w.check(&l, t0 + Duration::from_secs(s), u(5, 5, s)).is_none(), "{s}");
+    }
+    let d = Limits::default();
+    assert!(
+        d.memory == 768 << 20
+            && d.threads == 512
+            && d.window == Duration::from_secs(60)
+            && d.every == Duration::from_secs(1)
+            && d.cores > 0.0
+    );
+}
+
+#[test]
+fn the_process_can_be_looked_at() {
+    // This process is one: the numbers are real where the system gives them.
+    let u = crate::bdj::limits::usage(std::process::id());
+    if cfg!(any(target_os = "linux", target_os = "macos")) {
+        let u = u.expect("usage of this process");
+        assert!(u.memory > 0, "{u:?}");
+    }
+}
+
+#[test]
+fn names_and_hashes_are_stable() {
+    use crate::bdj::local::Sha256;
+    let h = |b: &[u8]| {
+        let mut s = Sha256::new();
+        s.update(b);
+        s.finish().iter().map(|x| format!("{x:02x}")).collect::<String>()
+    };
+    assert_eq!(h(b""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    assert_eq!(h(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    assert_eq!(
+        h(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+        "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+    );
+    assert_eq!(crate::bdj::host::query_escape("a b/c.d~é"), "a+b%2Fc.d~%C3%A9");
+}
+
+#[test]
+fn storage_belongs_to_the_disc() {
+    let (Some(a), Some(b)) = (test_disc(), disc_with("00000.jar", bdjo("t.Other", &[]))) else { return };
+    let k = crate::bdj::local::storage_key;
+    assert_eq!(k(&a.disc), k(&a.disc));
+    assert_eq!(k(&a.disc).len(), 24);
+    assert_ne!(k(&a.disc), k(&b.disc), "a different program is a different disc");
+}
+
+#[test]
+fn java_is_found_where_told() {
+    use crate::bdj::LocalJava;
+    let dir = TempDir::new();
+    let exe = if cfg!(windows) { "java.exe" } else { "java" };
+    std::fs::create_dir_all(dir.path().join("bin")).unwrap();
+    std::fs::write(dir.path().join("bin").join(exe), b"").unwrap();
+    // A folder means its bin; a program means itself.
+    let j = Java::find(&dir.path().display().to_string()).unwrap();
+    assert_eq!(j.path, dir.path().join("bin").join(exe));
+    let j = Java::find(&dir.path().join("bin").join(exe).display().to_string()).unwrap();
+    assert_eq!(j.path, dir.path().join("bin").join(exe));
+    let err = Java::find(&dir.path().join("nothing").display().to_string()).unwrap_err().to_string();
+    assert!(err.contains("no Java found"), "{err}");
+    let found = LocalJava::new(dir.path()).with_java(&dir.path().display().to_string()).find().unwrap();
+    assert!(found.cant_run.is_empty() && found.path.ends_with(exe));
+    let json =
+        serde_json::to_string(&crate::bdj::local::JavaProbe { version: "21".into(), path: "p".into(), cant_run: "no".into() }).unwrap();
+    assert_eq!(json, r#"{"version":"21","path":"p","cantRun":"no"}"#);
+}
+
+#[test]
+fn globs_expand_whole_segments() {
+    let d = TempDir::new();
+    for p in ["a/x/bin", "a/y/bin", "a/z"] {
+        std::fs::create_dir_all(d.path().join(p)).unwrap();
+    }
+    let g = crate::bdj::glob(&d.path().join("a").join("*").join("bin"));
+    assert_eq!(g, vec![d.path().join("a/x/bin"), d.path().join("a/y/bin")]);
+    assert!(crate::bdj::glob(&d.path().join("nope").join("*")).is_empty());
+}
+
+/// `Java::probe` and the host cope with a "Java" that is no Java: the error says why.
+#[test]
+fn a_program_that_is_not_java_cannot_run_bd_j() {
+    let Ok(me) = std::env::current_exe() else { return };
+    let cache = TempDir::new();
+    let mut j = Java { path: me, version: String::new() };
+    let e = j.probe(cache.path()).unwrap_err().to_string();
+    assert!(e.contains("this Java cannot run BD-J"), "{e}");
 }
