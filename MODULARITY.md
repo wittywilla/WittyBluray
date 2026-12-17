@@ -4,7 +4,7 @@ This is the next major project plan, as of 2026-12-09, for every repository. It 
 
 ## The rule
 
-In this repository: WittyBluray keeps everything it needs inside itself. Whatever it still relies on in the server moves here, through the public module API.
+In this repository: WittyBluray keeps everything it needs inside itself. It is Rust on module API 7: its code is the crates `witty-bluray` (the engine) and `wittybluray` (the module), and it reaches the server only through the host API its `witty.json` declares. Whatever it still relies on in the server moves here, through the public module API.
 
 A module carries everything it needs: its UI, its APIs, its data, its background work and its settings. The server
 gives modules a small, general host API (storage, the library, playback, the job runner, settings, the web shell). It
@@ -60,8 +60,8 @@ about 40 server files depend on them. Disc, DVD, Blu-ray, CD, ebook and other mo
 
 ## The way there
 
-- The approved design is WittyMediaServer's `docs/plans/MODULAR-MODULES.md` (module API 5: modules own UI, APIs and
-  data). Follow it, and update it when the work changes the plan.
+- The approved design is WittyMediaServer's `docs/plans/MODULAR-MODULES.md` (modules own UI, APIs and
+  data; this module is on API 7). Follow it, and update it when the work changes the plan.
 - First list what our built-in modules need from the server. Then turn that into general extension points and
   shared features, so they're there before anything moves.
 - Move one module at a time, starting with WittyTV, then the others.

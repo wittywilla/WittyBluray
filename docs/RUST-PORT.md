@@ -1,3 +1,17 @@
+# Go to Rust port
+
+WittyBluray 0.10.0 is Rust on module API 7. The Go engine, the player package and the module are two crates:
+
+- `crates/witty-bluray` is the engine: the disc's files and program, the navigation virtual machine, menus,
+  subtitles, which playlist is the film, the disc check, the Java (BD-J) host, the disc session (`witty_bluray::session`)
+  and the optional libbluray loader.
+- `crates/wittybluray` is the module binary and the command-line tool. It is one program: a bare start is the module, a
+  command name (`info`, `rank` and so on) is the tool.
+
+The Java under `bdj/` stays Java. `bdj/runtime.jar` is built from `bdj/java/` and embedded in the engine with
+`include_bytes!`; it is written to the module's data folder when Java is probed or started. Each part's name-by-name and
+test-by-test mapping is in `docs/port-map/`.
+
 ## Budgets
 
 Go measured the worst disc with benchmarks (`BenchmarkOpenAndRank2000Playlists` and friends). The
@@ -18,3 +32,87 @@ Measured on 2026-12-17, macOS arm64; debug and release builds count the same byt
 are deterministic). The limits leave about half as much again as the measurement as headroom for
 other allocators and platforms. Time is held by `large_disc_is_bounded` (growth, not an absolute
 figure); opening and ranking 2,000 playlists took about 48 ms in a release build.
+
+## Decisions
+
+| Decision | Why |
+|---|---|
+| libbluray is loaded only behind the crate feature `libbluray`, for the command line. The module is built without it. | A module cannot load a library. So the module has no second opinion and no libbluray setting. This is an open gap for the owner (parity row DVD-007). |
+| Java confinement by namespaces is dropped (`confine_linux.go` and its test). | In API 7 the host's sandbox confines what a module starts. The runtime exits when its stdin closes, `Host` ends the process on drop, and on Unix the process leads a group that closing takes down whole. |
+| BD-J runs in the `main` process for now, through `bdj::LocalJava`. When the host's process-to-process socket lands, it moves to a second process `bdj`. | The manifest has one process until then. The session talks to Java through the `JavaLauncher` and `JavaHost` traits, so only a launcher changes. |
+| The BD-J storage key text changed (the same things are hashed, in Rust's `Debug` text). | A disc's saved Java scores start again. This is alpha: no migration. |
+| Test JARs are stored (not deflated), and the JAR reader reads stored, deflated and ZIP64 entries itself (`miniz_oxide` only inflates). | No ZIP crate is needed, and every length is checked against the file. |
+| `commands/` and `helper/` are not ported. | They were API 6: a command list and a helper process with a JSON call protocol. In API 7 the operations are the `operationId`s of `api.json` and the buttons of `screens.json`, and the module links the engine in-process. |
+| A bare binary starts the module. | The command line shares the program, as WittyDVD does. An argument that is not a command is left to the module, so a host that passes arguments keeps working. |
+| The version is 0.10.0, the same as the server's. | The module ships with the server release that brings the Rust modules. |
+| Disc sessions are served by WittyDisc's `witty-disc-routes` (its Decision 8), pinned at rev `d3e8280`. | One session contract and one set of routes for every disc module and every app. The module gives it its own opener and streamer. |
+| `witty` (WittyModule) is pinned at rev `4c17fc0`, spelled short. | It must be the same crate as the one `witty-disc-routes` is built on, so `Cx` and the routes are one type. A long spelling of the same rev counts as a different source. |
+| `Menu`, `Sounds` and `Effect` travel as serde types, not gob. | There is no Go program left to speak to. Any serde format works; the decode-time checks are the same. |
+| A synthetic disc's random numbers are an xorshift, not Go's. | No `rand` crate. Scenarios have the same structure, not the same clip names. |
+| The engine has no `unsafe` except in `src/libbluray/`. | The lint is `deny`, and that one module allows it, each block with a `SAFETY` note. |
+| A warning that named two companies now says "some retail discs". | No copyrighted names in code. |
+
+## Go tests in Rust
+
+Every Go test, fuzz target and benchmark has a Rust test with the same inputs, or a reason it has none. The tables are in
+the port maps. Fuzz targets run their seeds as ordinary tests; benchmarks are one memory test (see Budgets).
+
+| Part | Port map | What it holds |
+|---|---|---|
+| Disc files, index, playlists, clips, chapters, consistency, test discs | [core](port-map/core.md) | 11 robust, 2 UDF, 3 lead, 5 quirks, 1 integration and 1 no-network test, and 8 fuzz targets; all builders of the Go test files |
+| VM, menus, subtitles, sounds, transfer | [vm](port-map/vm.md) | 7 quirks, 3 transfer, 2 limits and 3 new fuzz tests |
+| Ranking, program reading, class constants, scenarios | [rank](port-map/rank.md) | 19 synthetic scenarios, 8 rank scenarios, 3 property tests, the ZIP64 tests, and the memory budget in place of 3 benchmarks |
+| Navigator | [nav](port-map/nav.md) | 5 quirks, 2 fuzz tests and 1 new test; every quirks test is ported |
+| Session and guide | [session](port-map/session.md) | the player tests, 4 session tests from the old server, and new tests for locks, menu views, items and Java discs |
+| libbluray second opinion | [libbluray](port-map/libbluray.md) | 6 library tests and 2 cross-check tests, with the feature |
+| BD-J host | [bdj](port-map/bdj.md) | the BD-J, hostile, attack and platform tests; the namespace test is dropped |
+| Module routes, store, sources, prefs | [module](port-map/module.md) | the API tests, the sources tests, the data-with-module test, and `witty check --strict` and `witty test` for the routes and screens |
+| Command line | [cli](port-map/cli.md) | 9 new tests (Go had none) |
+| Disc check, `commands/`, `helper/`, the module's main | [diagnose](port-map/diagnose.md) | 12 engine tests and 4 module tests (Go had none); two Go tests of the helper wire have no counterpart |
+
+## What differs from Go
+
+- JSON writes `[]` where Go wrote `null` for an empty list (one case stays `null`: `rank json` of a disc with no inconsistencies).
+- `serde_json` does not escape `<`, `>` and `&` as Go did.
+- Errors that come from the engine are the Rust engine's words.
+- A bare `wittybluray` is the module, where it used to print the usage.
+- `render` says so and exits 1 when a menu page has nothing to draw.
+- The session's timeline gives `Media.segments`; the old server's preroll, joins and holes for FFmpeg inputs have no field and are not ported.
+- Tone mapping, the maximum height and the deinterlace choice belong to the host's transcode, which is given `hdr` and `pictureHeight`.
+- A text subtitle's outline colour and a slideshow's music are in the session contract (`SubEvent.outline`, `Presentation.music`).
+- `ButtonView.cmd` (debug only) is dropped.
+
+## Gaps
+
+- **Second opinion and the libbluray setting (DVD-007).** The module cannot load libbluray, so it never asks for one. Asking says so in words, and the compare row is never shown. The command line can, with the feature. The owner decides what to do.
+- **The second process `bdj`.** Java runs in the `main` process until the host's process-to-process socket lands. The launcher that forwards over it is not written (`TODO(bdj-process)`).
+- **Windows has not run:** the Java limits, the process-group kill and the Java loader path (see Windows handoff). The Windows libbluray loader is written, not compiled.
+- **`bdj <disc> <seconds>` with a real Java** was not run in the command line. Only its reading half is tested.
+- **The 3-minute idle stop of Java** has no test of its own.
+- **Linux limits** (`/proc`) are covered by parser tests only; the real-Java tests ran on macOS.
+- **The transcode request** at the pinned SDK has no `hdr` or picture height, so the module does not send them.
+- **`host_disc` in `witty-disc-routes`** may fail for folder items (it uses the item's name as the path). Reported to the lead.
+- **Secondary audio and picture in picture** are recorded, not mixed in; the 2D view of a 3D disc plays.
+- **A sub-path audio stream** is laid out as its own `Media`, but a `Presentation` holds one, so only a slideshow's music is carried.
+- **No PG stream in a synthetic disc**, so `Session::subtitles` is tested only for its errors.
+- **The cross-check test with a real libbluray** found that it could not open the synthetic UDF image, because the writer's tags had no checksum. The writer now seals every tag; the test has not been run again against a real library.
+- **`declares.logTopics`** carries ids only; the topics' labels are in `docs/description.md`.
+- **No `check`, guide or play routes** existed in the Go Blu-ray API; the check is new in Rust.
+
+## Windows handoff
+
+Written on a Mac, not run on Windows. What has not run there:
+
+- the Java limits, which ask one `powershell -NoProfile` question (`Get-Process`) every few seconds; its parser is tested, the call is not;
+- the process-group kill, which is `taskkill /T /F` on Windows;
+- the Java loader path: finding `java.exe` under `<ProgramFiles>` and `<ProgramFiles(x86)>`, and the `JAVA_HOME` form;
+- the libbluray loader's `LoadLibraryExW` call (only with the feature).
+
+To build and test on the Windows PC (`ssh windows-pc`, repositories in `D:\WittyDev\Github`):
+
+1. Clone `wittywilla/WittyBluray`, branch `rust-0.10`, into `D:\WittyDev\Github\WittyBluray`. Install Rust 1.95 (MSVC) and the `witty` tool: `cargo install --locked --git https://github.com/wittywilla/WittyModule --branch sdk/witty-0.10 witty-cli`.
+2. Set `CARGO_TARGET_DIR` to a folder on D:. Set `TMP` (or `WITTYBLURAY_TMP`) to an NTFS folder on D: too: the synthetic discs are written there. The 90 GB sparse-file test is skipped on Windows by itself.
+3. Install a Java 8 or newer and set `JAVA_HOME` to it. Set `WMS_REQUIRE_JAVA=1` so a missing Java fails instead of skipping.
+4. Run `cargo test --workspace`, then `witty check --strict` and `witty test`.
+5. By hand: `cargo run -p wittybluray -- bdj <disc> 20` on a disc with Java menus, and watch that closing the module leaves no `java.exe` behind. Check a disc path with a drive letter and backslashes.
+6. The real-disc tests (`real_disc`) need `WMS_TEST_BD` pointing at the tester's own disc; never commit or publish it.
