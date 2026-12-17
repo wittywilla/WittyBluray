@@ -6,6 +6,7 @@
 //! administrator's choice of another), the names given to playlists and chapters, and, through
 //! `witty-disc-routes`, the disc sessions. Video goes out through the host's `transcode`.
 
+mod cli;
 mod disckey;
 mod engine_glue;
 mod host;
@@ -43,6 +44,11 @@ async fn uninstall(cx: Cx, u: Uninstall) -> Result<(), Problem> {
 // One thread is enough for work that is mostly waiting, and it keeps the module small.
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::process::ExitCode {
+    // With a command of its own the program is a tool for a person; with none, it is the module a host started.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(cmd) = args.first().filter(|a| cli::is_command(a)) {
+        return cli::run(cmd, &args[1..]);
+    }
     let mut module = witty::Module::new().routes(routes::router()).event(events::LIBRARY_ITEM_REMOVED, item_removed).uninstall(uninstall);
     for name in sources::NAMES {
         module =
