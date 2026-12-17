@@ -74,6 +74,12 @@
       "description": "The two-letter country the player says it is in, for discs that ask. Empty: none given.",
       "default": "",
       "maxLength": 2
+    },
+    "lowPower": {
+      "type": "boolean",
+      "title": "Low power",
+      "description": "Cheaper picture handling for discs, for a small computer: faster to start, a little less sharp.",
+      "default": false
     }
   }
 }
