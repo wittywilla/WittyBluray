@@ -33,8 +33,12 @@ Go files ported to `crates/witty-bluray/src/`: `heuristics.go` -> `heuristics.rs
   directory scan, central directory, local header, every length checked against the file) and
   inflates deflated entries with `miniz_oxide` (`default-features = false`, `with-alloc`), through
   `decompress_to_vec_with_limit`, keeping the partial output when the stream breaks. Stored and
-  deflated entries are read; ZIP64 is not (a JAR over 4 GiB or 65535 entries is skipped, and the
-  limits are far under that anyway). The limits are Go's: 32 jars, 16 MiB a jar, 48 MiB in all,
+  deflated entries are read. ZIP64 is read too (Go's `archive/zip` does): when the plain end
+  record is saturated, the ZIP64 locator (20 bytes before it) and record give the counts, directory
+  size and offset (the record is also found right before the locator when data lies in front of
+  the archive), and an entry's ZIP64 extra field gives its sizes and header offset, all bounded
+  like the rest. Tests: tests/zip64.rs (`zip64_archive_is_read`, `zip64_archive_with_data_in_front`,
+  `zip64_damage_is_skipped_not_followed`), built with `synth::zip64_store`/`syn_jar64`. The limits are Go's: 32 jars, 16 MiB a jar, 48 MiB in all,
   4 MiB a class, 96 MiB inflated, 20000 classes, 256 object files.
 - The abstract interpreter keeps Go's SWAP behaviour: `abs_arith` for that option yields `dst`,
   then `set(src, a)`, so both registers end up holding `a`. Kept on purpose (faithful port).
