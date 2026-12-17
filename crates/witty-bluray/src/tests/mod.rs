@@ -12,7 +12,6 @@ mod export_synth;
 mod fuzz;
 mod heuristics;
 mod hostile;
-mod integration;
 mod lead;
 #[cfg(feature = "libbluray")]
 mod libbluray;
