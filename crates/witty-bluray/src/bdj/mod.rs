@@ -15,7 +15,7 @@
 //! The process runs in the program that holds the session, with std only: no namespaces (the host's
 //! sandbox confines a module's children), and its limits are watched from this side of the pipe.
 
-mod check;
+pub(crate) mod check;
 mod host;
 mod limits;
 mod local;

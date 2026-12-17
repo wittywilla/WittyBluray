@@ -3,17 +3,21 @@
 
 //! The ported tests, one module per Go test file.
 
+mod attack;
+mod bdj;
 mod bluray;
 mod crosscheck;
 mod export_synth;
 mod fuzz;
 mod heuristics;
+mod hostile;
 mod integration;
 mod lead;
 #[cfg(feature = "libbluray")]
 mod libbluray;
 mod limits;
 mod nonetwork;
+mod platform;
 mod player;
 mod property;
 mod quirks;
