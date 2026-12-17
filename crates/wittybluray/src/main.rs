@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 WittyWilla and contributors
+
+//! WittyBluray, a module for WittyMediaServer (module API 7): Blu-ray images with their menus, including 4K, HDR
+//! and 3D discs. The module owns a disc's page and its analysis, which playlist is the film (and an
+//! administrator's choice of another), the names given to playlists and chapters, and, through
+//! `witty-disc-routes`, the disc sessions. Video goes out through the host's `transcode`.
+
+mod disckey;
+mod engine_glue;
+mod host;
+mod model;
+mod prefs;
+mod reader;
+mod routes;
+mod sections;
+mod sources;
+mod store;
+#[cfg(test)]
+mod tests;
+
+use host::CxServer;
+use witty::{
+    Cx, Problem, events,
+    module::{Event, Uninstall},
+};
+
+/// A disc's item went: what was kept about it goes too.
+async fn item_removed(cx: Cx, event: Event) -> Result<(), Problem> {
+    let item = event.data.get("item").and_then(|v| v.as_str()).unwrap_or_default();
+    if store::valid_id(item) {
+        store::forget_item(&CxServer(&cx), item).await?;
+        engine_glue::forget_names(item);
+    }
+    Ok(())
+}
+
+/// The module is removed: its names, choices and rankings go unless the administrator keeps the data.
+async fn uninstall(cx: Cx, u: Uninstall) -> Result<(), Problem> {
+    if u.remove_data { store::forget_all(&CxServer(&cx)).await } else { Ok(()) }
+}
+
+// One thread is enough for work that is mostly waiting, and it keeps the module small.
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> std::process::ExitCode {
+    let mut module = witty::Module::new().routes(routes::router()).event(events::LIBRARY_ITEM_REMOVED, item_removed).uninstall(uninstall);
+    for name in sources::NAMES {
+        module =
+            module.source(name, move |cx, req| async move { sources::answer(&CxServer(&cx), &engine_glue::Real(&cx), name, &req).await });
+    }
+    module.run().await
+}
