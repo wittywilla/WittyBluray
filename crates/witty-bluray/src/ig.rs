@@ -487,3 +487,14 @@ impl StateImages {
         (self.end - self.start + 1).min(256)
     }
 }
+
+impl crate::open::Disc {
+    /// Reads and decodes the menu (IG) stream `pid` of a clip. `limit` is the packet to stop at
+    /// (0 = the whole clip); menu clips are small and read whole.
+    pub fn load_menu(&self, clip: &str, pid: u16, limit: u32) -> Result<Menu> {
+        if self.clip(clip).is_none() {
+            return Err(Error::other(format!("clip {clip}: no clip information")));
+        }
+        load_menu(|f| self.read_pid(clip, pid, 0, limit, f))
+    }
+}

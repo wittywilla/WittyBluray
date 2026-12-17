@@ -193,3 +193,29 @@ pub(crate) fn compose(
     }
     Some(Subtitle { x: bounds.min_x, y: bounds.min_y, image: img, forced, ..Subtitle::default() })
 }
+
+impl crate::open::Disc {
+    /// Reads the subtitle (PG) stream `pid` of a clip between two times (45 kHz ticks, in the
+    /// clip's time base).
+    pub fn subtitles(&self, clip: &str, pid: u16, from: u32, to: u32) -> Result<SubtitleWindow> {
+        self.subtitles_in(clip, pid, -1, from, to)
+    }
+
+    /// `subtitles` within one time base of the clip (-1 = all). The read starts a little before
+    /// `from`, since a picture is stored ahead of the time it shows.
+    pub fn subtitles_in(&self, clip: &str, pid: u16, stc: i32, from: u32, to: u32) -> Result<SubtitleWindow> {
+        let Some(c) = self.clip(clip) else {
+            return Err(crate::Error::other(format!("clip {clip}: no clip information")));
+        };
+        let (mut start, mut stop) = (0u32, 0u32);
+        let lead = if from > 45000 * 5 { from - 45000 * 5 } else { 0 };
+        if let Some(e) = c.entry_at(c.video_pid(), stc, lead) {
+            start = e.spn;
+        }
+        if let Some((f, t)) = c.stc_range(stc) {
+            start = start.max(f);
+            stop = t;
+        }
+        subtitles(|f| self.read_pid(clip, pid, start, stop, f), from, to)
+    }
+}

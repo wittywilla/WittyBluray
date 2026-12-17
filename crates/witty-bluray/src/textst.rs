@@ -267,3 +267,14 @@ pub(crate) fn decode_text(b: &[u8], char_code: i64) -> String {
         _ => String::new(),
     }
 }
+
+impl crate::open::Disc {
+    /// Reads the text subtitle stream `pid` of a clip; `char_code` is the stream's character
+    /// coding from the playlist.
+    pub fn text_subtitles(&self, clip: &str, pid: u16, char_code: i64) -> Result<Vec<TextCue>> {
+        if self.clip(clip).is_none() {
+            return Err(crate::Error::other(format!("clip {clip}: no clip information")));
+        }
+        text_subtitles(|f| self.read_pid(clip, pid, 0, 0, f), char_code)
+    }
+}

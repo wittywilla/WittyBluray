@@ -212,7 +212,7 @@ impl Registers {
     }
 }
 
-fn pack_lang(s: &str) -> u32 {
+pub(crate) fn pack_lang(s: &str) -> u32 {
     let b = s.as_bytes();
     if b.len() < 3 {
         return 0;
@@ -714,7 +714,7 @@ impl Registers {
     }
 
     /// RND: 1..n.
-    fn random(&self, n: u32) -> u32 {
+    pub(crate) fn random(&self, n: u32) -> u32 {
         if n == 0 {
             return 1;
         }
@@ -726,7 +726,7 @@ impl Registers {
 
     /// Writes the subtitle stream and whether subtitles show, leaving the picture-in-picture half
     /// of the register alone.
-    fn set_pg(&mut self, stream: u32, shown: bool) {
+    pub(crate) fn set_pg(&mut self, stream: u32, shown: bool) {
         let mut v = (self.psr[PSR_PG] & !0x8000_0fff) | (stream & 0xfff);
         if shown {
             v |= 1 << 31;
