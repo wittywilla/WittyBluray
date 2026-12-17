@@ -47,6 +47,7 @@ impl<'a> Rd<'a> {
     }
 
     /// The structure's length.
+    #[allow(dead_code)]
     pub(crate) fn len(&self) -> usize {
         self.b.len()
     }
@@ -76,6 +77,11 @@ impl<'a> Rd<'a> {
                 None
             }
         }
+    }
+
+    /// Whether `n` bytes at `off` lie inside the structure. A miss is recorded like any failed read.
+    pub(crate) fn fits(&mut self, off: i64, n: i64) -> bool {
+        self.ok(off, n).is_some()
     }
 
     /// One byte.
@@ -113,6 +119,7 @@ impl<'a> Rd<'a> {
     }
 
     /// `n` raw bytes, or an empty slice when they are outside.
+    #[allow(dead_code)]
     pub(crate) fn bytes(&mut self, off: i64, n: i64) -> &'a [u8] {
         match self.ok(off, n) {
             Some(o) => &self.b[o..o + to_usize(n)],

@@ -9,11 +9,14 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
+# Builders of synthetic discs for tests (here and in other crates).
+synth = []
 # Loads an owner-installed libbluray at run time for a second opinion. The only unsafe code.
 libbluray = []
 
 [dependencies]
 witty-isofs.workspace = true
+witty-disc-fs.workspace = true
 witty-disc-session.workspace = true
 serde.workspace = true
 serde_json.workspace = true

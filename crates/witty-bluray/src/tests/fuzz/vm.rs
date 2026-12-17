@@ -198,7 +198,7 @@ fn fuzz_graphics() {
 /// Whatever arrives over the wire either fails or draws safely.
 #[test]
 fn fuzz_transfer() {
-    let menu = super::transfer::test_menu();
+    let menu = super::super::transfer::test_menu();
     let sounds =
         Sounds::from_parts(vec![crate::sound::SoundClip { channels: 2, rate: 48000, offset: 2, length: 4 }], vec![0, 0, 1, 2, 3, 4, 0]);
     let seeds = vec![serde_json::to_vec(&menu).unwrap(), serde_json::to_vec(&sounds).unwrap(), b"{}".to_vec()];

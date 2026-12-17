@@ -1,0 +1,4 @@
+//! Go fuzz_test.go, in two parts: the machine, menus and subtitles; and the disc.
+
+mod disc;
+mod vm;
