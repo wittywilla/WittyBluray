@@ -208,7 +208,7 @@ impl crate::open::Disc {
             return Err(crate::Error::other(format!("clip {clip}: no clip information")));
         };
         let (mut start, mut stop) = (0u32, 0u32);
-        let lead = if from > 45000 * 5 { from - 45000 * 5 } else { 0 };
+        let lead = from.saturating_sub(45000 * 5);
         if let Some(e) = c.entry_at(c.video_pid(), stc, lead) {
             start = e.spn;
         }
