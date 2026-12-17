@@ -21,68 +21,6 @@ fn path(d: &TempDir) -> String {
     d.path().display().to_string()
 }
 
-/// One source packet of a clip: the 4-byte time stamp, then a transport packet of `pid` carrying `payload`.
-fn packet(pid: u16, first: bool, payload: &[u8]) -> Vec<u8> {
-    let mut p = vec![0u8; 4];
-    p.extend([0x47, (u8::from(first) << 6) | (pid >> 8) as u8, pid as u8, 0x10]);
-    p.extend(payload);
-    p.resize(192, 0);
-    p
-}
-
-/// A segment of a graphics stream.
-fn seg(typ: u8, data: &[u8]) -> Vec<u8> {
-    cat(&[&[typ], &be16(data.len()), data])
-}
-
-/// A menu stream: one page of 1920x1080 with two buttons, each drawn as a tiny picture. Button 1 plays
-/// playlist 2; button 2 has no commands.
-fn menu_stream(pid: u16) -> Vec<u8> {
-    let pds = seg(0x14, &[0, 0, 1, 235, 128, 128, 255]);
-    let pic = |id: u16| seg(0x15, &cat(&[&be16(usize::from(id)), &[0, 0xc0], &[0, 0, 12], &be16(2), &be16(2), &[1, 1, 0, 0, 1, 1, 0, 0]]));
-    let button = |id: u16, left: u16, right: u16, cmds: &[witty_bluray::Command]| {
-        let mut b = cat(&[&be16(usize::from(id)), &be16(0), &[0], &be16(100 * usize::from(id)), &be16(50)]);
-        b.extend(cat(&[&be16(0xffff), &be16(0xffff), &be16(usize::from(left)), &be16(usize::from(right))]));
-        b.extend(cat(&[&be16(1), &be16(1), &[0], &[0], &be16(2), &be16(2), &[0], &[0], &be16(0xffff), &be16(0xffff), &be16(cmds.len())]));
-        for c in cmds {
-            b.extend(cat(&[&be32(c.op), &be32(c.dst), &be32(c.src)]));
-        }
-        b
-    };
-    let group = |id: u16, left: u16, right: u16, cmds: &[witty_bluray::Command]| {
-        let mut g = cat(&[&be16(usize::from(id)), &[1]]);
-        g.extend(button(id, left, right, cmds));
-        g
-    };
-    let mut page = vec![0u8, 0];
-    page.extend([0u8; 8]); // the user operations the page forbids
-    page.extend([0, 0, 0, 0]); // no effects in, none out
-    page.push(0); // animation rate
-    page.extend(cat(&[&be16(1), &be16(0xffff), &[0], &[2]]));
-    page.extend(group(1, 2, 2, &[play(2)]));
-    page.extend(group(2, 1, 1, &[]));
-    let mut ic = vec![0, 0, 0, 0x00]; // the length, then the flags: in a clip, not a pop-up
-    ic.extend([0u8; 10]); // the timeouts
-    ic.extend([0, 0, 0]);
-    ic.push(1);
-    ic.extend(page);
-    let mut ics = cat(&[&be16(1920), &be16(1080), &[0x10, 0, 0, 0x80, 0xc0]]);
-    ics.extend(ic);
-    let segs = cat(&[&pds, &pic(1), &pic(2), &seg(0x18, &ics), &seg(0x80, &[])]);
-    let mut pes = vec![0, 0, 1, 0xbd];
-    pes.extend(be16(segs.len() + 3));
-    pes.extend([0x80, 0, 0]);
-    pes.extend(segs);
-    while !pes.len().is_multiple_of(184) {
-        pes.push(0);
-    }
-    let mut out = Vec::new();
-    for (i, c) in pes.chunks(184).enumerate() {
-        out.extend(packet(pid, i == 0, c));
-    }
-    out
-}
-
 /// A disc whose first play is playlist 1 with a menu over it; button 1 plays playlist 2, which has none.
 fn menu_disc() -> TempDir {
     let mut s = new_syn(3);
@@ -99,7 +37,7 @@ fn menu_disc() -> TempDir {
     s.titles = vec![hdmv(0)];
     let s = s.shrink();
     let dir = s.write_folder();
-    std::fs::write(dir.path().join("BDMV/STREAM/00001.m2ts"), menu_stream(0x1400)).expect("a stream");
+    std::fs::write(dir.path().join("BDMV/STREAM/00001.m2ts"), synth::ig_menu_stream(0x1400, 2)).expect("a stream");
     dir
 }
 
@@ -291,7 +229,7 @@ fn bdj_titles_are_read_without_running_anything() {
 #[test]
 fn the_synthetic_menu_stream_is_a_stream() {
     // A guard for the builder itself: whole source packets with sync bytes, the first starting a PES.
-    let b = menu_stream(0x1400);
+    let b = synth::ig_menu_stream(0x1400, 2);
     assert!(b.len().is_multiple_of(192) && b.len() >= 192);
     assert!(b.chunks(192).all(|p| p[4] == 0x47));
     assert_eq!(b[5] & 0x40, 0x40);
