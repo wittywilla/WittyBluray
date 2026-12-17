@@ -93,8 +93,9 @@ fn class_words(class: &str) -> &'static str {
 }
 
 impl Rows<'_> {
+    /// Where a row plays: the disc player's own place for this module (DSC-026), with how to start.
     fn play(&self, q: &str) -> String {
-        format!("/play/{}?mode={q}", self.item)
+        format!("/play/disc/wittybluray/{}?mode={q}", self.item)
     }
 
     /// What Play plays: the chosen playlist, or else the engine's pick.

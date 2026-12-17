@@ -589,13 +589,13 @@ fn sources_rows() {
     let info = Fixed::info(Want { page: true });
     let none = Labels::default();
     let f = rows_of(&info, &none, None, VIEWER, "wittybluray.feature");
-    assert!(f.len() == 2 && f[0]["title"] == "Play the film" && f[0]["route"] == "/play/7?mode=title", "feature: {f:?}");
+    assert!(f.len() == 2 && f[0]["title"] == "Play the film" && f[0]["route"] == "/play/disc/wittybluray/7?mode=title", "feature: {f:?}");
     assert_eq!(f[0]["subtitle"], "1 hr 30 min");
     assert_eq!(f[1]["subtitle"], "2 chapters");
     let s = rows_of(&info, &none, None, VIEWER, "wittybluray.scenes");
     assert!(s.len() == 2 && s[1]["images"]["backdrop"] == "/api/modules/wittybluray/discs/7/thumb/2/2", "scenes: {s:?}");
     assert_eq!(s[0]["title"], "Scene 1");
-    assert_eq!(s[1]["route"], "/play/7?mode=title&ttn=2&chapter=2");
+    assert_eq!(s[1]["route"], "/play/disc/wittybluray/7?mode=title&ttn=2&chapter=2");
     let why = rows_of(&info, &none, None, ADMIN, "wittybluray.why");
     assert!(why.len() >= 3 && why[0]["title"] == "Playlist 00002 is the film", "why: {why:?}");
     let op = |r: &Value| r["action"]["op"].as_str().unwrap_or("").to_owned();
@@ -614,7 +614,7 @@ fn sources_rows() {
     assert!(b.len() == 1 && b[0]["title"] == "Making of" && b[0]["subtitle"] == "5 min · playlist 1", "{b:?}");
     assert_eq!(rows_of(&info, &names, None, VIEWER, "wittybluray.scenes")[1]["title"], "The dragon");
     let m = rows_of(&info, &none, None, VIEWER, "wittybluray.menus");
-    assert!(m.len() == 1 && m[0]["route"] == "/play/7?mode=menu&menu=title" && m[0]["title"] == "Top menu", "{m:?}");
+    assert!(m.len() == 1 && m[0]["route"] == "/play/disc/wittybluray/7?mode=menu&menu=title" && m[0]["title"] == "Top menu", "{m:?}");
     // A chosen playlist is the film: the engine's pick is another candidate in Why, and the admin may clear.
     let c = Choice { ttn: 1, by: 1, ..Default::default() };
     let why = rows_of(&info, &none, Some(&c), ADMIN, "wittybluray.why");
