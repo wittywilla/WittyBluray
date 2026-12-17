@@ -1743,6 +1743,29 @@ fn udf_tag(b: &mut [u8], id: u16, loc: u32) {
     b[12..16].copy_from_slice(&loc.to_le_bytes());
 }
 
+/// CRC-ITU-T (CRC-16/XMODEM: polynomial 0x1021, from zero, no final inversion) as ECMA-167 3/7.2.6
+/// asks for a descriptor's body.
+pub fn udf_crc(b: &[u8]) -> u16 {
+    let mut crc = 0u16;
+    for &x in b {
+        crc ^= u16::from(x) << 8;
+        for _ in 0..8 {
+            crc = if crc & 0x8000 != 0 { (crc << 1) ^ 0x1021 } else { crc << 1 };
+        }
+    }
+    crc
+}
+
+/// Gives a descriptor its tag's CRC length, CRC and checksum (ECMA-167 3/7.2): `len` is the
+/// descriptor's whole length, tag included. Call it when everything after the tag is final.
+fn udf_seal(b: &mut [u8], len: usize) {
+    let len = len.min(b.len());
+    let crc = udf_crc(&b[16..len]);
+    b[8..10].copy_from_slice(&crc.to_le_bytes());
+    b[10..12].copy_from_slice(&((len - 16) as u16).to_le_bytes());
+    b[4] = b[..16].iter().enumerate().filter(|(i, _)| *i != 4).fold(0u8, |a, (_, x)| a.wrapping_add(*x));
+}
+
 fn udf_long_ad(length: u32, block: u32, part: u16) -> Vec<u8> {
     let mut b = vec![0u8; 16];
     b[0..4].copy_from_slice(&length.to_le_bytes());
@@ -1781,6 +1804,7 @@ impl UdfWriter {
         b[56..64].copy_from_slice(&(size as u64).to_le_bytes());
         le32_at(b, 212, ads.len() as u32);
         copy_max(b, 216, ads);
+        udf_seal(b, 216 + ads.len());
     }
 
     /// Gives a file's data room in the physical partition and returns its allocation descriptors
@@ -1832,6 +1856,7 @@ impl UdfWriter {
             udf_tag(&mut self.meta[more], 258, more as u32);
             le32_at(&mut self.meta[more], 20, rest.len() as u32);
             copy_max(&mut self.meta[more], 24, &rest);
+            udf_seal(&mut self.meta[more], 24 + rest.len());
             ads.truncate(n * 16);
             ads.extend(udf_long_ad(3 << 30 | UDF_SECTOR as u32, more as u32, 1));
         }
@@ -1876,8 +1901,17 @@ impl UdfWriter {
             let sub = self.dir(&format!("{prefix}{n}/"), fs, Some(block));
             data.extend(fid(n, 2, sub));
         }
-        // The directory's own data: blocks of the metadata partition.
+        // The directory's own data: blocks of the metadata partition. Each descriptor in it is
+        // sealed, with the block it begins in as its location.
         let first = self.meta.len();
+        let mut pos = 0;
+        while pos + 38 <= data.len() {
+            let l =
+                (38 + usize::from(u16::from_le_bytes([data[pos + 36], data[pos + 37]])) + usize::from(data[pos + 19])).next_multiple_of(4);
+            data[pos + 12..pos + 16].copy_from_slice(&((first + pos / UDF_SECTOR as usize) as u32).to_le_bytes());
+            udf_seal(&mut data[pos..], l);
+            pos += l;
+        }
         let mut off = 0;
         while off < data.len() {
             let db = self.meta_block();
@@ -1897,8 +1931,8 @@ impl UdfWriter {
 /// a metadata partition holding every directory and file entry, and a mirror of it, extended
 /// file entries, and long allocation descriptors that a file of many gigabytes needs several
 /// of). Stream files are holes in a sparse file unless the file has bytes, so an image the size
-/// of an Ultra HD disc costs a few kilobytes. Descriptor tags carry their identifier and
-/// location and no checksum, which the reader in WittyDisc does not ask for. Returns where each
+/// of an Ultra HD disc costs a few kilobytes. Descriptor tags carry their identifier,
+/// location, checksum and CRC (ECMA-167 3/7.2), so a strict reader takes the image too. Returns where each
 /// file's data lies (byte offset and length pairs) for checking.
 pub fn write_udf_image(path: &Path, label: &str, files: &[UdfFile], opt: &UdfOptions) -> BTreeMap<String, Vec<i64>> {
     let f = std::fs::File::create(path).expect("an image file");
@@ -1914,6 +1948,7 @@ pub fn write_udf_image(path: &Path, label: &str, files: &[UdfFile], opt: &UdfOpt
     let root = w.dir("", &refs, None);
     let ad = udf_long_ad(UDF_SECTOR as u32, root as u32, 1);
     copy_max(&mut w.meta[fsd], 400, &ad);
+    udf_seal(&mut w.meta[fsd], 512);
     assert!(w.meta.len() as i64 <= META_ROOM, "{} metadata blocks", w.meta.len());
     for i in 0..w.meta.len() {
         let b = w.meta[i].clone();
@@ -1932,6 +1967,7 @@ pub fn write_udf_image(path: &Path, label: &str, files: &[UdfFile], opt: &UdfOpt
         b[56..64].copy_from_slice(&((w.meta.len() as i64 * UDF_SECTOR) as u64).to_le_bytes());
         le32_at(&mut b, 212, 8);
         b[216..224].copy_from_slice(&ad);
+        udf_seal(&mut b, 224);
         if i == 0 && opt.break_metadata_file {
             b = vec![0u8; UDF_SECTOR as usize];
         }
@@ -1972,6 +2008,10 @@ pub fn write_udf_image(path: &Path, label: &str, files: &[UdfFile], opt: &UdfOpt
     le32_at(&mut lvd, m + 48, 0xffff_ffff);
     let mut td = vec![0u8; sec];
     udf_tag(&mut td, 8, 35);
+    // The volume descriptors are 512 bytes long, the logical volume's 440 and its partition maps.
+    for (b, len) in [(&mut pvd, 512), (&mut pd, 512), (&mut lvd, 440 + 6 + 64), (&mut td, 512)] {
+        udf_seal(b, len);
+    }
     for (i, b) in [pvd, pd, lvd, td].iter().enumerate() {
         w.sector_at(32 + i as i64, b);
     }
@@ -1979,6 +2019,7 @@ pub fn write_udf_image(path: &Path, label: &str, files: &[UdfFile], opt: &UdfOpt
     udf_tag(&mut avdp, 2, 256);
     le32_at(&mut avdp, 16, 4 * UDF_SECTOR as u32);
     le32_at(&mut avdp, 20, 32);
+    udf_seal(&mut avdp, 512);
     w.sector_at(256, &avdp);
     w.f.set_len(((w.part + w.next + 257) * UDF_SECTOR) as u64).expect("a sparse file");
     let mut out: BTreeMap<String, Vec<i64>> = BTreeMap::new();

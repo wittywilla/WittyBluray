@@ -126,3 +126,61 @@ fn udf_image_of_ultra_hd_size() {
     assert!(!d.encrypted && d.consistency().is_empty(), "encrypted {}, inconsistencies {:?}", d.encrypted, d.consistency());
     drop(dir);
 }
+
+/// ECMA-167's own example: the CRC of 0x70 0x6A 0x77 is 0x3299; and the usual check value.
+#[test]
+fn udf_crc_matches_the_standard() {
+    assert_eq!(udf_crc(&[0x70, 0x6a, 0x77]), 0x3299);
+    assert_eq!(udf_crc(b"123456789"), 0x31c3);
+    assert_eq!(udf_crc(b""), 0);
+}
+
+/// Every descriptor the writer makes carries a good checksum and CRC, as a strict reader asks, and
+/// its tag says where it lies.
+#[test]
+fn udf_descriptor_tags_are_sealed() {
+    let (s, _film) = small_disc(31);
+    let cases = [
+        UdfOptions::default(),
+        UdfOptions { chain_ads: 1, ..Default::default() },
+        UdfOptions { embed: vec!["BDMV/INDEX.BDMV".into()], ..Default::default() },
+    ];
+    for opt in cases {
+        let (_dir, img, _) = s.write_udf("SYNTH_DISC", false, &opt);
+        let raw = std::fs::read(&img).expect("the image");
+        let mut seen = std::collections::BTreeMap::<u16, usize>::new();
+        let mut check = |sector: usize, at: usize, b: &[u8]| {
+            let id = u16::from_le_bytes([b[0], b[1]]);
+            let sum = b[..16].iter().enumerate().filter(|(i, _)| *i != 4).fold(0u8, |a, (_, x)| a.wrapping_add(*x));
+            assert_eq!(b[4], sum, "tag {id} at sector {sector}+{at}: checksum");
+            let len = usize::from(u16::from_le_bytes([b[10], b[11]]));
+            assert!(len > 0 && 16 + len <= b.len(), "tag {id} at sector {sector}+{at}: CRC length {len}");
+            assert_eq!(u16::from_le_bytes([b[8], b[9]]), udf_crc(&b[16..16 + len]), "tag {id} at sector {sector}+{at}: CRC");
+            *seen.entry(id).or_default() += 1;
+        };
+        for (n, sec) in raw.chunks(2048).enumerate() {
+            if sec.len() < 2048 || u16::from_le_bytes([sec[2], sec[3]]) != 3 {
+                continue;
+            }
+            let id = u16::from_le_bytes([sec[0], sec[1]]);
+            if matches!(id, 1 | 2 | 5 | 6 | 8 | 256 | 258 | 266) {
+                check(n, 0, sec);
+            } else if id == 257 {
+                // A directory's block: descriptors one after another.
+                let mut at = 0;
+                while at + 38 <= sec.len()
+                    && u16::from_le_bytes([sec[at + 2], sec[at + 3]]) == 3
+                    && u16::from_le_bytes([sec[at], sec[at + 1]]) == 257
+                {
+                    let l = (38 + usize::from(u16::from_le_bytes([sec[at + 36], sec[at + 37]])) + usize::from(sec[at + 19]))
+                        .next_multiple_of(4);
+                    check(n, at, &sec[at..at + l]);
+                    at += l;
+                }
+            }
+        }
+        for id in [1u16, 2, 5, 6, 8, 256, 257, 266] {
+            assert!(seen.contains_key(&id), "no descriptor {id} was found: {seen:?}");
+        }
+    }
+}
