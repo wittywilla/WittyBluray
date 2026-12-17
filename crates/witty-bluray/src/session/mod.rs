@@ -710,3 +710,11 @@ impl BluraySession {
         info
     }
 }
+
+#[cfg(test)]
+impl BluraySession {
+    /// Makes a presentation the one showing, for tests of the menu's keys.
+    pub(crate) fn current_for_test(&mut self, p: Presentation) {
+        self.current = Some(p);
+    }
+}

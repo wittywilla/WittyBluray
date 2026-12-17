@@ -17,5 +17,6 @@ mod quirks;
 mod retail;
 mod robust;
 mod scenarios;
+mod session;
 mod transfer;
 mod udf;

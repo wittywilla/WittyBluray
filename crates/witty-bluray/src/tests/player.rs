@@ -173,7 +173,12 @@ fn guide_and_feature_of_every_synthetic_disc() {
             d.chapters
         );
         for (i, c) in t.chapters.iter().enumerate() {
-            assert!(*c >= 0.0 && *c < t.duration && (i == 0 || *c > t.chapters[i - 1]), "{name}: chapter {} starts at {c} in a title of {} s", i + 1, t.duration);
+            assert!(
+                *c >= 0.0 && *c < t.duration && (i == 0 || *c > t.chapters[i - 1]),
+                "{name}: chapter {} starts at {c} in a title of {} s",
+                i + 1,
+                t.duration
+            );
         }
         // The stream is the picked playlist's play items, in its order. From a folder the files say
         // which clips those are.
@@ -189,7 +194,12 @@ fn guide_and_feature_of_every_synthetic_disc() {
         if n > 2 {
             let q = s.start(&Start::Title { ttn: i64::from(d.main), chapter: n as i64 });
             let qt = q.title.as_ref().unwrap();
-            assert!(q.kind == "title" && near(qt.start_sec, t.chapters[n - 1]) && qt.chapter == n as i64, "{name}: chapter {n} starts at {} (chapter {})", qt.start_sec, qt.chapter);
+            assert!(
+                q.kind == "title" && near(qt.start_sec, t.chapters[n - 1]) && qt.chapter == n as i64,
+                "{name}: chapter {n} starts at {} (chapter {})",
+                qt.start_sec,
+                qt.chapter
+            );
         }
         assert!(s.choose("title:99999").is_err(), "{name}: a choice the disc doesn't have was played");
     }
@@ -204,7 +214,12 @@ fn starts_the_film_when_the_program_plays_nothing() {
         assert_eq!(st.kind, crate::StepKind::Stop, "{name}: the scenario's program plays something now; pick another disc for this test");
         let p = s.start(&Start::Disc);
         let t = p.title.as_ref().unwrap_or_else(|| panic!("{name} starts as {p:?}"));
-        assert!(p.kind == "title" && t.ttn == i64::from(d.main) && !p.reason.is_empty() && near(t.duration, d.feature_sec), "{name} starts as {} {t:?} ({:?})", p.kind, p.reason);
+        assert!(
+            p.kind == "title" && t.ttn == i64::from(d.main) && !p.reason.is_empty() && near(t.duration, d.feature_sec),
+            "{name} starts as {} {t:?} ({:?})",
+            p.kind,
+            p.reason
+        );
         // When the film is over there is nothing more.
         let e = s.do_action(Action { kind: "ended".into(), ..Action::default() });
         assert_eq!(e.kind, "stop", "{name}: after the film");
@@ -234,7 +249,12 @@ fn episodes_play() {
     for (i, e) in g.episodes.iter().enumerate() {
         let p = s.choose(&e.id).unwrap();
         let t = p.title.as_ref().unwrap();
-        assert!(p.kind == "title" && t.ttn == i64::from(d.episodes[i]) && t.start_sec == 0.0, "episode {}: {p:?}, want playlist {}", i + 1, d.episodes[i]);
+        assert!(
+            p.kind == "title" && t.ttn == i64::from(d.episodes[i]) && t.start_sec == 0.0,
+            "episode {}: {p:?}, want playlist {}",
+            i + 1,
+            d.episodes[i]
+        );
     }
     let p = s.choose("playall").unwrap();
     assert_eq!(p.title.unwrap().ttn, i64::from(d.play_all), "play all");
@@ -277,7 +297,10 @@ fn opener_answers_guide_and_choose() {
     let b = serde_json::to_vec(&s.guide()).unwrap();
     let g: serde_json::Value = serde_json::from_slice(&b).unwrap();
     assert!(
-        g["kind"] == "bluray" && g["feature"]["id"] == "feature" && g["feature"]["title"] == d.main && g["why"].as_str().is_some_and(|w| !w.is_empty()),
+        g["kind"] == "bluray"
+            && g["feature"]["id"] == "feature"
+            && g["feature"]["title"] == d.main
+            && g["why"].as_str().is_some_and(|w| !w.is_empty()),
         "{}",
         String::from_utf8_lossy(&b)
     );
