@@ -133,7 +133,16 @@ impl Source for FsSource {
             return Ok(out);
         }
         if self.fs.is_image() {
-            return Err(Error::other(format!("{name}: the image's extents are not known here")));
+            // An image opened as a `DiscFs` says where its files lie itself.
+            let place = self.fs.place(name)?;
+            let mut out = Vec::with_capacity(place.extents.len());
+            for x in &place.extents {
+                if x.offset < 0 || x.zero {
+                    return Err(Error::other(format!("{name}: part of it isn't recorded on the disc")));
+                }
+                out.push(FileExtent { path: place.source.clone(), offset: x.offset, length: x.length });
+            }
+            return Ok(out);
         }
         let path = match &self.root {
             Some(r) => r.join(&e.path).display().to_string(),

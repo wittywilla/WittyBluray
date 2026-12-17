@@ -29,7 +29,7 @@ use witty_disc_session::{
 
 pub use bdj::{BDJ_HEIGHT, BDJ_WIDTH, JavaEvent, JavaHost};
 pub use encrypted::scrambled;
-pub use guide::{Choice, Guide};
+pub use guide::{Choice, Guide, MAX_OTHERS};
 
 use crate::graphics::Nrgba;
 use crate::heuristics::{RankOptions, Ranking};
@@ -88,7 +88,7 @@ pub fn open(fs: Box<dyn DiscFs>, drive: bool, prefs: Prefs) -> Result<Box<dyn Se
 
 /// The opener a module's routes and a player take: it runs for many sessions at once.
 pub fn opener() -> Opener {
-    Arc::new(|fs, drive, prefs| open(fs, drive, prefs))
+    Arc::new(open)
 }
 
 /// A two-letter language as the disc's three letters: "" when it isn't a language known here.
@@ -202,6 +202,12 @@ impl BluraySession {
     /// The disc, for callers that want to look at it.
     pub fn disc(&self) -> &Arc<Disc> {
         &self.disc
+    }
+
+    /// The navigator, for tests that look at what the disc's own program does.
+    #[cfg(test)]
+    pub(crate) fn nav_mut(&mut self) -> &mut Nav {
+        &mut self.nav
     }
 
     /// What is showing, or a stop that says nothing has started.

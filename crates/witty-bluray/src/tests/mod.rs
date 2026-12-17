@@ -11,6 +11,7 @@ mod integration;
 mod lead;
 mod limits;
 mod nonetwork;
+mod player;
 mod property;
 mod quirks;
 mod retail;

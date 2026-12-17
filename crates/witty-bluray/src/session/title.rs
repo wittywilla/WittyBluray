@@ -134,7 +134,7 @@ impl BluraySession {
     /// Records where the viewer is in the title, for Resume.
     pub(crate) fn sync_position(&mut self, pos: f64) {
         let Some(pl) = &self.playlist else { return };
-        if !self.current.as_ref().is_some_and(|c| c.kind == "title") || pos <= 0.0 {
+        if self.current.as_ref().is_none_or(|c| c.kind != "title") || pos <= 0.0 {
             return;
         }
         if let Some(pi) = pl.items.iter().rev().find(|pi| pi.start <= pos + 0.01) {

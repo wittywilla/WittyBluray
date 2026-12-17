@@ -71,7 +71,7 @@ pub fn scrambled(fs: &dyn DiscFs) -> bool {
             streams.push((f.size, &f.path));
         }
     }
-    streams.sort_by(|a, b| b.0.cmp(&a.0));
+    streams.sort_by_key(|b| std::cmp::Reverse(b.0));
     streams.truncate(MAX_SAMPLED);
     let mut sampled = false;
     for (size, path) in streams {
