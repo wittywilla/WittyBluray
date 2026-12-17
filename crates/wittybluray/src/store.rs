@@ -2,7 +2,8 @@
 // Copyright (C) 2026 WittyWilla and contributors
 
 //! What the module keeps, in the host's store (capability `store`), as the module itself: an administrator's
-//! names for a disc's playlists and chapters (`labels/<item>`), the film an administrator chose
+//! names for a disc's playlists and chapters (`disc.<item>.names`, shared with WittyDisc's disc-names view and
+//! the player's chapter names), the film an administrator chose
 //! (`choice/<item>`), and each disc's ranking (`rank/<item>`), so it isn't worked out again until the disc or
 //! the engine changes. In 0.9 the names were a database in the module's data folder and the choice and the
 //! ranking columns of the server's item; all three are the module's own now.
@@ -14,9 +15,8 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use witty::Problem;
+use witty_disc_routes::{names_key, settings_key};
 
-/// Where the names of a disc's playlists and chapters are kept.
-pub const LABELS: &str = "labels/";
 /// Where an administrator's choice of film is kept.
 pub const CHOICE: &str = "choice/";
 
@@ -30,13 +30,13 @@ pub fn valid_id(id: &str) -> bool {
 
 /// A disc's names (never missing: a disc with none has empty maps).
 pub async fn labels<S: Server>(s: &S, item: &str) -> Result<Labels, Problem> {
-    Ok(s.stored(&format!("{LABELS}{item}")).await?.and_then(|v| serde_json::from_value::<Labels>(v).ok()).unwrap_or_default().clean())
+    Ok(s.stored(&names_key(item)).await?.and_then(|v| serde_json::from_value::<Labels>(v).ok()).unwrap_or_default().clean())
 }
 
 /// Replaces a disc's names with the cleaned ones; with none left the disc is forgotten.
 pub async fn set_labels<S: Server>(s: &S, item: &str, l: &Labels) -> Result<Labels, Problem> {
     let l = l.clean();
-    let key = format!("{LABELS}{item}");
+    let key = names_key(item);
     if l == Labels::default() {
         s.forget(&key).await?;
     } else {
@@ -97,14 +97,16 @@ pub async fn forget_rank<S: Server>(s: &S, item: &str) -> Result<(), Problem> {
 
 /// Drops everything kept about a disc, when its item is gone.
 pub async fn forget_item<S: Server>(s: &S, item: &str) -> Result<(), Problem> {
-    s.forget(&format!("{LABELS}{item}")).await?;
+    s.forget(&names_key(item)).await?;
+    s.forget(&settings_key(item)).await?;
     s.forget(&format!("{CHOICE}{item}")).await?;
     forget_rank(s, item).await
 }
 
 /// Drops everything the module keeps, when it is removed and its data is not kept.
 pub async fn forget_all<S: Server>(s: &S) -> Result<(), Problem> {
-    for prefix in [LABELS, CHOICE, RANK] {
+    // `disc.<item>.names` and `disc.<item>.settings`, kept as WittyDisc's views keep them.
+    for prefix in ["disc.", CHOICE, RANK] {
         for key in s.keys(prefix).await? {
             s.forget(&key).await?;
         }

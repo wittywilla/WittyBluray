@@ -32,7 +32,6 @@ async fn item_removed(cx: Cx, event: Event) -> Result<(), Problem> {
     let item = event.data.get("item").and_then(|v| v.as_str()).unwrap_or_default();
     if store::valid_id(item) {
         store::forget_item(&CxServer(&cx), item).await?;
-        engine_glue::forget_names(item);
     }
     Ok(())
 }

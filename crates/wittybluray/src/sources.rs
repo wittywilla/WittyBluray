@@ -18,6 +18,7 @@ use witty::{
     Problem,
     module::{SourceAnswer, SourceRequest},
 };
+use witty_disc_routes::{DiscSettings, play_query, settings_key};
 
 /// The source names, as `screens.json` has them (`wittybluray.<name>`).
 pub const NAMES: [&str; 9] = [
@@ -66,5 +67,17 @@ pub async fn answer<S: Server, E: Engine>(s: &S, e: &E, source: &str, req: &Sour
     if let Some(p) = info.page.as_mut() {
         labels.apply(p);
     }
-    Ok(sections::answer(&Rows { source, item: &id, info: &info, labels: &labels, choice: choice.as_ref(), who, req }))
+    // The disc's own play settings, kept by WittyDisc's disc-settings view.
+    let settings: DiscSettings = s.stored(&settings_key(&id)).await?.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+    let disc_query = play_query(&settings);
+    Ok(sections::answer(&Rows {
+        source,
+        item: &id,
+        info: &info,
+        labels: &labels,
+        choice: choice.as_ref(),
+        who,
+        req,
+        disc_query: &disc_query,
+    }))
 }

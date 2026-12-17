@@ -175,6 +175,10 @@ async fn labels_clean() {
     let got = store::labels(&s, "7").await.unwrap();
     assert_eq!(got.titles["1"], "a");
     assert_eq!(got.chapters["1"]["2"], "c");
+    // One store with WittyDisc's disc-names view and the player's chapter names: the same key, read as its names.
+    let kept = s.store.lock().unwrap().get(&witty_disc_routes::names_key("7")).cloned().expect("kept under the shared key");
+    let shared: witty_disc_routes::DiscNames = serde_json::from_value(kept).unwrap();
+    assert_eq!((shared.titles, shared.chapters), (got.titles.clone(), got.chapters.clone()));
     let none = store::labels(&s, "8").await.unwrap();
     assert!(none.titles.is_empty() && none.chapters.is_empty());
     // Empty names remove: nothing is kept for a disc with none.
@@ -521,9 +525,6 @@ fn media() -> witty_disc_session::Media {
 
 #[test]
 fn chapter_names_and_the_host_requests() {
-    let l = names(&[], &[("800", "2", "The dragon"), ("800", "4", "End")]);
-    assert_eq!(engine_glue::names_of(&l, 800), ["", "The dragon", "", "End"]);
-    assert!(engine_glue::names_of(&l, 1).is_empty());
     let media = media();
     let opts = witty_disc_routes::StreamOptions {
         audio: 0x1100,
@@ -576,7 +577,7 @@ fn rows_of(info: &DiscInfo, labels: &Labels, choice: Option<&Choice>, who: Who, 
     if let Some(p) = info.page.as_mut() {
         labels.apply(p);
     }
-    let r = Rows { source, item: "7", info: &info, labels, choice, who, req: &req };
+    let r = Rows { source, item: "7", info: &info, labels, choice, who, req: &req, disc_query: "" };
     sections::answer(&r).items.into_iter().map(|m| json!(m)).collect()
 }
 
@@ -622,7 +623,7 @@ fn sources_rows() {
     assert!(why.iter().any(|r| op(r) == "wittybluray.clearChoice"), "{why:?}");
     // Paging.
     let req = SourceRequest { limit: Some(1), ..Default::default() };
-    let r = Rows { source: "wittybluray.why", item: "7", info: &info, labels: &none, choice: None, who: ADMIN, req: &req };
+    let r = Rows { source: "wittybluray.why", item: "7", info: &info, labels: &none, choice: None, who: ADMIN, req: &req, disc_query: "" };
     let a = sections::answer(&r);
     assert!(a.items.len() == 1 && a.next.as_deref() == Some("1") && a.total.is_some_and(|t| t >= 3));
 }
@@ -917,15 +918,22 @@ mod disc_check {
 fn rows_that_play_carry_play_route() {
     let info = Fixed::info(Want { page: true });
     let none = Labels::default();
-    let ask = |t: Option<Value>, source: &str| {
+    let ask_with = |t: Option<Value>, source: &str, q: &str| {
         let mut params = BTreeMap::from([("item".to_string(), json!("7"))]);
         if let Some(t) = t {
             params.insert("t".into(), t);
         }
         let req = SourceRequest { params, limit: Some(5000), ..Default::default() };
-        let r = Rows { source, item: "7", info: &info, labels: &none, choice: None, who: VIEWER, req: &req };
+        let r = Rows { source, item: "7", info: &info, labels: &none, choice: None, who: VIEWER, req: &req, disc_query: q };
         sections::answer(&r).items.into_iter().map(|m| json!(m)).collect::<Vec<Value>>()
     };
+    let ask = |t: Option<Value>, source: &str| ask_with(t, source, "");
+    // The disc's own settings (WittyDisc's play_query): Play starts as they say, and every row keeps the effects.
+    let f = ask_with(None, "wittybluray.feature", "mode=menu&fx=off");
+    assert_eq!(f[0]["playRoute"], "/play/disc/wittybluray/7?mode=menu&fx=off");
+    assert_eq!(f[1]["route"], "/play/disc/wittybluray/7?mode=title&ttn=2&chapter=1&fx=off");
+    let f = ask_with(None, "wittybluray.feature", "fx=on");
+    assert_eq!(f[0]["route"], "/play/disc/wittybluray/7?mode=title&fx=on");
     let f = ask(None, "wittybluray.feature");
     assert_eq!(f[0]["playRoute"], "/play/disc/wittybluray/7?mode=title");
     let f = ask(Some(json!("1200.5")), "wittybluray.feature");

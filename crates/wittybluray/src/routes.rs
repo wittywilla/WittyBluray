@@ -214,7 +214,6 @@ pub async fn do_labels<S: Server>(s: &S, id: &str, body: Labels) -> Result<Json<
     // The disc has to be one this person may see, and this module's.
     disc(s, id).await?;
     let kept = store::set_labels(s, id, &body).await?;
-    crate::engine_glue::forget_names(id);
     Ok(Json(kept))
 }
 

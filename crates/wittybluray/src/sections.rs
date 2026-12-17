@@ -29,6 +29,9 @@ pub struct Rows<'a> {
     pub who: Who,
     /// What the source was asked.
     pub req: &'a SourceRequest,
+    /// The disc's own play settings as a query (`mode=…&fx=…`, WittyDisc's `play_query`); empty on the
+    /// server's defaults.
+    pub disc_query: &'a str,
 }
 
 type Row = Map<String, Value>;
@@ -122,7 +125,19 @@ fn class_words(class: &str) -> &'static str {
 impl Rows<'_> {
     /// Where a row plays: the disc player's own place for this module (DSC-026), with how to start.
     fn play(&self, q: &str) -> String {
-        format!("{PLAY}{}?mode={q}", self.item)
+        // A row that names what to play keeps it; the disc's insert effects still apply.
+        let fx: String = self.disc_query.split('&').filter(|p| p.starts_with("fx=")).map(|p| format!("&{p}")).collect();
+        format!("{PLAY}{}?mode={q}{fx}", self.item)
+    }
+
+    /// Where "Play the film" goes: how the disc's own settings say to start (with its menu or the film), else
+    /// the film.
+    fn play_film(&self) -> String {
+        if self.disc_query.split('&').any(|p| p.starts_with("mode=")) {
+            format!("{PLAY}{}?{}", self.item, self.disc_query)
+        } else {
+            self.play("title")
+        }
     }
 
     /// What Play plays: the chosen playlist, or else the engine's pick.
@@ -179,7 +194,7 @@ impl Rows<'_> {
                 json!("play"),
             ),
             "route",
-            json!(self.play("title")),
+            json!(self.play_film()),
         )];
         if m.chapters.len() > 1 {
             out.push(set(
