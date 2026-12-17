@@ -16,7 +16,7 @@
 //! are tried once before they are relied on. Where they are refused, Java runs as on macOS, FreeBSD and
 //! Windows, as 0.9 did: its own process group, a minimal environment, the memory, processor and crash limits
 //! watched from outside, ending with its stdin, and the runtime's own checks. [`confined`] says which it was.
-//! The host's sandbox, where it has one, comes on top of this: this module keeps its own wall either way.
+//! The host's sandbox (designed, not built yet) would add Landlock, seccomp and limits for a module's children, but no network namespace, so this wall is required, not extra.
 //!
 //! The only `unsafe` in the engine outside the optional libbluray loader is here: what runs in the child
 //! between `fork` and `exec` (`pre_exec`), which only calls the async-signal-safe `unshare`, `open`,
