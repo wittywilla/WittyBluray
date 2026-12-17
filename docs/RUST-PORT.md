@@ -45,8 +45,8 @@ figure); opening and ranking 2,000 playlists took about 48 ms in a release build
 | `commands/` and `helper/` are not ported. | They were API 6: a command list and a helper process with a JSON call protocol. In API 7 the operations are the `operationId`s of `api.json` and the buttons of `screens.json`, and the module links the engine in-process. |
 | A bare binary starts the module. | The command line shares the program, as WittyDVD does. An argument that is not a command is left to the module, so a host that passes arguments keeps working. |
 | The version is 0.10.0, the same as the server's. | The module ships with the server release that brings the Rust modules. |
-| Disc sessions are served by WittyDisc's `witty-disc-routes` (its Decision 8), pinned at rev `d3e8280`. | One session contract and one set of routes for every disc module and every app. The module gives it its own opener and streamer. |
-| `witty` (WittyModule) is pinned at rev `4c17fc0`, spelled short. | It must be the same crate as the one `witty-disc-routes` is built on, so `Cx` and the routes are one type. A long spelling of the same rev counts as a different source. |
+| Disc sessions are served by WittyDisc's `witty-disc-routes` (its Decision 8), pinned at rev `47aae25`. | One session contract and one set of routes for every disc module and every app. The module gives it its own opener and streamer. |
+| `witty` (WittyModule) is pinned at rev `bc41817`, spelled short. | It must be the same crate as the one `witty-disc-routes` is built on, so `Cx` and the routes are one type. A long spelling of the same rev counts as a different source. |
 | `Menu`, `Sounds` and `Effect` travel as serde types, not gob. | There is no Go program left to speak to. Any serde format works; the decode-time checks are the same. |
 | A synthetic disc's random numbers are an xorshift, not Go's. | No `rand` crate. Scenarios have the same structure, not the same clip names. |
 | The engine has no `unsafe` except in `src/libbluray/`. | The lint is `deny`, and that one module allows it, each block with a `SAFETY` note. |
