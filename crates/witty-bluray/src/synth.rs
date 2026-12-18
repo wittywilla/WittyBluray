@@ -1469,6 +1469,60 @@ pub fn ig_menu_stream(pid: u16, target: u32) -> Vec<u8> {
     out
 }
 
+// ---------------------------------------------------------------- a subtitle stream
+
+/// One display set of a subtitle (PG) stream: at `pts` (45 kHz, the clip's time) it shows a 4x2
+/// picture at (100, 900), marked forced or not, or with `show` false clears what was shown.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PgSet {
+    /// When it takes effect, 45 kHz on the clip's clock.
+    pub pts: u32,
+    /// A picture shows; else what showed is cleared.
+    pub show: bool,
+    /// The picture is forced (shown even with subtitles off).
+    pub forced: bool,
+}
+
+/// The five bytes of a PES time stamp (90 kHz).
+fn pes_pts(p90: u64) -> [u8; 5] {
+    [
+        0x21 | (((p90 >> 30) & 7) << 1) as u8,
+        (p90 >> 22) as u8,
+        ((((p90 >> 15) & 0x7f) << 1) | 1) as u8,
+        (p90 >> 7) as u8,
+        (((p90 & 0x7f) << 1) | 1) as u8,
+    ]
+}
+
+/// A subtitle stream (PG, PID `pid`) as source packets, one PES with its time stamp for each display
+/// set: composition, window, palette, the picture when one shows, and the end. Write it over a
+/// clip's stream file.
+pub fn pg_stream(pid: u16, sets: &[PgSet]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (n, set) in sets.iter().enumerate() {
+        let mut pcs = cat(&[&be16(1920), &be16(1080), &[0x10], &be16(n), &[if n == 0 { 0x80 } else { 0 }, 0, 0]]);
+        if set.show {
+            pcs.push(1);
+            pcs.extend(cat(&[&be16(1), &[0, if set.forced { 0x40 } else { 0 }], &be16(100), &be16(900)]));
+        } else {
+            pcs.push(0);
+        }
+        let mut segs = cat(&[&seg(0x16, &pcs), &seg(0x17, &cat(&[&[1, 0], &be16(100), &be16(900), &be16(4), &be16(2)]))]);
+        if set.show {
+            let rle = [1u8, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0];
+            segs.extend(seg(0x14, &[0, 0, 1, 235, 128, 128, 255]));
+            segs.extend(seg(0x15, &cat(&[&be16(1), &[0, 0xc0], &[0, 0, (4 + rle.len()) as u8], &be16(4), &be16(2), &rle])));
+        }
+        segs.extend(seg(0x80, &[]));
+        let mut pes = cat(&[&[0, 0, 1, 0xbd], &be16(segs.len() + 8), &[0x80, 0x80, 5], &pes_pts(u64::from(set.pts) * 2)]);
+        pes.extend(segs);
+        for (i, c) in pes.chunks(184).enumerate() {
+            out.extend(ts_packet(pid, i == 0, c));
+        }
+    }
+    out
+}
+
 // ---------------------------------------------------------------- fixtures written to folders
 
 /// One play item of an `Fx` fixture.
@@ -1620,6 +1674,12 @@ impl FxDisc {
     pub fn clip_at(&mut self, name: &str, start: u32, end: u32, every: i32) -> &mut Self {
         self.files.insert(format!("BDMV/CLIPINF/{name}.clpi"), fx_clip(32, start, end, every));
         self.files.insert(format!("BDMV/STREAM/{name}.m2ts"), stream(32));
+        self
+    }
+
+    /// Replaces a clip's stream file, such as with a subtitle stream.
+    pub fn stream_bytes(&mut self, name: &str, b: Vec<u8>) -> &mut Self {
+        self.files.insert(format!("BDMV/STREAM/{name}.m2ts"), b);
         self
     }
 

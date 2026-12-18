@@ -27,6 +27,7 @@ mod retail;
 mod robust;
 mod scenarios;
 mod session;
+mod subtitles;
 mod transfer;
 mod udf;
 mod zip64;
