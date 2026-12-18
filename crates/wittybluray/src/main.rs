@@ -57,7 +57,7 @@ async fn main() -> std::process::ExitCode {
         .check("disc", check::run_library_check)
         .describe(|cx, d| async move {
             let host = cx.host_as_module().clone();
-            Ok(scan::describe(&d, |item, route| async move { host.set_play_route(&item, &witty::host::PlayRoute { route }).await }).await)
+            scan::describe(&d, |item, route| async move { host.set_play_route(&item, &witty::host::PlayRoute { route }).await }).await
         });
     for name in sources::NAMES {
         module =

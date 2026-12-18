@@ -998,19 +998,58 @@ fn describe_sets_a_blurays_play_route() {
     let d = |item: &str, kind: &str| Describe { item: item.into(), library: "films".into(), kind: kind.into() };
     for kind in ["bluray-iso", "bluray-folder"] {
         let got = rt.block_on(crate::scan::describe(&d("7", kind), set(Ok(()))));
-        assert_eq!(got, witty::module::Described::default());
+        assert_eq!(got.unwrap(), witty::module::Described::default());
     }
     let refused = Problem { status: 409, code: "WM4009".into(), ..Default::default() };
-    rt.block_on(crate::scan::describe(&d("8", "bluray-iso"), set(Err(refused))));
-    rt.block_on(crate::scan::describe(&d("9", "dvd-iso"), set(Ok(()))));
-    rt.block_on(crate::scan::describe(&d("../x", "bluray-iso"), set(Ok(()))));
+    assert!(rt.block_on(crate::scan::describe(&d("8", "bluray-iso"), set(Err(refused)))).is_ok());
+    let broken = Problem { status: 503, code: "WM5000".into(), ..Default::default() };
+    assert!(rt.block_on(crate::scan::describe(&d("10", "bluray-iso"), set(Err(broken)))).is_err(), "the host failing is an error");
+    rt.block_on(crate::scan::describe(&d("9", "dvd-iso"), set(Ok(())))).unwrap();
+    rt.block_on(crate::scan::describe(&d("../x", "bluray-iso"), set(Ok(())))).unwrap();
     let asked = asked.into_inner().unwrap();
     let route = "/play/disc/wittybluray/";
-    assert_eq!(asked, [("7", "bluray-iso"), ("7", "bluray-folder"), ("8", "")].map(|(i, _)| (i.to_owned(), format!("{route}{i}"))));
+    assert_eq!(
+        asked,
+        [("7", "bluray-iso"), ("7", "bluray-folder"), ("8", ""), ("10", "")].map(|(i, _)| (i.to_owned(), format!("{route}{i}")))
+    );
     let m: Value = serde_json::from_slice(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../witty.json")).unwrap()).unwrap();
     assert_eq!(m["extends"]["scan"]["describe"], true);
     assert!(m["extends"]["scan"].get("identify").is_none(), "the host keeps claiming disc items");
     let kinds: Vec<&str> = m["extends"]["scan"]["libraryKinds"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
     assert_eq!(kinds, crate::scan::LIBRARY_KINDS);
     assert!(m["permissions"].as_array().unwrap().iter().any(|p| p["capability"] == "library.write"));
+}
+
+/// On the SDK's test host: a Blu-ray this module described gets its play route, and one whose route
+/// another module set keeps it (403 WM4009, left alone, not an error).
+#[test]
+fn describe_on_the_host_sets_or_leaves_the_play_route() {
+    use witty::host::GetItemParams;
+    use witty::module::Describe;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let c = witty_manifest::check(&root, None);
+    assert!(c.found.is_empty(), "{}", c.found.iter().map(ToString::to_string).collect::<String>());
+    let disc = |o: witty_host::Options, id: &str| {
+        o.item_files(id, "films", "bluray-folder", "A disc", vec![("BDMV/index.bdmv".into(), b"INDX0200".to_vec())])
+    };
+    let o = witty_host::Options::new(&root, c.manifest.unwrap(), c.routes, Default::default());
+    let o = disc(disc(o, "item-7"), "item-8").described(&["item-7", "item-8"]).play_route_by("item-8", "other", "/play/disc/other/item-8");
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+    rt.block_on(async {
+        let h = witty_host::WittyHost::start(o).unwrap();
+        let c = h.client(None);
+        let describe = async |id: &str| {
+            let d = Describe { item: id.into(), library: "films".into(), kind: "bluray-folder".into() };
+            let c = c.clone();
+            crate::scan::describe(&d, |item, route| async move { c.set_play_route(&item, &witty::host::PlayRoute { route }).await }).await
+        };
+        let shown = async |id: &str| c.get_item(id, &GetItemParams::default()).await.unwrap().play_route;
+        describe("item-7").await.unwrap();
+        assert_eq!(shown("item-7").await.as_deref(), Some("/play/disc/wittybluray/item-7"));
+        let p = c.set_play_route("item-8", &witty::host::PlayRoute { route: "/play/disc/wittybluray/item-8".into() }).await.unwrap_err();
+        assert_eq!((p.status, p.code.as_str()), (403, "WM4009"), "the host refuses it");
+        describe("item-8").await.expect("a refusal is not an error");
+        assert_eq!(shown("item-8").await.as_deref(), Some("/play/disc/other/item-8"), "the other module's link stays");
+        h.stop().await;
+    });
 }

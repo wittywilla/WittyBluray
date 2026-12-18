@@ -18,14 +18,17 @@ use crate::sections::PLAY;
 pub const LIBRARY_KINDS: [&str; 5] = ["movies", "shows", "anime", "videos", "discs"];
 
 /// Describes one item: a Blu-ray gets this module's play route, anything else nothing.
-pub async fn describe<F, R>(d: &Describe, set_route: F) -> Described
+pub async fn describe<F, R>(d: &Describe, set_route: F) -> Result<Described, Problem>
 where
     F: FnOnce(String, String) -> R,
     R: Future<Output = Result<(), Problem>>,
 {
     if KINDS.contains(&d.kind.as_str()) && crate::store::valid_id(&d.item) {
-        // Refused: another module owns the item's link, which is theirs to keep.
-        let _ = set_route(d.item.clone(), format!("{PLAY}{}", d.item)).await;
+        match set_route(d.item.clone(), format!("{PLAY}{}", d.item)).await {
+            // A refusal (4xx): another module owns the item's link, which is theirs to keep.
+            Err(p) if p.status >= 500 => return Err(p),
+            _ => {}
+        }
     }
-    Described::default()
+    Ok(Described::default())
 }
