@@ -105,7 +105,7 @@ The module offers WittyDisc's `disc.playback` 1.1.0 (what WittyTV's disc channel
 - **The transcode request** at the pinned SDK has no `hdr` or picture height, so the module does not send them.
 - **Secondary audio and picture in picture** are recorded, not mixed in; the 2D view of a 3D disc plays.
 - **A sub-path audio stream** is laid out as its own `Media`, but a `Presentation` holds one, so only a slideshow's music is carried.
-- **The cross-check test with a real libbluray** (1.5.0, run again for 0.10.0) checks the synthetic folder, but libbluray still refuses the synthetic UDF image: its Logical Volume Descriptor has no OSTA domain ID. The engine reads the image either way; only the comparison on the image is missing.
+- **The cross-check with a real libbluray** is proven against libbluray 1.3.4 on the build PC's Linux: the engine's `crosscheck::cross_check_with_installed_libbluray` and, through the `libbluray` process as the host runs it, `libbluray_process::a_real_libbluray_reads_the_disc_as_wittybluray_does` agree with WittyBluray on the synthetic folder (the same feature; lengths, chapter counts and angles). libbluray still refuses the synthetic UDF image (its Logical Volume Descriptor carries no OSTA domain ID), so the image is compared by this engine only; that stays a gap.
 - **`declares.logTopics`** carries ids only; the topics' labels are in `docs/description.md`.
 - **No `check`, guide or play routes** existed in the Go Blu-ray API; the check is new in Rust.
 
