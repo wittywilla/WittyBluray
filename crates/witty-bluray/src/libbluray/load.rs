@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! The loader: finds a libbluray shared library the user has installed and binds the eight
-//! functions this module calls. Nothing else of the library is reachable from here.
+//! The loader: loads the libbluray shared library at the full path it is given and binds the eight
+//! functions this module calls. Nothing else of the library is reachable from here, and nothing is
+//! searched for.
 //!
 //! Every `unsafe` block below is one of three kinds: loading a library (whose initialisers run),
 //! looking a symbol up and giving it the C signature libbluray's public header declares, and
@@ -181,55 +182,25 @@ impl Lib for Real {
     }
 }
 
-/// The names to try when none is given.
-#[cfg(target_os = "macos")]
-fn library_names() -> Vec<String> {
-    // The loader's own search, then where Homebrew and MacPorts install.
-    // The 1.5 series is version 4 of the library (as Homebrew installs it).
-    let mut v = Vec::new();
-    for n in ["libbluray.2.dylib", "libbluray.4.dylib"] {
-        v.push(n.to_string());
-        for dir in ["/opt/homebrew/lib", "/usr/local/lib", "/opt/local/lib"] {
-            v.push(format!("{dir}/{n}"));
-        }
-    }
-    v.push("libbluray.dylib".into());
-    v
-}
-
-#[cfg(windows)]
-fn library_names() -> Vec<String> {
-    ["libbluray-2.dll", "libbluray.dll", "bluray.dll"].map(String::from).to_vec()
-}
-
-#[cfg(not(any(target_os = "macos", windows)))]
-fn library_names() -> Vec<String> {
-    ["libbluray.so.2", "libbluray.so.4", "libbluray.so"].map(String::from).to_vec()
-}
-
-/// Loads a library by name.
+/// Loads a library by its full path.
 #[cfg(unix)]
 fn open_library(name: &str) -> Result<Library, libloading::Error> {
     use libloading::os::unix::{Library as Unix, RTLD_LOCAL, RTLD_NOW};
     // SAFETY: loading a library runs its initialisers; that is what the user asked for by
-    // installing libbluray or naming the file in the environment.
+    // installing libbluray and letting the module use it, or naming the file.
     unsafe { Unix::open(Some(name), RTLD_NOW | RTLD_LOCAL) }.map(Library::from)
 }
 
-/// Loads a library named by a full path from that path, and one named without from the system
-/// folder or the program's own folder only, never from the current folder or the search path: a
-/// disc folder must not be able to supply a library.
+/// Loads a library named by a full path from that path, and one named without (only the C
+/// runtime, here) from the system folder only, never from the current folder or the search path:
+/// a disc folder must not be able to supply a library. The libraries libbluray itself needs are
+/// found beside it or in the system folder.
 #[cfg(windows)]
 fn open_library(name: &str) -> Result<Library, libloading::Error> {
     use libloading::os::windows::Library as Win;
     const SEARCH_DLL_LOAD_DIR: u32 = 0x0000_0100;
-    const SEARCH_APPLICATION_DIR: u32 = 0x0000_0200;
     const SEARCH_SYSTEM32: u32 = 0x0000_0800;
-    let flags = if std::path::Path::new(name).is_absolute() {
-        SEARCH_DLL_LOAD_DIR | SEARCH_SYSTEM32
-    } else {
-        SEARCH_APPLICATION_DIR | SEARCH_SYSTEM32
-    };
+    let flags = if std::path::Path::new(name).is_absolute() { SEARCH_DLL_LOAD_DIR | SEARCH_SYSTEM32 } else { SEARCH_SYSTEM32 };
     // SAFETY: as for the other platforms: loading runs the library's initialisers.
     unsafe { Win::load_with_flags(name, flags) }.map(Library::from)
 }
@@ -275,29 +246,17 @@ fn c_putenv() -> Option<(Library, unsafe extern "C" fn(*const c_char, *const c_c
     Some((ucrt, f))
 }
 
-/// Finds and binds a libbluray: the one file `only` names when it is not empty, else the usual
-/// names. The reason is what to tell a person when none could be used.
-pub(super) fn load(only: &str) -> (Option<Arc<dyn Lib>>, String) {
-    let names = if only.is_empty() { library_names() } else { vec![only.to_string()] };
-    let mut errs: Vec<String> = Vec::new();
-    for n in &names {
-        let lib = match open_library(n) {
-            Ok(l) => l,
-            Err(_) => {
-                // The system's own account of where it looked runs to a paragraph; the name is
-                // what a person needs.
-                errs.push(format!("{n} could not be loaded"));
-                continue;
-            }
-        };
-        match bind(n, lib) {
-            Ok(r) => return (Some(Arc::new(r)), String::new()),
-            Err(e) => errs.push(format!("{n}: {e}")),
-        }
+/// Loads and binds the libbluray at `path`, a full path. The error is what to tell a person when
+/// it can't be used.
+pub(super) fn load(path: &str) -> Result<Arc<dyn Lib>, String> {
+    if path.is_empty() || !std::path::Path::new(path).is_absolute() {
+        return Err(format!("{path:?} is not the full path of a library"));
     }
-    if errs.len() > 3 {
-        errs.truncate(3);
-        errs.push("...".into());
+    // The system's own account of why it couldn't load the file runs to a paragraph; the name is
+    // what a person needs.
+    let lib = open_library(path).map_err(|_| format!("{path} could not be loaded"))?;
+    match bind(path, lib) {
+        Ok(r) => Ok(Arc::new(r)),
+        Err(e) => Err(format!("{path}: {e}")),
     }
-    (None, format!("no usable libbluray was found on this machine ({})", errs.join("; ")))
 }

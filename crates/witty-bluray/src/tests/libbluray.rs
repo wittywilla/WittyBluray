@@ -1,20 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! The libbluray second opinion (Go `libbluray/libbluray_test.go`). The tests put a fake library
-//! behind the same seam the loader fills: a `Lib` that hands back title records as libbluray's
-//! are, so the code that reads the library's answers is the code under test.
+//! The libbluray second opinion (Go `libbluray/libbluray_test.go`). The tests hand a fake library
+//! to the same seam the loader fills: a `Lib` that hands back title records as libbluray's are, so
+//! the code that reads the library's answers is the code under test.
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
 use crate::error::{Error, Result};
 use crate::heuristics::RankOptions;
-use crate::libbluray::{self, Lib, LibError, MAX_CHAPTERS, NO_LIBRARY_PATH, OVERRIDE, TitleRec};
+use crate::libbluray::{self, Lib, LibError, MAX_CHAPTERS, NO_LIBRARY_PATH, TitleRec};
 use crate::mpls::{AngleClip, Mark, PlayItem, Playlist, Stream};
-use crate::open::{Disc, FileExtent, Source};
-use crate::synth::TempDir;
+use crate::open::{Disc, FileExtent, Source, open};
+use crate::synth::{TempDir, synth_folder};
 
 struct FakeTitle {
     playlist: u32,
@@ -201,42 +202,13 @@ fn agreeing() -> FakeLib {
     }
 }
 
-static SERIAL: Mutex<()> = Mutex::new(());
-
-/// Puts the fake behind the seam for as long as the guard lives, one test at a time (the seam is
-/// global).
-struct Use {
-    _serial: MutexGuard<'static, ()>,
-}
-
-impl Drop for Use {
-    fn drop(&mut self) {
-        *OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    }
-}
-
-fn use_lib(f: &Arc<FakeLib>) -> Use {
-    let g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let l: Arc<dyn Lib> = f.clone();
-    *OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) = Some(l);
-    Use { _serial: g }
-}
-
-/// Holds the seam without a fake behind it.
-fn no_fake() -> Use {
-    let g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    *OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    Use { _serial: g }
-}
-
 #[test]
 fn read_through_the_library_seam() {
-    let f = Arc::new(agreeing());
-    let _u = use_lib(&f);
+    let f = agreeing();
     let (d, _dir) = test_disc();
-    let c = libbluray::capability();
+    let c = libbluray::capability(&f);
     assert!(c.available && c.version == "1.3.4" && c.path == "fake", "capability: {c:?}");
-    let info = libbluray::read(&d).expect("read");
+    let info = libbluray::read(&f, &d).expect("read");
     assert!(info.version == "1.3.4" && info.main == 1 && info.titles.len() == 3, "{info:?}");
     let tt = &info.titles[0];
     assert!(
@@ -260,9 +232,9 @@ fn read_through_the_library_seam() {
         assert_eq!(f.env.lock().unwrap().get(k).map(String::as_str), Some(NO_LIBRARY_PATH), "{k} in the library's environment");
         assert_eq!(std::env::var(k).as_deref(), Ok(NO_LIBRARY_PATH), "{k} in the program's");
     }
-    let got = libbluray::cross_check(&d);
+    let got = libbluray::cross_check(&f, &d);
     assert!(got.is_empty(), "an agreeing library gave {got:?}");
-    let (r, note) = libbluray::analyze(&d, RankOptions::default());
+    let (r, note) = libbluray::analyze(&f, &d, RankOptions::default());
     let so = r.second_opinion.as_ref();
     assert!(
         note.is_empty() && so.is_some_and(|so| so.agrees_on_main && so.source == "libbluray 1.3.4" && so.disagreements.is_empty()),
@@ -280,7 +252,7 @@ fn read_through_the_library_seam() {
 
 #[test]
 fn disagreements_are_surfaced() {
-    let mut f = FakeLib {
+    let f = FakeLib {
         main: 1,
         titles: vec![
             FakeTitle { playlist: 1, seconds: 5900.0, chapters: vec![0.0, 3000.0, 4000.0], angles: 1 },
@@ -291,9 +263,7 @@ fn disagreements_are_surfaced() {
     };
     let (d, _dir) = test_disc();
     {
-        let f = Arc::new(FakeLib { titles: std::mem::take(&mut f.titles), main: f.main, ..Default::default() });
-        let _u = use_lib(&f);
-        let all = libbluray::cross_check(&d).iter().map(|x| x.to_string()).collect::<Vec<_>>().join("\n");
+        let all = libbluray::cross_check(&f, &d).iter().map(|x| x.to_string()).collect::<Vec<_>>().join("\n");
         for want in [
             "disc main: WittyBluray 00001, libbluray 00002",
             "playlist 00001 duration: WittyBluray 6000.0s, libbluray 5900.0s",
@@ -304,7 +274,7 @@ fn disagreements_are_surfaced() {
         ] {
             assert!(all.contains(want), "missing {want:?} in:\n{all}");
         }
-        let (r, _) = libbluray::analyze(&d, RankOptions::default());
+        let (r, _) = libbluray::analyze(&f, &d, RankOptions::default());
         let alone = d.analyze(&RankOptions::default());
         assert!(
             r.main == 1 && r.confidence < alone.confidence && r.second_opinion.as_ref().is_some_and(|s| !s.agrees_on_main),
@@ -316,7 +286,7 @@ fn disagreements_are_surfaced() {
         assert!(r.warnings.join(" ").contains("libbluray 1.3.4 reads this disc differently"), "warnings: {:?}", r.warnings);
     }
     // Chapter times that differ with the same count.
-    let g = Arc::new(FakeLib {
+    let g = FakeLib {
         main: 0,
         titles: vec![
             FakeTitle { playlist: 1, seconds: 6000.0, chapters: vec![0.0, 3000.0], angles: 1 },
@@ -324,9 +294,8 @@ fn disagreements_are_surfaced() {
             FakeTitle { playlist: 3, seconds: 10.0, chapters: vec![], angles: 1 },
         ],
         ..Default::default()
-    });
-    let _u = use_lib(&g);
-    let got = libbluray::cross_check(&d);
+    };
+    let got = libbluray::cross_check(&g, &d);
     assert!(!got.is_empty() && got[0].field == "chapterTimes", "chapter times: {got:?}");
 }
 
@@ -339,32 +308,43 @@ fn encrypted_discs_never_reach_the_library() {
         ("a BD+ folder", |d| d.bd_plus = true),
     ];
     for (name, mark) in cases {
-        let f = Arc::new(agreeing());
-        let _u = use_lib(&f);
+        let f = agreeing();
         let (mut d, _dir) = test_disc();
         mark(&mut d);
-        assert!(matches!(libbluray::read(&d), Err(LibError::Encrypted)), "{name}: read gave something else");
-        let got = libbluray::cross_check(&d);
+        assert!(matches!(libbluray::read(&f, &d), Err(LibError::Encrypted)), "{name}: read gave something else");
+        let got = libbluray::cross_check(&f, &d);
         assert!(got.len() == 1 && got[0].field == "refused", "{name}: cross_check gave {got:?}");
-        let (r, note) = libbluray::analyze(&d, RankOptions::default());
+        let (r, note) = libbluray::analyze(&f, &d, RankOptions::default());
         assert!(r.second_opinion.is_none() && !note.is_empty(), "{name}: analyze gave a second opinion");
+        // Nor are its files copied for the module's libbluray process.
+        let out = TempDir::new();
+        assert!(matches!(libbluray::export(&d, out.path()), Err(LibError::Encrypted)), "{name}: exported");
+        assert!(std::fs::read_dir(out.path()).unwrap().next().is_none(), "{name}: something was written");
         assert!(f.calls.lock().unwrap().is_empty(), "{name}: the library was called: {}", f.calls());
     }
     // Go also tried a missing (nil) disc; a Rust function takes a `&Disc`, so there is none.
     assert!(matches!(libbluray::allowed(&Disc::default()), Ok(())));
+    // A folder with an AACS, BD+ or certificate folder beside its BDMV is never opened either.
+    for refused in ["AACS", "BDSVM", "CERTIFICATE", "aacs"] {
+        let f = agreeing();
+        let dir = TempDir::new();
+        std::fs::create_dir_all(dir.path().join("BDMV/PLAYLIST")).unwrap();
+        std::fs::create_dir_all(dir.path().join(refused)).unwrap();
+        assert!(matches!(libbluray::read_folder(&f, dir.path()), Err(LibError::Encrypted)), "{refused}: read");
+        assert!(f.calls.lock().unwrap().is_empty(), "{refused}: the library was called: {}", f.calls());
+    }
 }
 
 #[test]
 fn library_failures_are_an_answer() {
     let (d, _dir) = test_disc();
     for at in ["init", "open"] {
-        let f = Arc::new(agreeing());
+        let f = agreeing();
         *f.fail_at.lock().unwrap() = if at == "init" { "init" } else { "open" };
-        let _u = use_lib(&f);
-        assert!(libbluray::read(&d).is_err(), "{at} failing gave no error");
-        let got = libbluray::cross_check(&d);
+        assert!(libbluray::read(&f, &d).is_err(), "{at} failing gave no error");
+        let got = libbluray::cross_check(&f, &d);
         assert!(got.len() == 1 && got[0].field == "error", "{at}: {got:?}");
-        let (r, note) = libbluray::analyze(&d, RankOptions::default());
+        let (r, note) = libbluray::analyze(&f, &d, RankOptions::default());
         assert!(
             r.main == 1 && !note.is_empty() && r.second_opinion.is_none(),
             "{at}: ranking without the library: main {}, note {note:?}",
@@ -372,56 +352,109 @@ fn library_failures_are_an_answer() {
         );
     }
     // A title the library gives no record for is left out, the rest kept.
-    let f = Arc::new(agreeing());
+    let f = agreeing();
     *f.fail_at.lock().unwrap() = "info";
-    let u = use_lib(&f);
-    let info = libbluray::read(&d);
+    let info = libbluray::read(&f, &d);
     assert!(info.as_ref().is_ok_and(|i| i.titles.len() == 2) && f.live.load(Ordering::SeqCst) == 0, "{info:?}");
     // A disc that is not a path libbluray could open.
     let (mut gone, _d2) = test_disc();
     gone.source = Some(Box::new(Folder("/nonexistent/disc".into())));
     let before = f.calls.lock().unwrap().len();
-    assert!(libbluray::read(&gone).is_err() && f.calls.lock().unwrap().len() == before, "a path that is not there");
-    drop(u);
+    assert!(libbluray::read(&f, &gone).is_err() && f.calls.lock().unwrap().len() == before, "a path that is not there");
+    // A folder with no BDMV in it.
+    let empty = TempDir::new();
+    assert!(libbluray::read_folder(&f, empty.path()).is_err() && f.calls.lock().unwrap().len() == before, "no BDMV");
     // Absurd counts from the library are not followed.
-    let big = Arc::new(FakeLib { absurd: true, ..agreeing() });
-    let _u = use_lib(&big);
-    let info = libbluray::read(&d);
+    let big = FakeLib { absurd: true, ..agreeing() };
+    let info = libbluray::read(&big, &d);
     assert!(info.as_ref().is_ok_and(|i| i.titles[0].chapter_starts.is_empty()), "a billion chapters: {info:?}");
 }
 
-/// Without a library the module says so and everything still works. On a machine that has
-/// libbluray installed this is skipped.
+/// A library is loaded only from the full path given: nothing is searched for, and a file that
+/// is not there or is not libbluray is an answer in words, not a crash.
 #[test]
-fn no_library_is_graceful() {
-    let _u = no_fake();
-    let c = libbluray::capability();
-    if c.available {
-        eprintln!("skipped: libbluray {} is installed here ({})", c.version, c.path);
-        return;
+fn a_library_that_cant_be_loaded_is_an_answer() {
+    for name in ["", "libbluray.so.2", "libbluray-2.dll", "libbluray.2.dylib"] {
+        let why = libbluray::load_path(name).err().unwrap_or_default();
+        assert!(why.contains("not the full path"), "{name:?} was searched for: {why}");
     }
-    assert!(!c.reason.is_empty() && !libbluray::available(), "capability: {c:?}");
-    let (d, _dir) = test_disc();
-    assert!(matches!(libbluray::read(&d), Err(LibError::Unavailable(_))), "read");
-    let got = libbluray::cross_check(&d);
-    assert!(got.len() == 1 && got[0].field == "unavailable" && !got[0].note.is_empty(), "cross_check: {got:?}");
-    let (r, note) = libbluray::analyze(&d, RankOptions::default());
-    assert!(r.main == 1 && !note.is_empty(), "analyze: main {}, note {note:?}", r.main);
-}
-
-#[test]
-fn loading_can_be_turned_off_or_pointed_elsewhere() {
-    // `resolve` is what the environment variable's value goes through, once, when the first
-    // question is asked; here it is asked directly, as a once-only cell can't be reset.
-    for v in ["off", "0", "no", "false"] {
-        let (lib, why) = libbluray::resolve(v);
-        assert!(lib.is_none() && why.contains("turned off"), "{v}: {why}");
-    }
-    let (lib, why) = libbluray::resolve("/nonexistent/libbluray.so.2");
-    assert!(lib.is_none() && !why.is_empty(), "a file that is not there: {why}");
+    let dir = TempDir::new();
+    let gone = dir.path().join("libbluray.so.2");
+    let why = libbluray::load_path(&gone.to_string_lossy()).err().unwrap_or_default();
+    assert!(why.contains("could not be loaded"), "a file that is not there: {why}");
+    // A file that is no library at all.
+    let text = dir.path().join("libbluray.dll");
+    std::fs::write(&text, "not a library").unwrap();
+    let why = libbluray::load_path(&text.to_string_lossy()).err().unwrap_or_default();
+    assert!(why.contains("could not be loaded"), "a text file: {why}");
     // A library that is not libbluray is turned down, not crashed on.
     if cfg!(target_os = "macos") {
-        let (lib, why) = libbluray::resolve("/usr/lib/libSystem.B.dylib");
-        assert!(lib.is_none() && why.contains("not a usable libbluray"), "another library: {why}");
+        let why = libbluray::load_path("/usr/lib/libSystem.B.dylib").err().unwrap_or_default();
+        assert!(why.contains("not a usable libbluray"), "another library: {why}");
     }
+}
+
+/// Every file under a folder, by its path from there with `/`, and its size.
+fn files_under(root: &Path) -> BTreeMap<String, u64> {
+    let mut out = BTreeMap::new();
+    let mut todo = vec![root.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(&d).unwrap().map(|e| e.unwrap()) {
+            let p = e.path();
+            if p.is_dir() {
+                todo.push(p);
+            } else {
+                let rel = p.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+                out.insert(rel, e.metadata().unwrap().len());
+            }
+        }
+    }
+    out
+}
+
+/// What the module's main process hands its libbluray process: the disc's navigation files and
+/// their backups, laid out as on the disc, and empty stand-ins for the streams. Never a stream's
+/// bytes, nor anything of AACS, BD+ or a certificate, wherever the disc puts it.
+#[test]
+fn export_copies_only_the_navigation_files() {
+    let (src, _) = synth_folder(41);
+    let root = src.path();
+    // Things that must never be copied, beside the disc's own files.
+    for (name, body) in [
+        ("BDMV/BACKUP/index.bdmv", std::fs::read(root.join("BDMV/index.bdmv")).unwrap()),
+        ("BDMV/META/DL/bdmt_eng.xml", b"<disclib/>".to_vec()),
+        ("BDMV/AUXDATA/sound.bdmv", vec![1; 16]),
+        ("BDMV/JAR/00000.jar", vec![2; 16]),
+        ("BDMV/STREAM/00099.m2ts", vec![0x47; 192]),
+        ("CERTIFICATE/id.bdmv", vec![3; 16]),
+    ] {
+        let p = root.join(name);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, body).unwrap();
+    }
+    let d = open(root).expect("open");
+    let out = TempDir::new();
+    let n = libbluray::export(&d, out.path()).expect("export");
+    let got = files_under(out.path());
+    assert!(n > 2 && got.contains_key("BDMV/index.bdmv") && got.contains_key("BDMV/BACKUP/index.bdmv"), "{got:?}");
+    assert!(got.keys().any(|k| k.starts_with("BDMV/PLAYLIST/")) && got.keys().any(|k| k.starts_with("BDMV/CLIPINF/")), "{got:?}");
+    assert!(got.contains_key("BDMV/META/DL/bdmt_eng.xml"), "{got:?}");
+    for (name, size) in &got {
+        let up = name.to_uppercase();
+        assert!(up.starts_with("BDMV/"), "{name} is outside BDMV");
+        for never in ["AACS", "BDSVM", "CERTIFICATE", "AUXDATA", "JAR"] {
+            assert!(!up.split('/').any(|part| part == never), "{name} was copied");
+        }
+        if up.starts_with("BDMV/STREAM/") {
+            assert_eq!(*size, 0, "{name}: a stream's bytes were copied");
+        }
+    }
+    assert!(!got.contains_key("BDMV/STREAM/00099.m2ts"), "a stream no clip names: {got:?}");
+    assert_eq!(got.keys().filter(|k| k.starts_with("BDMV/STREAM/")).count(), d.clips.len(), "a stand-in per clip");
+    // The libbluray process reads that folder: the library is pointed at it and nothing else.
+    let f = agreeing();
+    let info = libbluray::read_folder(&f, out.path()).expect("read the folder");
+    assert_eq!(info.titles.len(), 3);
+    assert_eq!(*f.opened.lock().unwrap(), out.path().to_string_lossy());
+    assert_eq!(f.keyfile.load(Ordering::SeqCst), 0, "a key file must never be passed");
 }

@@ -2,8 +2,7 @@
 // Copyright (C) 2026 WittyWilla and contributors
 
 //! The cross-check with a libbluray the user has installed, on real files: a synthetic disc as a
-//! folder and as a UDF image. On a machine without libbluray the same calls must come back with
-//! the ranking and a note. (Go `crosscheck_test.go`; its second test drove the helper process and
+//! folder and as a UDF image, skipped on a machine without one. (Go `crosscheck_test.go`; its second test drove the helper process and
 //! now asks the same ranking questions of the engine directly.)
 
 use crate::heuristics::{Flag, RankOptions};
@@ -15,24 +14,46 @@ use crate::synth::synth_image;
 #[cfg(feature = "libbluray")]
 use crate::libbluray;
 
+/// Where a libbluray is usually installed, for this test only: the engine never searches, it is
+/// told where the library is.
+#[cfg(feature = "libbluray")]
+fn installed_libbluray() -> Option<std::sync::Arc<dyn libbluray::Lib>> {
+    let places: &[&str] = if cfg!(target_os = "macos") {
+        &[
+            "/opt/homebrew/lib/libbluray.2.dylib",
+            "/opt/homebrew/lib/libbluray.4.dylib",
+            "/usr/local/lib/libbluray.2.dylib",
+            "/usr/local/lib/libbluray.4.dylib",
+            "/opt/local/lib/libbluray.2.dylib",
+        ]
+    } else if cfg!(windows) {
+        &["C:\\Windows\\System32\\libbluray-2.dll", "C:\\Windows\\System32\\libbluray.dll"]
+    } else {
+        &[
+            "/usr/lib/x86_64-linux-gnu/libbluray.so.2",
+            "/usr/lib/aarch64-linux-gnu/libbluray.so.2",
+            "/usr/lib64/libbluray.so.2",
+            "/usr/lib/libbluray.so.2",
+            "/usr/local/lib/libbluray.so.2",
+        ]
+    };
+    places.iter().filter(|p| std::path::Path::new(p).exists()).find_map(|p| libbluray::load_path(p).ok())
+}
+
 #[cfg(feature = "libbluray")]
 #[test]
 fn cross_check_with_installed_libbluray() {
-    let cap = libbluray::capability();
+    let Some(lib) = installed_libbluray() else {
+        eprintln!("skipped the comparison: no libbluray in the usual places on this machine");
+        return;
+    };
+    let cap = libbluray::capability(lib.as_ref());
     let (dir, feature) = synth_folder(41);
     let (_idir, img, _) = synth_image(41);
     for path in [dir.path().to_path_buf(), img] {
         let d = open(&path).expect("open");
-        let (r, note) = libbluray::analyze(&d, RankOptions::default());
+        let (r, note) = libbluray::analyze(lib.as_ref(), &d, RankOptions::default());
         assert_eq!(r.main, feature, "{path:?}: main {:05}, want {feature:05}", r.main);
-        if !cap.available {
-            assert!(
-                !note.is_empty() && r.second_opinion.is_none(),
-                "without libbluray: note {note:?}, second opinion {:?}",
-                r.second_opinion
-            );
-            continue;
-        }
         // With the library: it must have been asked, and every playlist it lists must agree with
         // this engine on length, chapters and angles. (Go allowed only "main" and "present". On
         // the synthetic discs a real libbluray also disagrees on "chapterTimes": it takes chapter
@@ -58,9 +79,6 @@ fn cross_check_with_installed_libbluray() {
             "{path:?}: libbluray {} picks {:05} (agrees: {}); confidence {:.2}",
             cap.version, so.main, so.agrees_on_main, r.confidence
         );
-    }
-    if !cap.available {
-        eprintln!("skipped the comparison: no libbluray on this machine ({}): it did not run", cap.reason);
     }
 }
 

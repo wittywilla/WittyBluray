@@ -423,7 +423,7 @@ const MAX_DISC_STREAMS: usize = 1 << 20;
 const MAX_DISC_EP_ENTRIES: usize = 8 << 20;
 
 impl Disc {
-    fn src(&self) -> Result<&dyn Source> {
+    pub(crate) fn src(&self) -> Result<&dyn Source> {
         self.source.as_deref().ok_or_else(|| Error::other("the disc has no source"))
     }
 

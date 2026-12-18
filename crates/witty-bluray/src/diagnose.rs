@@ -219,14 +219,24 @@ pub struct DiscOptions {
     pub bdj: bool,
     /// The Java to use; empty finds it.
     pub java: String,
-    /// The owner turned on asking a libbluray installed on this machine to compare. Off unless said: it is someone
-    /// else's parser reading the disc inside this process. Only a build with the `libbluray` feature can.
-    pub second_opinion: bool,
+    /// What a libbluray installed on this machine read of the disc, to compare (the module asks its own
+    /// `libbluray` process; nothing here loads the library). None unless given.
+    #[cfg(feature = "libbluray")]
+    pub libbluray: Option<crate::libbluray::Info>,
 }
 
 impl Default for DiscOptions {
     fn default() -> DiscOptions {
-        DiscOptions { crawl: false, from: 0.0, to: 1.0, crawl_budget: CRAWL_BUDGET, bdj: false, java: String::new(), second_opinion: false }
+        DiscOptions {
+            crawl: false,
+            from: 0.0,
+            to: 1.0,
+            crawl_budget: CRAWL_BUDGET,
+            bdj: false,
+            java: String::new(),
+            #[cfg(feature = "libbluray")]
+            libbluray: None,
+        }
     }
 }
 
@@ -406,9 +416,9 @@ pub fn check(job: &dyn Job, fs: Arc<dyn DiscFs>, o: &DiscOptions) -> CheckOutcom
         clips(job, &d, main.as_deref());
     });
     #[cfg(feature = "libbluray")]
-    if o.second_opinion && crate::libbluray::available() {
+    if let Some(info) = &o.libbluray {
         job.step("Comparing with libbluray", 0.16);
-        engine(job, "comparing with libbluray", || libbluray_cross_check(job, &d));
+        engine(job, "comparing with libbluray", || libbluray_cross_check(job, &d, info));
     }
 
     if d.bdj {
@@ -976,15 +986,15 @@ fn bdj_report(job: &dyn Job, d: &Disc, o: &DiscOptions) {
     }
 }
 
-/// Asks a libbluray installed on this machine how it reads the disc, and says where it differs.
+/// Says where what a libbluray installed on this machine read of the disc differs from WittyBluray.
 #[cfg(feature = "libbluray")]
-fn libbluray_cross_check(job: &dyn Job, d: &Disc) {
-    let got = crate::libbluray::cross_check(d);
-    if got.len() == 1 && got[0].playlist < 0 && matches!(got[0].field.as_str(), "refused" | "unavailable" | "error") {
-        job.add(Finding::new(Severity::Info, "libbluray didn't compare this disc", got[0].note.clone()));
+fn libbluray_cross_check(job: &dyn Job, d: &Disc, info: &crate::libbluray::Info) {
+    if let Err(e) = crate::libbluray::allowed(d) {
+        job.add(Finding::new(Severity::Info, "libbluray didn't compare this disc", e.to_string()));
         return;
     }
-    let version = crate::libbluray::capability().version;
+    let got = crate::libbluray::compare(d, info);
+    let version = &info.version;
     if got.is_empty() {
         job.add(Finding::new(
             Severity::Ok,

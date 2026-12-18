@@ -9,8 +9,8 @@
 //! Every command is a function of its arguments and two writers ([`run_with`]), so it is tested without a
 //! subprocess.
 //!
-//! `rank` asks a libbluray for a second opinion only in a build made with the crate feature `libbluray`, which is
-//! meant for local builds: a module cannot load one.
+//! `rank` asks a libbluray for a second opinion when it is told where one is (`--libbluray <file>`): nothing
+//! searches for one.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
@@ -22,6 +22,7 @@ use std::time::Duration;
 
 use witty_bluray::bdj::{self, Java};
 use witty_bluray::ig::{Menu, NO_BUTTON};
+use witty_bluray::libbluray::{self, Cap};
 use witty_bluray::vm::{RegisterOptions, Registers, decode};
 use witty_bluray::{BDJObject, Disc, IndexObject, Nav, NavOptions, ObjectKind, Playlist, Step, StepKind, Stream};
 
@@ -34,7 +35,7 @@ pub fn usage() -> String {
         "wittybluray {v}: inspect Blu-ray images and BDMV folders
 
   wittybluray info      <disc>            titles, the disc's program, playlists, clips and streams
-  wittybluray rank      <disc> [json]     which playlist is the feature and why: every playlist scored, editions, episodes, chapters, what disagrees
+  wittybluray rank      <disc> [json] [--libbluray <file>]  which playlist is the feature and why: every playlist scored, editions, episodes, chapters, what disagrees; with a libbluray's second opinion
   wittybluray playlist  <disc> <number>   every item, stream and chapter of one playlist
   wittybluray menu      <disc> <playlist>   a playlist's menu: pages, buttons and every command
   wittybluray walk      <disc> [button...] simulate inserting the disc, then pressing menu buttons by id
@@ -185,7 +186,10 @@ impl Cli<'_> {
     fn disc_command(&mut self, cmd: &str, d: &Arc<Disc>, rest: &[String]) -> u8 {
         match cmd {
             "info" => self.info(d),
-            "rank" => self.rank(d, rest.first().is_some_and(|a| a == "json")),
+            "rank" => {
+                let lib = rest.iter().position(|a| a == "--libbluray").map(|i| rest.get(i + 1).cloned().unwrap_or_default());
+                self.rank(d, rest.iter().any(|a| a == "json"), lib.as_deref())
+            }
             "menu" => {
                 let Some(a) = rest.first() else {
                     warn!(self, "usage: bluray menu <image-or-folder> <playlist>");
@@ -370,8 +374,8 @@ impl Cli<'_> {
         }
     }
 
-    fn rank(&mut self, d: &Arc<Disc>, as_json: bool) -> u8 {
-        let (r, note, cap) = second_opinion(d);
+    fn rank(&mut self, d: &Arc<Disc>, as_json: bool, lib: Option<&str>) -> u8 {
+        let (r, note, cap) = second_opinion(d, lib);
         if as_json {
             #[derive(serde::Serialize)]
             struct Out<'a> {
@@ -901,38 +905,19 @@ fn describe(st: &Step) -> String {
     }
 }
 
-/// What is known of a libbluray in this build.
-type Cap = witty_bluray_cap::Cap;
-
-/// A libbluray's second opinion, when this build can ask one; the note says why not otherwise.
-#[cfg(feature = "libbluray")]
-fn second_opinion(d: &Disc) -> (witty_bluray::Ranking, String, Cap) {
-    let (r, note) = witty_bluray::libbluray::analyze(d, witty_bluray::RankOptions::default());
-    (r, note, witty_bluray::libbluray::capability())
-}
-
-/// This build has no libbluray: the ranking is the engine's alone.
-#[cfg(not(feature = "libbluray"))]
-fn second_opinion(d: &Disc) -> (witty_bluray::Ranking, String, Cap) {
-    let why = "this build of wittybluray was made without libbluray support".to_string();
-    (d.analyze(&witty_bluray::RankOptions::default()), format!("libbluray: not available: {why}"), Cap { available: false, reason: why })
-}
-
-/// The capability record, as the Go helper and the `--json` output wrote it.
-mod witty_bluray_cap {
-    /// Says whether a libbluray is there to ask.
-    #[cfg(feature = "libbluray")]
-    pub use witty_bluray::libbluray::Cap;
-
-    /// Says whether a libbluray is there to ask.
-    #[cfg(not(feature = "libbluray"))]
-    #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
-    pub struct Cap {
-        /// One was loaded.
-        pub available: bool,
-        /// Why not, when not available.
-        #[serde(skip_serializing_if = "String::is_empty")]
-        pub reason: String,
+/// A libbluray's second opinion when the person named the library's file; the note says why there is none
+/// otherwise.
+fn second_opinion(d: &Disc, lib: Option<&str>) -> (witty_bluray::Ranking, String, Cap) {
+    let alone = |why: String| {
+        (d.analyze(&witty_bluray::RankOptions::default()), format!("libbluray: {why}"), Cap { reason: why, ..Default::default() })
+    };
+    let Some(path) = lib else { return alone("not asked: name the library's file with --libbluray <file>".into()) };
+    match libbluray::load_path(path) {
+        Err(why) => alone(why),
+        Ok(l) => {
+            let (r, note) = libbluray::analyze(l.as_ref(), d, witty_bluray::RankOptions::default());
+            (r, note, libbluray::capability(l.as_ref()))
+        }
     }
 }
 

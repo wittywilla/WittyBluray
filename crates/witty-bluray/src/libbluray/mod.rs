@@ -5,15 +5,15 @@
 //! compares it with WittyBluray's own reading.
 //!
 //! WittyBluray is an original implementation and contains no libbluray code; none is bundled,
-//! linked or copied here either. When a libbluray shared library is found on the machine at run
-//! time it is loaded (dlopen or LoadLibrary, through `libloading`: nothing is linked at build
-//! time) and asked only for what it reads from the disc's unencrypted navigation files: the list
-//! of playlists with their lengths, chapters and angles, and which one it would play as the
-//! feature. Where it disagrees with WittyBluray, the disagreement is reported; WittyBluray's
-//! answer is never replaced by it.
+//! linked or copied here either. The caller names the one library file to load ([`load_path`]):
+//! the module's `libbluray` process is told where it is by the host, and the command line by the
+//! person running it. Nothing here searches for one. It is loaded at run time (dlopen or
+//! LoadLibrary, through `libloading`: nothing is linked at build time) and asked only for what it
+//! reads from the disc's unencrypted navigation files: the list of playlists with their lengths,
+//! chapters and angles, and which one it would play as the feature. Where it disagrees with
+//! WittyBluray, the disagreement is reported; WittyBluray's answer is never replaced by it.
 //!
-//! It is never required, and exists only with the crate feature `libbluray`. Without the library,
-//! [`available`] reports false, [`capability`] says why, and everything else works as before.
+//! It is never required, and exists only with the crate feature `libbluray`.
 //!
 //! Policy, which this module enforces rather than merely documents:
 //!
@@ -27,8 +27,9 @@
 //! - `bd_read` and the other stream-reading calls are not bound at all: the only functions this
 //!   module can call are `bd_get_version`, `bd_init`, `bd_open_disc`, `bd_get_titles`,
 //!   `bd_get_main_title`, `bd_get_title_info`, `bd_free_title_info` and `bd_close`.
-//! - Loading can be turned off (`WITTYBLURAY_LIBBLURAY=off`) or pointed at one file
-//!   (`WITTYBLURAY_LIBBLURAY=/path/to/libbluray.so.2`).
+//! - The module never hands libbluray the disc itself: its main process copies the disc's
+//!   navigation files ([`export`]: never a stream, never an AACS, BD+ or certificate file) into a
+//!   folder, and the `libbluray` process opens that folder ([`read_folder`]).
 //!
 //! This is the one module of the crate that may use `unsafe`: calling into a C library cannot be
 //! done without it. The unsafe code is in `load.rs` (the binding and the reading of the library's
@@ -37,7 +38,8 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::path::{Component, Path};
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
@@ -49,10 +51,6 @@ mod load;
 /// Why libbluray was not asked, or failed.
 #[derive(Debug, thiserror::Error)]
 pub enum LibError {
-    /// No libbluray could be loaded (none installed, loading turned off, or a platform it can't
-    /// be loaded on).
-    #[error("libbluray: not available: {0}")]
-    Unavailable(String),
     /// The disc is encrypted, or has an AACS or BD+ folder, and is not handed to libbluray.
     #[error("libbluray: the disc is encrypted or has an AACS or BD+ folder; nothing is decrypted, so it is not handed to libbluray")]
     Encrypted,
@@ -60,10 +58,6 @@ pub enum LibError {
     #[error("{0}")]
     Failed(String),
 }
-
-/// The environment variable that turns loading off ("off", "0", "no", "false") or names the one
-/// library file to load.
-pub const ENV_VAR: &str = "WITTYBLURAY_LIBBLURAY";
 
 /// Where `LIBAACS_PATH` and `LIBBDPLUS_PATH` point while libbluray is in use: a path that does not
 /// exist.
@@ -158,13 +152,18 @@ impl fmt::Display for Discrepancy {
 }
 
 /// One title record as libbluray hands it out; dropping it gives it back to the library.
-pub(crate) trait TitleRec {
+pub trait TitleRec {
+    /// The playlist's number.
     fn playlist(&self) -> u32;
     /// In 90 kHz ticks.
     fn duration(&self) -> u64;
+    /// Its play items.
     fn clip_count(&self) -> u32;
+    /// Its angles.
     fn angle_count(&self) -> u8;
+    /// Its chapters.
     fn chapter_count(&self) -> u32;
+    /// Its marks.
     fn mark_count(&self) -> u32;
     /// The first `n` chapters' starts, in 90 kHz ticks of playlist time. The caller has checked
     /// `n` against the chapter count and `MAX_CHAPTERS`.
@@ -173,7 +172,7 @@ pub(crate) trait TitleRec {
 
 /// The handful of libbluray functions this module may call. The loader fills it from the shared
 /// library; tests fill it with a fake.
-pub(crate) trait Lib: Send + Sync {
+pub trait Lib: Send + Sync {
     /// The file that was loaded.
     fn path(&self) -> String;
     /// `bd_get_version`.
@@ -195,50 +194,18 @@ pub(crate) trait Lib: Send + Sync {
     fn setenv(&self, _name: &str, _value: &str) {}
 }
 
-struct Loaded {
-    lib: Option<Arc<dyn Lib>>,
-    why: String,
-}
-
-static LOADED: OnceLock<Loaded> = OnceLock::new();
 /// Serialises use of the library: libbluray reads the environment when it opens a disc.
 static MU: Mutex<()> = Mutex::new(());
-/// Replaces the loaded library in tests.
-#[cfg(test)]
-pub(crate) static OVERRIDE: Mutex<Option<Arc<dyn Lib>>> = Mutex::new(None);
 
-/// What `WITTYBLURAY_LIBBLURAY` (or an equally worded value) makes of loading.
-pub(crate) fn resolve(v: &str) -> (Option<Arc<dyn Lib>>, String) {
-    match v {
-        "off" | "0" | "no" | "false" => (None, format!("turned off by {ENV_VAR}")),
-        _ => load::load(v),
-    }
+/// Loads the libbluray at `path`, which must be a full path: nothing is searched for. The error
+/// says, for a person, why it can't be used.
+pub fn load_path(path: &str) -> Result<Arc<dyn Lib>, String> {
+    load::load(path)
 }
 
-fn current() -> (Option<Arc<dyn Lib>>, String) {
-    #[cfg(test)]
-    if let Some(o) = OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-        return (Some(o), String::new());
-    }
-    let l = LOADED.get_or_init(|| {
-        let v = std::env::var(ENV_VAR).unwrap_or_default();
-        let (lib, why) = resolve(&v);
-        Loaded { lib, why }
-    });
-    (l.lib.clone(), l.why.clone())
-}
-
-/// Reports whether a libbluray was found and loaded.
-pub fn available() -> bool {
-    current().0.is_some()
-}
-
-/// Says whether a libbluray is there to ask, which one, and if not, why not.
-pub fn capability() -> Cap {
-    match current() {
-        (Some(a), _) => Cap { available: true, version: lib_version(a.as_ref()), path: a.path(), reason: String::new() },
-        (None, why) => Cap { reason: why, ..Default::default() },
-    }
+/// Says which libbluray this is.
+pub fn capability(lib: &dyn Lib) -> Cap {
+    Cap { available: true, version: lib_version(lib), path: lib.path(), reason: String::new() }
 }
 
 fn lib_version(a: &dyn Lib) -> String {
@@ -253,11 +220,11 @@ pub fn allowed(d: &Disc) -> Result<(), LibError> {
 }
 
 /// Asks libbluray for the disc's titles. The disc must be one that policy allows (see
-/// [`allowed`]); its source must be an image file or a folder libbluray can open by path.
-pub fn read(d: &Disc) -> Result<Info, LibError> {
+/// [`allowed`]); its source must be an image file or a folder libbluray can open by path. This is
+/// the command line's way, on a disc a person named; the module uses [`export`] and
+/// [`read_folder`].
+pub fn read(a: &dyn Lib, d: &Disc) -> Result<Info, LibError> {
     allowed(d)?;
-    let (a, why) = current();
-    let Some(a) = a else { return Err(LibError::Unavailable(why)) };
     let path = d.source.as_ref().map(|s| s.describe()).unwrap_or_default();
     if path.is_empty() {
         return Err(LibError::Failed("libbluray: the disc has no path to open".into()));
@@ -265,9 +232,94 @@ pub fn read(d: &Disc) -> Result<Info, LibError> {
     if let Err(e) = std::fs::metadata(&path) {
         return Err(LibError::Failed(format!("libbluray: the disc is not a file or folder it can open: {e}")));
     }
-    let version = lib_version(a.as_ref());
     let _g = MU.lock().unwrap_or_else(|e| e.into_inner());
-    read_with(a.as_ref(), &path, &version)
+    read_with(a, &path, &lib_version(a))
+}
+
+/// The folders of a disc that would make libbluray load a decryption library, or that hold keys.
+const REFUSED_FOLDERS: [&str; 3] = ["AACS", "BDSVM", "CERTIFICATE"];
+
+/// Asks libbluray for the titles of a folder [`export`] made (a `BDMV` folder of navigation
+/// files). A folder that has an AACS, BD+ or certificate folder beside its `BDMV` is refused
+/// without libbluray opening it, though `export` never makes one.
+pub fn read_folder(a: &dyn Lib, dir: &Path) -> Result<Info, LibError> {
+    let names: Vec<String> = match std::fs::read_dir(dir) {
+        Ok(rd) => rd.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_uppercase()).collect(),
+        Err(e) => return Err(LibError::Failed(format!("libbluray: the disc's files aren't there: {e}"))),
+    };
+    if names.iter().any(|n| REFUSED_FOLDERS.contains(&n.as_str())) {
+        return Err(LibError::Encrypted);
+    }
+    if !names.iter().any(|n| n == "BDMV") {
+        return Err(LibError::Failed("libbluray: the disc's files have no BDMV folder".into()));
+    }
+    let path = dir.to_string_lossy().into_owned();
+    let _g = MU.lock().unwrap_or_else(|e| e.into_inner());
+    read_with(a, &path, &lib_version(a))
+}
+
+/// The most of a disc's navigation files [`export`] copies, in bytes.
+pub const EXPORT_MAX: i64 = 64 << 20;
+
+/// Whether a file under the disc's `BDMV` folder (its name from there, upper case) is one libbluray
+/// reads for the disc's titles: the index, the movie objects, the playlists, the clips'
+/// information, the disc's names (META) and its Java objects (BDJO), and the backup copies of
+/// them. Never a stream, nor anything of AACS, BD+ or a certificate.
+fn is_navigation(rel: &str) -> bool {
+    let rel = rel.strip_prefix("BACKUP/").unwrap_or(rel);
+    if matches!(rel, "INDEX.BDMV" | "MOVIEOBJECT.BDMV" | "INDEX.BDM" | "MOVIEOBJ.BDM") {
+        return true;
+    }
+    let Some((dir, rest)) = rel.split_once('/') else { return false };
+    matches!(dir, "PLAYLIST" | "CLIPINF" | "META" | "BDJO") && !rest.is_empty()
+}
+
+/// Copies a disc's navigation files into `dst/BDMV/`, laid out as the disc has them, for libbluray
+/// to read in a process that never sees the disc itself. Policy is checked first: an encrypted
+/// disc, or one with an AACS or BD+ folder, is refused and nothing is written. Every name is
+/// checked: a disc can't place a file outside `dst`. Says how many files were copied.
+pub fn export(d: &Disc, dst: &Path) -> Result<usize, LibError> {
+    allowed(d)?;
+    let failed = |e: crate::Error| LibError::Failed(format!("libbluray: copying the disc's navigation files: {e}"));
+    let io = |e: std::io::Error| LibError::Failed(format!("libbluray: copying the disc's navigation files: {e}"));
+    let src = d.src().map_err(failed)?;
+    let root_len = d.layout.root.len();
+    let root = d.layout.root.to_uppercase() + "/";
+    let bdmv = dst.join("BDMV");
+    let (mut total, mut copied) = (0i64, 0usize);
+    for name in src.files() {
+        let up = name.replace('\\', "/").to_uppercase();
+        if !up.starts_with(&root) || !is_navigation(&up[root.len()..]) {
+            continue;
+        }
+        let rel = name[root_len + 1..].replace('\\', "/");
+        let local = Path::new(&rel);
+        if rel.is_empty() || !local.components().all(|c| matches!(c, Component::Normal(_))) {
+            return Err(LibError::Failed(format!("libbluray: {rel:?} is not a file name a disc can have")));
+        }
+        let Ok(b) = src.read_file(&name, EXPORT_MAX) else { continue }; // one unreadable file should not stop the rest
+        total += b.len() as i64;
+        if total > EXPORT_MAX {
+            return Err(LibError::Failed("libbluray: the disc's navigation files are too large".into()));
+        }
+        let p = bdmv.join(local);
+        if let Some(parent) = p.parent() {
+            std::fs::create_dir_all(parent).map_err(io)?;
+        }
+        std::fs::write(&p, b).map_err(io)?;
+        copied += 1;
+    }
+    // Empty stand-ins for the clips' streams, so a libbluray that looks for a clip's stream file
+    // before it lists a title finds one. They hold nothing: no stream is ever copied.
+    let ext = d.layout.streams.first().copied().unwrap_or(".m2ts");
+    let stream = bdmv.join("STREAM");
+    std::fs::create_dir_all(&stream).map_err(io)?;
+    for clip in d.clips.keys() {
+        if !clip.is_empty() && clip.chars().all(|c| c.is_ascii_alphanumeric()) {
+            std::fs::write(stream.join(format!("{clip}{ext}")), b"").map_err(io)?;
+        }
+    }
+    Ok(copied)
 }
 
 /// Closes the library's disc handle when it goes out of scope.
@@ -354,8 +406,8 @@ impl Info {
 /// Ranks the disc's playlists with libbluray's second opinion when there is one to be had, and
 /// without it otherwise. The ranking's `second_opinion` says what was compared; the note says why
 /// no comparison was made, when none was (and is empty otherwise).
-pub fn analyze(d: &Disc, mut opt: RankOptions) -> (Ranking, String) {
-    match read(d) {
+pub fn analyze(a: &dyn Lib, d: &Disc, mut opt: RankOptions) -> (Ranking, String) {
+    match read(a, d) {
         Err(e) => (d.analyze(&opt), e.to_string()),
         Ok(info) => {
             opt.second_opinion = Some(info.second_opinion());
@@ -365,19 +417,16 @@ pub fn analyze(d: &Disc, mut opt: RankOptions) -> (Ranking, String) {
 }
 
 /// Reads the disc with libbluray and lists where it differs from WittyBluray. A disc policy does
-/// not allow is refused without libbluray opening it; no library, or a failure to read, comes back
-/// as a single disc-wide entry.
-pub fn cross_check(d: &Disc) -> Vec<Discrepancy> {
+/// not allow is refused without libbluray opening it; a failure to read comes back as a single
+/// disc-wide entry.
+pub fn cross_check(a: &dyn Lib, d: &Disc) -> Vec<Discrepancy> {
     let one = |field: &str, pure: &str, lib: &str, note: String| {
         vec![Discrepancy { playlist: -1, field: field.into(), pure: pure.into(), lib: lib.into(), note }]
     };
     if let Err(e) = allowed(d) {
         return one("refused", "encrypted or AACS/BD+ folder", "not opened", e.to_string());
     }
-    if !available() {
-        return one("unavailable", "-", "-", capability().reason);
-    }
-    match read(d) {
+    match read(a, d) {
         Err(e) => one("error", "-", "-", e.to_string()),
         Ok(info) => compare(d, &info),
     }
