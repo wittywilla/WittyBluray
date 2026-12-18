@@ -15,6 +15,7 @@ mod model;
 mod prefs;
 mod reader;
 mod routes;
+mod scan;
 mod sections;
 mod sources;
 mod store;
@@ -53,7 +54,11 @@ async fn main() -> std::process::ExitCode {
         .routes(routes::router())
         .event(events::LIBRARY_ITEM_REMOVED, item_removed)
         .uninstall(uninstall)
-        .check("disc", check::run_library_check);
+        .check("disc", check::run_library_check)
+        .describe(|cx, d| async move {
+            let host = cx.host_as_module().clone();
+            Ok(scan::describe(&d, |item, route| async move { host.set_play_route(&item, &witty::host::PlayRoute { route }).await }).await)
+        });
     for name in sources::NAMES {
         module =
             module.source(name, move |cx, req| async move { sources::answer(&CxServer(&cx), &engine_glue::Real(&cx), name, &req).await });

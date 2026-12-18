@@ -980,3 +980,37 @@ fn manifest_offers_disc_playback() {
     let caps: Vec<&str> = m["permissions"].as_array().unwrap().iter().filter_map(|p| p["capability"].as_str()).collect();
     assert!(caps.contains(&"features.provide"), "{caps:?}");
 }
+
+/// Describing a Blu-ray sets its play route to this module's player; anything else is left alone,
+/// and a refusal (another module owns the link) is not an error.
+#[test]
+fn describe_sets_a_blurays_play_route() {
+    use witty::module::Describe;
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    let asked = std::sync::Mutex::new(vec![]);
+    let set = |answer: Result<(), Problem>| {
+        let asked = &asked;
+        move |item: String, route: String| {
+            asked.lock().unwrap().push((item, route));
+            std::future::ready(answer)
+        }
+    };
+    let d = |item: &str, kind: &str| Describe { item: item.into(), library: "films".into(), kind: kind.into() };
+    for kind in ["bluray-iso", "bluray-folder"] {
+        let got = rt.block_on(crate::scan::describe(&d("7", kind), set(Ok(()))));
+        assert_eq!(got, witty::module::Described::default());
+    }
+    let refused = Problem { status: 409, code: "WM4009".into(), ..Default::default() };
+    rt.block_on(crate::scan::describe(&d("8", "bluray-iso"), set(Err(refused))));
+    rt.block_on(crate::scan::describe(&d("9", "dvd-iso"), set(Ok(()))));
+    rt.block_on(crate::scan::describe(&d("../x", "bluray-iso"), set(Ok(()))));
+    let asked = asked.into_inner().unwrap();
+    let route = "/play/disc/wittybluray/";
+    assert_eq!(asked, [("7", "bluray-iso"), ("7", "bluray-folder"), ("8", "")].map(|(i, _)| (i.to_owned(), format!("{route}{i}"))));
+    let m: Value = serde_json::from_slice(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../witty.json")).unwrap()).unwrap();
+    assert_eq!(m["extends"]["scan"]["describe"], true);
+    assert!(m["extends"]["scan"].get("identify").is_none(), "the host keeps claiming disc items");
+    let kinds: Vec<&str> = m["extends"]["scan"]["libraryKinds"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert_eq!(kinds, crate::scan::LIBRARY_KINDS);
+    assert!(m["permissions"].as_array().unwrap().iter().any(|p| p["capability"] == "library.write"));
+}

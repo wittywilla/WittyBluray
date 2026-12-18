@@ -46,6 +46,10 @@
     {
       "capability": "features.provide",
       "why": "Lets TV channels and previews play a disc's titles."
+    },
+    {
+      "capability": "library.write",
+      "why": "Gives each Blu-ray it describes a play address that opens this module's player."
     }
   ],
   "processes": {
@@ -138,7 +142,18 @@
           "view": "disc-names"
         }
       }
-    ]
+    ],
+    "scan": {
+      "libraryKinds": [
+        "movies",
+        "shows",
+        "anime",
+        "videos",
+        "discs"
+      ],
+      "process": "main",
+      "describe": true
+    }
   },
   "views": {
     "disc-settings": {
@@ -157,7 +172,7 @@
   "provides": [
     {
       "name": "disc.playback",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "contract": "disc.playback.json"
     }
   ]
