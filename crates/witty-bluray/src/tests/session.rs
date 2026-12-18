@@ -440,6 +440,28 @@ fn a_java_process_that_stops_on_screen_plays_the_feature() {
     assert!(s.current().reason.contains("stopped because it used 800 MB"), "{:?}", s.current().reason);
 }
 
+/// BIM-224: Java that nobody watches is ended (after 3 minutes in use; here, a fraction of a second),
+/// and the disc plays its feature with the reason. A player that keeps asking keeps it running.
+#[test]
+fn java_nobody_watches_is_stopped() {
+    let td = java_disc();
+    let l = Arc::new(FakeLauncher::default());
+    let mut s = java_session(&td, &l);
+    s.start(&Start::Disc);
+    let poll = s.bdj().expect("Java runs");
+    s.set_bdj_idle(Duration::from_millis(400));
+    let closed = || l.host.closed.load(std::sync::atomic::Ordering::SeqCst);
+    for _ in 0..12 {
+        poll.poll(0, Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!closed(), "a watched session keeps its Java");
+    }
+    eventually("Java to be stopped", closed);
+    l.say("exit", &[]);
+    eventually("the feature", || s.current().bdj.is_none() && s.current().kind == "title");
+    assert!(s.current().reason.contains("nobody was watching"), "{:?}", s.current().reason);
+}
+
 #[test]
 fn a_menu_that_keeps_closing_gives_way_to_the_feature() {
     let td = java_disc();

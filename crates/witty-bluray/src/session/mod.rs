@@ -847,6 +847,16 @@ impl Session for BluraySession {
     }
 }
 
+#[cfg(test)]
+impl BluraySession {
+    /// Shortens how long Java may go unasked, so a test needn't wait 3 minutes.
+    pub(crate) fn set_bdj_idle(&self, d: Duration) {
+        if let Some(l) = &self.lock().bd.link {
+            l.set_idle_after(d);
+        }
+    }
+}
+
 /// The navigator behind the session's lock, for tests that look at what the disc's own program does.
 #[cfg(test)]
 pub(crate) struct NavGuard<'a>(MutexGuard<'a, Core>);

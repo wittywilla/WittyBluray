@@ -106,8 +106,7 @@ there is none (and print what was missing); with `WMS_REQUIRE_JAVA` set they fai
 - The module's forwarding launcher (Go `bdremote/java.go`): belongs with the module; the seam it fills is `JavaLauncher`/`JavaHost`/`JavaSink`.
 - Windows runs in CI (windows-latest): the hostile-disc limits and the usage reader run there. Java is ended with
   TerminateProcess, as Go did (Unix ends its process group); the `nice` wrapper is the only other program this starts.
-- The 3-minute idle stop is checked at 5-second steps and has no test of its own (the constant is `BDJ_IDLE`); its path (close the
-  host, `exit`, fallback with a reason) is the one `a_java_process_that_stops_on_screen_plays_the_feature` covers.
+- The 3-minute idle stop (`BDJ_IDLE`) is the link's own limit, looked at every 5 s or a quarter of the limit when it is shorter; `tests::session::java_nobody_watches_is_stopped` shortens it and proves a watched session keeps its Java and an unwatched one plays the feature with the reason.
 - The tests that start real Java ran on macOS with Java 27 (`JAVA_HOME=/opt/homebrew/opt/openjdk`); Linux (`/proc`) is covered by
   parser tests only here.
 

@@ -108,6 +108,8 @@ pub(crate) struct Link {
     tx: Mutex<Option<SyncSender<JavaEvent>>>,
     pending: [AtomicI32; 2],
     asked: Mutex<Instant>,
+    /// How long it may go unasked before its process is ended: [`BDJ_IDLE`], shorter in tests.
+    idle_after: Mutex<Duration>,
 }
 
 fn pending_slot(kind: &str) -> Option<usize> {
@@ -126,6 +128,7 @@ impl Link {
             tx: Mutex::new(None),
             pending: [AtomicI32::new(0), AtomicI32::new(0)],
             asked: Mutex::new(Instant::now()),
+            idle_after: Mutex::new(BDJ_IDLE),
         })
     }
 
@@ -136,6 +139,22 @@ impl Link {
 
     fn idle(&self) -> Duration {
         lock(&self.asked).elapsed()
+    }
+
+    /// Whether nobody has asked for longer than the session may go unasked.
+    fn unwatched(&self) -> bool {
+        self.idle() > *lock(&self.idle_after)
+    }
+
+    /// How often the follower looks: every 5 s, or sooner when the idle limit is shorter.
+    fn look_every(&self) -> Duration {
+        (*lock(&self.idle_after) / 4).clamp(Duration::from_millis(20), Duration::from_secs(5))
+    }
+
+    /// Sets how long the session may go unasked (tests use a short one).
+    #[cfg(test)]
+    pub(crate) fn set_idle_after(&self, d: Duration) {
+        *lock(&self.idle_after) = d;
     }
 
     /// Wakes whoever polls: something changed.
@@ -760,11 +779,11 @@ impl Core {
 /// ends a process nobody has asked about for [`BDJ_IDLE`].
 fn event_loop(me: Weak<Mutex<Core>>, link: Arc<Link>, rx: Receiver<JavaEvent>, generation: u64) {
     loop {
-        let e = match rx.recv_timeout(Duration::from_secs(5)) {
+        let e = match rx.recv_timeout(link.look_every()) {
             Ok(e) => e,
             Err(RecvTimeoutError::Disconnected) => return,
             Err(RecvTimeoutError::Timeout) => {
-                if link.idle() > BDJ_IDLE
+                if link.unwatched()
                     && let Some(core) = me.upgrade()
                 {
                     let mut c = lock(&core);
