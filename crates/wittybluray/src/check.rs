@@ -29,6 +29,12 @@ use witty_disc_check::{DamageOptions, Line, LineError, M2ts, Rest};
 
 /// The line every check of this process waits in.
 pub static LINE: Line = Line::new();
+/// The host says how many are playing (`getActivity`, `activity.changed`): while anyone is, a running
+/// check rests after each read.
+pub fn playing(line: &Line, data: &serde_json::Value) {
+    line.set_busy(data.get("playing").and_then(serde_json::Value::as_i64).unwrap_or(0) > 0);
+}
+
 /// Where the damage scan starts on the progress bar when the crawl comes before it.
 pub const DAMAGE_AFTER_CRAWL: f64 = 0.6;
 

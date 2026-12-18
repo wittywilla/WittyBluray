@@ -909,6 +909,19 @@ mod disc_check {
         assert_eq!(a["components"]["schemas"]["CheckRequest"]["properties"]["damage"]["type"], "boolean");
     }
 
+    #[test]
+    fn a_check_rests_while_anyone_plays() {
+        let line = Line::new();
+        crate::check::playing(&line, &json!({"playing": 2}));
+        assert!(line.is_busy());
+        crate::check::playing(&line, &json!({"playing": 0}));
+        assert!(!line.is_busy());
+        crate::check::playing(&line, &json!({}));
+        assert!(!line.is_busy(), "nothing said is nobody playing");
+        let w: Value = serde_json::from_str(include_str!("../../../witty.json")).unwrap();
+        assert!(w["events"]["subscribe"].as_array().unwrap().iter().any(|e| e == "activity.changed"));
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn disc_checks_run_one_at_a_time() {
         let (k, line, admin) = (Counted::default(), Line::new(), Fake::as_person(1, true));

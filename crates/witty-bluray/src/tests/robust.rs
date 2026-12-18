@@ -516,6 +516,31 @@ fn abstract_reading_of_programs() {
     assert!(el < Duration::from_secs(10), "reading two large programs took {el:?}");
 }
 
+/// A disc whose movie objects jump to one another in a long chain can't make the static reading nest
+/// as deep as the chain: past `MAX_REACH_DEPTH` the reach stops, says it is incomplete, and the stack is
+/// never at risk (the walk runs here on a thread with a small stack that the whole chain would overflow).
+#[test]
+fn a_long_chain_of_movie_objects_does_not_nest_without_end() {
+    let call_obj = |n| cmd(0x2182_0000, n, 0); // CALL_OBJECT n
+    let chain = |len: u32| Disc {
+        movie_objects: (0..len).map(|i| if i + 1 < len { mo(vec![call_obj(i + 1)]) } else { mo(vec![play(7)]) }).collect(),
+        index: Index { first_play: hdmv(0), ..Default::default() },
+        ..Default::default()
+    };
+    let short = chain(10);
+    let r = short.static_reach(&short.index.first_play, false);
+    assert!(!r.incomplete && r.playlists == [7], "a chain of ten is read to its end: {r:?}");
+    let long = chain(5000);
+    let r = std::thread::Builder::new()
+        .stack_size(512 << 10)
+        .spawn(move || long.static_reach(&long.index.first_play, false))
+        .unwrap()
+        .join()
+        .expect("no overflow");
+    assert!(r.incomplete && r.playlists.is_empty(), "{:?}", (r.incomplete, &r.playlists));
+    assert_eq!(r.objects.len(), crate::mobj_static::MAX_REACH_DEPTH);
+}
+
 #[test]
 fn class_constants_and_bdj_hints() {
     let class = syn_class(&["bd://0.PLAYLIST:00800", "00801", "see 00802.mpls", "12 and 99999 monkeys"], &[5, 1000, 40000, -3]);

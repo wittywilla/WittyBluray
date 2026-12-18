@@ -72,6 +72,7 @@
     },
     "bdj": {
       "run": "on-demand",
+      "optIn": "programs",
       "idleStop": "2m",
       "permissions": [
         "data",
@@ -122,7 +123,8 @@
   "statusNote": "The module's own routes, rows and the disc routes are ported; a second opinion from libbluray is not.",
   "events": {
     "subscribe": [
-      "library.item.removed"
+      "library.item.removed",
+      "activity.changed"
     ]
   },
   "data": {

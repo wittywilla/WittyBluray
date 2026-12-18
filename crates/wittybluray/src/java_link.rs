@@ -98,6 +98,16 @@ async fn carry(mut s: Socket, mut out: tokio::sync::mpsc::UnboundedReceiver<Out>
     let _ = inbox.send(LinkMsg::Closed(why));
 }
 
+/// What a link that couldn't be opened says. Without the `programs` permission the host never starts
+/// `bdj` and refuses the link (403 WM2003): that is an administrator's choice, said as one.
+pub fn refused_or(p: &Problem) -> String {
+    if p.status == 403 && p.code == "WM2003" { REFUSED.to_string() } else { format!("the Java process couldn't be reached: {p}") }
+}
+
+/// What is said when the administrator didn't allow Java.
+pub const REFUSED: &str =
+    "Java menus aren't allowed on this server: an administrator didn't grant this module the permission to start Java";
+
 /// The link from the main process to `bdj`: a socket of the route `bdjLink`.
 pub struct SocketLink;
 
@@ -124,7 +134,7 @@ impl LinkOpener for SocketLink {
                     let _ = opened_tx.send(Ok(()));
                     carry(s, rx, in_tx).await;
                 }
-                Err(p) => drop(opened_tx.send(Err(format!("the Java process couldn't be reached: {p}")))),
+                Err(p) => drop(opened_tx.send(Err(refused_or(&p)))),
             }
         });
         match opened_rx.recv_timeout(OPEN_WITHIN) {

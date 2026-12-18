@@ -38,6 +38,12 @@ async fn item_removed(cx: Cx, event: Event) -> Result<(), Problem> {
     Ok(())
 }
 
+/// Someone started or stopped playing: a disc check rests while anyone plays.
+async fn activity(_: Cx, event: Event) -> Result<(), Problem> {
+    check::playing(&check::LINE, &event.data);
+    Ok(())
+}
+
 /// The module is removed: its names, choices and rankings go unless the administrator keeps the data.
 async fn uninstall(cx: Cx, u: Uninstall) -> Result<(), Problem> {
     if u.remove_data { store::forget_all(&CxServer(&cx)).await } else { Ok(()) }
@@ -58,6 +64,10 @@ async fn main() -> std::process::ExitCode {
     let mut module = witty::Module::new()
         .start(|cx| async move {
             java_link::remember_host(&cx);
+            // Whether anyone is playing now; `activity.changed` says when that changes.
+            if let Ok(a) = cx.host().get_activity().await {
+                check::LINE.set_busy(a.playing > 0);
+            }
             // The program files of sessions a process that ended left behind.
             if let Some(d) = witty::data() {
                 let _ = tokio::fs::remove_dir_all(d.join("bdj").join("sessions")).await;
@@ -66,6 +76,7 @@ async fn main() -> std::process::ExitCode {
         })
         .routes(routes::router())
         .event(events::LIBRARY_ITEM_REMOVED, item_removed)
+        .event(events::ACTIVITY_CHANGED, activity)
         .uninstall(uninstall)
         .check("disc", check::run_library_check)
         .describe(|cx, d| async move {

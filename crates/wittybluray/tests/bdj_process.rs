@@ -40,6 +40,10 @@ fn java() -> Option<String> {
 /// The host, with the module's program as both its processes and `bd-java-1` a disc whose first play is
 /// the test application.
 async fn start(settings: Value) -> WittyHost {
+    start_with(settings, |o| o).await
+}
+
+async fn start_with(settings: Value, more: impl FnOnce(Options) -> Options) -> WittyHost {
     let c = witty_manifest::check(&root(), None);
     assert!(c.found.is_empty(), "{}", c.found.iter().map(ToString::to_string).collect::<String>());
     let exe = env!("CARGO_BIN_EXE_wittybluray").to_owned();
@@ -48,7 +52,7 @@ async fn start(settings: Value) -> WittyHost {
     let files: Vec<(String, Vec<u8>)> = synth::bdj_disc_files(jar, synth::bdjo("t.TestXlet", &["hello world"])).into_iter().collect();
     let o =
         Options::new(&root(), c.manifest.unwrap(), c.routes, commands).item_files("bd-java-1", "films", "bluray-folder", "A disc", files);
-    let h = WittyHost::start(o).unwrap();
+    let h = WittyHost::start(more(o)).unwrap();
     let values: BTreeMap<String, Value> = serde_json::from_value(settings).unwrap();
     h.client(None).put_settings(&witty::host::SettingsPut { values }).await.unwrap();
     h
@@ -120,7 +124,44 @@ async fn the_java_status_is_asked_of_the_bdj_process() {
         !st["error"].as_str().unwrap().contains("couldn't be reached") && !st["error"].as_str().unwrap().contains("hasn't started"),
         "bdj answered: {st}"
     );
-    assert_ne!(h.processes()["bdj"].state(), State::Stopped, "bdj was started to answer");
+    let bdj: Vec<_> = h.record().since(0).into_iter().filter(|e| e.process == "bdj").map(|e| e.data).collect();
+    assert!(
+        !bdj.is_empty(),
+        "bdj was started to answer: {:?}",
+        h.record().since(0).iter().map(|e| (&e.process, &e.data)).collect::<Vec<_>>()
+    );
+    h.stop().await;
+}
+
+/// An administrator who didn't grant `programs` never has `bdj` started: the status and a session say
+/// Java menus aren't allowed, in words, and the disc plays without them.
+#[tokio::test(flavor = "multi_thread")]
+async fn without_the_programs_permission_java_menus_are_said_not_to_be_allowed() {
+    let h = start_with(json!({"bdjEnabled": true, "javaPath": "/no/such/java"}), |mut o| {
+        o.refuse = vec!["programs".into()];
+        o
+    })
+    .await;
+    let st = json_of(&h, &admin(), "GET", "/bdj/status", None).await;
+    assert!(st["error"].as_str().unwrap_or_default().contains("aren't allowed"), "{st}");
+    let (_sid, shown) = open(&h, &admin()).await;
+    assert_ne!(shown["bdj"].as_bool(), Some(true), "{shown}");
+    assert_eq!(h.processes()["bdj"].state(), State::Stopped, "never started");
+    h.stop().await;
+}
+
+/// The host says when people start and stop playing; the module asks once as it starts and then listens.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_module_follows_whether_anyone_is_playing() {
+    let h = start(json!({})).await;
+    h.set_playing(1);
+    let asked = || h.record().since(0).iter().any(|e| e.data["operation"] == "getActivity");
+    let told = || h.record().since(0).iter().any(|e| e.data["type"] == "activity.changed");
+    // The main process starts on the first call.
+    let _ = json_of(&h, &admin(), "GET", "/bdj/status", None).await;
+    assert!(wait_for(Duration::from_secs(10), async || asked()).await, "{:?}", h.record().since(0));
+    h.set_playing(0);
+    assert!(wait_for(Duration::from_secs(10), async || told()).await, "{:?}", h.record().since(0));
     h.stop().await;
 }
 

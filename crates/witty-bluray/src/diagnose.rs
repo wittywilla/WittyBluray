@@ -1405,6 +1405,9 @@ fn crawl(job: &dyn Job, d: &Arc<Disc>, o: &DiscOptions) {
         };
         let sp = menu.first_page();
         let mut seen: HashSet<String> = HashSet::from([screen_key(&step, sp)]);
+        // Only MAX_SCREENS screens are ever looked at, so no more are kept waiting: a menu of hundreds of buttons,
+        // each to a menu of its own, would otherwise hold a copy of the player for every one. The rest are counted.
+        let mut over = 0usize;
         let mut queue: VecDeque<Screen> =
             VecDeque::from([Screen { nav, step, menu, page: sp, enabled: BTreeSet::new(), disabled: BTreeSet::new(), path: Vec::new() }]);
         while let Some(cur) = queue.pop_front() {
@@ -1469,11 +1472,18 @@ fn crawl(job: &dyn Job, d: &Arc<Disc>, o: &DiscOptions) {
                     }
                     let k = screen_key(&cur.step, next.page) + &button_state_key(&next.enabled, &next.disabled);
                     if changed && seen.insert(k) {
-                        queue.push_back(next);
+                        if screens + queue.len() < MAX_SCREENS {
+                            queue.push_back(next);
+                        } else {
+                            over += 1;
+                        }
                     }
                 } else if let (Some(menu), Some(step), Some(nx)) = (st.menu, st.step, nx) {
                     let pg = menu.first_page();
-                    if seen.insert(screen_key(&step, pg)) {
+                    let fresh = seen.insert(screen_key(&step, pg));
+                    if fresh && screens + queue.len() >= MAX_SCREENS {
+                        over += 1;
+                    } else if fresh {
                         queue.push_back(Screen {
                             nav: nx,
                             step,
@@ -1487,7 +1497,7 @@ fn crawl(job: &dyn Job, d: &Arc<Disc>, o: &DiscOptions) {
                 }
             }
         }
-        unvisited = queue.len();
+        unvisited = queue.len() + over;
     });
     if job.stopped() {
         return;

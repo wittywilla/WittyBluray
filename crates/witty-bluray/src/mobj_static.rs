@@ -81,6 +81,9 @@ impl NavTarget {
 
 /// Movie objects one reach visits.
 pub(crate) const MAX_REACH_OBJECTS: usize = 512;
+/// How deep JUMP/CALL_OBJECT and followed titles may nest in one reach. The walk follows them at once, so a
+/// disc's chain of objects would otherwise set how deep the stack goes; past this the reach is incomplete.
+pub(crate) const MAX_REACH_DEPTH: usize = 64;
 /// Constants a register is tracked as, before it is "anything".
 pub(crate) const MAX_ABS_VALUES: usize = 8;
 /// Units of work one reach may spend: commands read and register pages merged.
@@ -701,6 +704,7 @@ struct Walk<'a> {
     seen_target: HashSet<(usize, usize, i32)>,
     visits: usize,
     work: i64,
+    depth: usize,
 }
 
 impl Walk<'_> {
@@ -713,6 +717,16 @@ impl Walk<'_> {
     }
 
     fn walk(&mut self, n: usize, st: &AbsState) {
+        if self.depth >= MAX_REACH_DEPTH {
+            self.r.incomplete = true;
+            return;
+        }
+        self.depth += 1;
+        self.walk_one(n, st);
+        self.depth -= 1;
+    }
+
+    fn walk_one(&mut self, n: usize, st: &AbsState) {
         let d = self.d;
         if n >= d.movie_objects.len() {
             return;
@@ -814,6 +828,7 @@ impl Disc {
             seen_target: HashSet::new(),
             visits: 0,
             work: had,
+            depth: 0,
         };
         let mut st = AbsState::new(ABS_TOP);
         if start == ReachStart::Zero {

@@ -19,7 +19,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["fs", "macros", "rt", "sync"] }
 # The same revision witty-disc-routes is built on, so the routes and `Cx` are one type.
-witty = { git = "https://github.com/wittywilla/WittyModule", rev = "449fadc" }
+witty = { git = "https://github.com/wittywilla/WittyModule", rev = "1592897" }
 # The engine.
 witty-bluray = { path = "../witty-bluray" }
 witty-disc-check.workspace = true
@@ -32,9 +32,9 @@ witty-disc-session.workspace = true
 witty-disc-routes.workspace = true
 
 [dev-dependencies]
-witty-host = { git = "https://github.com/wittywilla/WittyModule", rev = "449fadc" }
-witty-manifest = { git = "https://github.com/wittywilla/WittyModule", rev = "449fadc" }
-witty-hostkit = { git = "https://github.com/wittywilla/WittyModule", rev = "449fadc" }
+witty-host = { git = "https://github.com/wittywilla/WittyModule", rev = "1592897" }
+witty-manifest = { git = "https://github.com/wittywilla/WittyModule", rev = "1592897" }
+witty-hostkit = { git = "https://github.com/wittywilla/WittyModule", rev = "1592897" }
 tempfile = "3"
 witty-bluray = { path = "../witty-bluray", features = ["synth"] }
 
