@@ -13,3 +13,4 @@ go.work.sum
 # Rust
 target/
 views/
+disc.playback.json

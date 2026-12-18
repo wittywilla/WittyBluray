@@ -58,5 +58,7 @@ async fn main() -> std::process::ExitCode {
         module =
             module.source(name, move |cx, req| async move { sources::answer(&CxServer(&cx), &engine_glue::Real(&cx), name, &req).await });
     }
+    // The shared feature disc.playback: another module (TV channels, previews) plays a disc's titles without its menus.
+    module = witty_disc_routes::playback::playback(module, &engine_glue::disc_config());
     module.run().await
 }

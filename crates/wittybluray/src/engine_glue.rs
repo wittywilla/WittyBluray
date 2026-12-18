@@ -438,8 +438,8 @@ pub fn analyze(fs: Box<dyn DiscFs>, title: &str, second: bool) -> Result<DiscInf
 /// What the module tells `witty-disc-routes`: its discs, its engine's opener, how its settings become a
 /// session's preferences, how a playlist's bytes become a stream, and the limits (16 open, 4 per account, a disc
 /// left alone for 30 minutes is closed).
-pub fn disc_routes() -> witty::web::Router {
-    witty_disc_routes::routes(witty_disc_routes::Config {
+pub fn disc_config() -> witty_disc_routes::Config {
+    witty_disc_routes::Config {
         module: "wittybluray",
         kinds: KINDS,
         opener: session_opener(),
@@ -448,7 +448,12 @@ pub fn disc_routes() -> witty::web::Router {
         // The names an administrator gave, from the store this module and the disc-names view share.
         labels: witty_disc_routes::StoredLabels::shared(),
         limits: witty_disc_routes::Limits::default(),
-    })
+    }
+}
+
+/// The disc routes `witty-disc-routes` serves for this module.
+pub fn disc_routes() -> witty::web::Router {
+    witty_disc_routes::routes(disc_config())
 }
 
 /// The Java program the settings name, as the last session's preferences said (the opener has only the

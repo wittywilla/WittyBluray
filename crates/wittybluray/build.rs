@@ -8,5 +8,8 @@
 fn main() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../views");
     witty_disc_routes::views::write_to(&root).expect("write the dialog views");
+    // The contract of the shared feature disc.playback, where witty.json's `provides` says it is.
+    witty_disc_routes::playback::write_contract(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .expect("write the disc.playback contract");
     println!("cargo::rerun-if-changed=build.rs");
 }

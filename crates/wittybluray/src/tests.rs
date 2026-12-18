@@ -966,3 +966,17 @@ fn manifest_has_the_disc_dialogs() {
         assert!(m["extends"]["actions"].as_array().unwrap().contains(a), "action {}", a["id"]);
     }
 }
+
+/// The shared feature disc.playback is offered as WittyDisc's fragment says, with its contract on disk.
+#[test]
+fn manifest_offers_disc_playback() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let m: Value = serde_json::from_slice(&std::fs::read(root.join("witty.json")).unwrap()).unwrap();
+    let f = witty_disc_routes::playback::manifest_fragment();
+    for p in f["provides"].as_array().unwrap() {
+        assert!(m["provides"].as_array().unwrap().contains(p), "provides {p}");
+        assert!(root.join(p["contract"].as_str().unwrap()).is_file(), "the contract is written");
+    }
+    let caps: Vec<&str> = m["permissions"].as_array().unwrap().iter().filter_map(|p| p["capability"].as_str()).collect();
+    assert!(caps.contains(&"features.provide"), "{caps:?}");
+}

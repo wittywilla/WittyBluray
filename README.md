@@ -101,7 +101,7 @@ A Blu-ray's page in every WittyMediaServer app comes from this module's `screens
 
 ## Building and testing
 
-You need Rust 1.95 and the `witty` tool (`cargo install --locked --git https://github.com/wittywilla/WittyModule --branch sdk/witty-0.10 witty-cli`).
+You need Rust 1.96 and the `witty` tool (`cargo install --locked --git https://github.com/wittywilla/WittyModule --branch sdk/witty-0.10 witty-cli`).
 
 ```bash
 cargo build --release -p wittybluray

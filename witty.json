@@ -42,6 +42,10 @@
         "tool:java"
       ],
       "optional": true
+    },
+    {
+      "capability": "features.provide",
+      "why": "Lets TV channels and previews play a disc's titles."
     }
   ],
   "processes": {
@@ -149,5 +153,12 @@
       "display": "dialog",
       "fallback": false
     }
-  }
+  },
+  "provides": [
+    {
+      "name": "disc.playback",
+      "version": "1.0.0",
+      "contract": "disc.playback.json"
+    }
+  ]
 }
