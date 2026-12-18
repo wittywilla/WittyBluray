@@ -139,8 +139,9 @@ fn java_that_cannot_start_over_the_link_is_said() {
     assert!(p.bdj.is_none(), "{p:?}");
     let notes = s.info().notes;
     assert!(notes.len() == 1 && notes[0].contains("Java"), "{notes:?}");
-    let left = std::fs::read_dir(data.path().join("bdj/sessions")).map(|d| d.count()).unwrap_or(0);
-    assert_eq!(left, 0, "the program files went");
+    // Windows may hold a folder whose files were just closed for a moment before it goes.
+    let none_left = || std::fs::read_dir(data.path().join("bdj/sessions")).map(|d| d.count()).unwrap_or(0) == 0;
+    assert!(wait_for(Duration::from_secs(10), none_left), "the program files went");
 }
 
 /// The whole way with a real Java in the other "process": the title's applications start, their

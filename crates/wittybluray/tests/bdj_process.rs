@@ -37,7 +37,7 @@ fn java() -> Option<String> {
     }
 }
 
-/// The host, with the module's program as both its processes and `item-7` a disc whose first play is
+/// The host, with the module's program as both its processes and `bd-java-1` a disc whose first play is
 /// the test application.
 async fn start(settings: Value) -> WittyHost {
     let c = witty_manifest::check(&root(), None);
@@ -46,7 +46,8 @@ async fn start(settings: Value) -> WittyHost {
     let commands = BTreeMap::from([("main".to_owned(), vec![exe.clone()]), ("bdj".to_owned(), vec![exe])]);
     let jar = std::fs::read(root().join("bdj/testdata/00000.jar")).expect("the test application");
     let files: Vec<(String, Vec<u8>)> = synth::bdj_disc_files(jar, synth::bdjo("t.TestXlet", &["hello world"])).into_iter().collect();
-    let o = Options::new(&root(), c.manifest.unwrap(), c.routes, commands).item_files("item-7", "films", "bluray-folder", "A disc", files);
+    let o =
+        Options::new(&root(), c.manifest.unwrap(), c.routes, commands).item_files("bd-java-1", "films", "bluray-folder", "A disc", files);
     let h = WittyHost::start(o).unwrap();
     let values: BTreeMap<String, Value> = serde_json::from_value(settings).unwrap();
     h.client(None).put_settings(&witty::host::SettingsPut { values }).await.unwrap();
@@ -94,9 +95,9 @@ fn admin() -> Person {
     people().into_iter().find(|p| p.admin).expect("an administrator")
 }
 
-/// Opens `item-7`; the session's id and what it shows.
+/// Opens `bd-java-1`; the session's id and what it shows.
 async fn open(h: &WittyHost, who: &Person) -> (String, Value) {
-    let v = json_of(h, who, "POST", "/discs/item-7/sessions", Some(json!({}))).await;
+    let v = json_of(h, who, "POST", "/discs/bd-java-1/sessions", Some(json!({}))).await;
     (v["sessionId"].as_str().unwrap().to_owned(), v["presentation"].clone())
 }
 
