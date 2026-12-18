@@ -1037,7 +1037,8 @@ fn describe_on_the_host_sets_or_leaves_the_play_route() {
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
     rt.block_on(async {
         let h = witty_host::WittyHost::start(o).unwrap();
-        let c = h.client(None);
+        // Only what the manifest grants for this: reading items and setting their route.
+        let c = h.client_with(None, &["library.read".to_owned(), "library.write".to_owned()]);
         let describe = async |id: &str| {
             let d = Describe { item: id.into(), library: "films".into(), kind: "bluray-folder".into() };
             let c = c.clone();
