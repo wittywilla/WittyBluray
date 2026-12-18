@@ -69,9 +69,21 @@
   },
   "declares": {
     "logTopics": [
-      "nav",
-      "menus",
-      "bdj"
+      {
+        "id": "nav",
+        "label": "Navigation",
+        "description": "Every step the Blu-ray navigator takes."
+      },
+      {
+        "id": "menus",
+        "label": "Menus and buttons",
+        "description": "Each menu read from the disc, and each button pressed."
+      },
+      {
+        "id": "bdj",
+        "label": "Java menus",
+        "description": "What a disc's Java program prints and asks the player to do."
+      }
     ]
   },
   "statusNote": "The module's own routes, rows and the disc routes are ported; a second process for Java (BD-J) menus and a second opinion from libbluray are not.",
