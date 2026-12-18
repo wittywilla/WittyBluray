@@ -164,12 +164,25 @@ impl Checks for Real<'_> {
         let rt = tokio::runtime::Handle::current();
         let it = item.clone();
         // The Java menus are on, and which Java, are the administrator's settings.
+        // So is the second opinion of a libbluray installed on this machine.
+        let mut second = false;
         if let Ok(s) = host.get_settings().await {
             let p = Prefs::from_settings(&s);
-            (o.bdj, o.java) = (p.bdj, p.java_path);
+            (o.bdj, o.java, second) = (p.bdj, p.java_path, p.libbluray);
         }
         let from = bar(&mut o, damage);
         tokio::task::spawn_blocking(move || {
+            let why_not = if second {
+                match libbluray_reading(reader::open_item(&host, &rt, &it).map_err(unreadable)?) {
+                    Ok(info) => {
+                        o.libbluray = Some(info);
+                        None
+                    }
+                    Err(why) => Some(why),
+                }
+            } else {
+                None
+            };
             let fs: Arc<dyn witty_disc_fs::DiscFs> = Arc::from(reader::open_item(&host, &rt, &it).map_err(unreadable)?);
             let progress = move |done: f64, note: &str| {
                 if let Some(run) = &run {
@@ -178,7 +191,11 @@ impl Checks for Real<'_> {
                     let _ = rt.block_on(cx.progress(&r, done, note));
                 }
             };
-            Ok(check_fs(fs, &o, damage.then_some((from, &LINE as &dyn Rest)), progress))
+            let mut answer = check_fs(fs, &o, damage.then_some((from, &LINE as &dyn Rest)), progress);
+            if let Some(why) = why_not {
+                answer.findings.push(not_compared(&why));
+            }
+            Ok(answer)
         })
         .await
         .map_err(|e| unreadable(format!("the check stopped: {e}")))?
@@ -197,6 +214,25 @@ impl Checks for Real<'_> {
         out.truncate(MOST_DISCS);
         Ok(out)
     }
+}
+
+/// libbluray's reading of a disc for the check (blocking). An encrypted disc, or one with an AACS or BD+
+/// folder, is refused here, before the libbluray process is asked or started (BLU-050).
+pub fn libbluray_reading(fs: Box<dyn witty_disc_fs::DiscFs>) -> Result<witty_bluray::libbluray::Info, String> {
+    let looks = crate::engine_glue::scrambled_fs(fs.as_ref());
+    let d = witty_bluray::open::open_fs(fs).map_err(|e| e.to_string())?;
+    let said = if looks || d.encrypted || witty_bluray::libbluray::allowed(&d).is_err() {
+        Err(crate::libbluray_link::ENCRYPTED.to_owned())
+    } else {
+        crate::libbluray_link::reading(&d)
+    };
+    let _ = d.close();
+    said
+}
+
+/// The check's line when libbluray was to be asked and couldn't be, in words.
+pub fn not_compared(why: &str) -> Finding {
+    Finding::new(Severity::Info, "libbluray didn't compare this disc", why)
 }
 
 fn unreadable(e: impl std::fmt::Display) -> Problem {

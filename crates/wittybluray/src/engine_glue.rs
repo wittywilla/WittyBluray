@@ -445,6 +445,11 @@ pub type Asker = dyn Fn(&Disc) -> Result<witty_bluray::heuristics::SecondOpinion
 /// for its structure (playlists and clip information are never encrypted, and reading them decrypts nothing),
 /// but nothing of it plays, so it has no page. With `second`, a libbluray's second opinion is asked for and
 /// weighed in the ranking.
+/// Whether a disc's sampled video looks encrypted, before it is opened.
+pub fn scrambled_fs(fs: &dyn DiscFs) -> bool {
+    scrambled(fs)
+}
+
 pub fn analyze(fs: Box<dyn DiscFs>, title: &str, second: Option<&Asker>) -> Result<DiscInfo, witty_bluray::Error> {
     let looks = scrambled(fs.as_ref());
     let d = open_fs(fs)?;

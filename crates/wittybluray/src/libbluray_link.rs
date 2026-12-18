@@ -195,6 +195,12 @@ pub fn valid_name(dir: &str) -> bool {
 /// the disc's navigation files are put in the data folder, the process is asked, and the folder goes again.
 /// The disc must be one policy allows; this checks again, and refuses one that isn't.
 pub fn second_opinion(d: &Disc) -> Result<SecondOpinion, String> {
+    reading(d).map(|info| info.second_opinion())
+}
+
+/// libbluray's whole reading of a disc (its titles, their lengths, chapters and angles, and its feature),
+/// as [`second_opinion`] asks it; the disc check compares it with WittyBluray's.
+pub fn reading(d: &Disc) -> Result<libbluray::Info, String> {
     libbluray::allowed(d).map_err(|_| ENCRYPTED.to_string())?;
     let (host, rt) = crate::java_link::main_host().ok_or("the module's main process hasn't started")?;
     let data = witty::data().ok_or("the module has no data folder to put the disc's files in")?;
@@ -210,7 +216,7 @@ pub fn second_opinion(d: &Disc) -> Result<SecondOpinion, String> {
     })();
     let _ = std::fs::remove_dir_all(&dir);
     match said? {
-        Said::Info(info) => Ok(info.second_opinion()),
+        Said::Info(info) => Ok(info),
         Said::Failed { why, .. } => Err(why),
         Said::Cap(_) => Err("the libbluray process said something unexpected".into()),
     }

@@ -1172,6 +1172,67 @@ mod disc_check {
 
     /// Asked for, the check reads every sector last, with the shared scan and the Blu-ray stream framing.
     #[test]
+    fn a_check_compares_with_libbluray_when_it_has_its_reading() {
+        let (s, _) = synth::small_disc(5);
+        let dir = s.write_folder();
+        let fs = || -> Arc<dyn witty_disc_fs::DiscFs> { Arc::from(witty_disc_fs::open_path(dir.path()).unwrap()) };
+        let titles = |a: &crate::check::CheckAnswer| a.findings.iter().map(|f| f.title.clone()).collect::<Vec<_>>();
+        let plain = check_fs(fs(), &DiscOptions::default(), None, |_, _| {});
+        assert!(!titles(&plain).iter().any(|t| t.contains("libbluray")), "{:?}", titles(&plain));
+        // A libbluray that reads the disc as WittyBluray does: every playlist's length, chapters and angles,
+        // and the same feature.
+        let d = witty_bluray::open::open_fs(witty_disc_fs::open_path(dir.path()).unwrap()).unwrap();
+        let alone = d.analyze(&witty_bluray::RankOptions::default());
+        let read: Vec<witty_bluray::libbluray::TitleInfo> = d
+            .playlists
+            .iter()
+            .map(|(n, pl)| witty_bluray::libbluray::TitleInfo {
+                playlist: *n,
+                duration: d.playlist_duration(pl),
+                chapters: pl.chapters().unwrap_or_default().len() as i32,
+                angles: pl.items.iter().map(|i| i.angles.len()).fold(1, usize::max) as i32,
+                ..Default::default()
+            })
+            .collect();
+        let other = *d.playlists.keys().find(|n| **n != alone.main).expect("a second playlist");
+        let same = witty_bluray::libbluray::Info { version: "1.3.4".into(), titles: read, main: alone.main };
+        let o = DiscOptions { libbluray: Some(same.clone()), ..Default::default() };
+        let a = check_fs(fs(), &o, None, |_, _| {});
+        let f = a.findings.iter().find(|f| f.title.starts_with("libbluray")).expect("the comparison");
+        assert_eq!((f.severity, f.title.as_str()), (Severity::Ok, "libbluray reads the playlists the same way"), "{:?}", titles(&a));
+        assert!(f.what.contains("1.3.4"), "{f:?}");
+        // One that disagrees on the feature and on a length: each difference is listed, and the ranking is
+        // less sure of its pick.
+        let mut differs = same.clone();
+        differs.main = other;
+        differs.titles[0].duration += 600.0;
+        let o = DiscOptions { libbluray: Some(differs.clone()), ..Default::default() };
+        let a = check_fs(fs(), &o, None, |_, _| {});
+        let f = a.findings.iter().find(|f| f.title.starts_with("libbluray")).expect("the comparison");
+        assert_eq!((f.severity, f.title.as_str()), (Severity::Info, "libbluray reads some of this disc differently"), "{:?}", titles(&a));
+        let listed = f.details.join("\n");
+        assert!(listed.contains("disc main") && listed.contains("duration"), "{listed}");
+        let agreed = d.analyze(&witty_bluray::RankOptions { second_opinion: Some(same.second_opinion()), ..Default::default() });
+        let doubted = d.analyze(&witty_bluray::RankOptions { second_opinion: Some(differs.second_opinion()), ..Default::default() });
+        // This disc's pick is so plain that its confidence is at the most (0.99) whatever is weighed, so the
+        // weighing is told by its reasons: agreeing adds, a different feature takes away.
+        assert!(agreed.why.iter().any(|w| w == "libbluray 1.3.4 picks the same feature."), "{:?}", agreed.why);
+        let against = format!("libbluray 1.3.4 picks playlist {other:05}");
+        assert!(doubted.why.iter().any(|w| w.starts_with(&against)), "{:?}", doubted.why);
+        assert!(doubted.confidence <= alone.confidence && alone.confidence <= agreed.confidence);
+        let _ = d.close();
+        // When libbluray can't be asked, the check says why.
+        let n = crate::check::not_compared(crate::libbluray_link::ENCRYPTED);
+        assert_eq!(n.title, "libbluray didn't compare this disc");
+        assert!(n.severity == Severity::Info);
+        // An encrypted disc is refused before anything is asked: the process is never reached here.
+        std::fs::create_dir_all(dir.path().join("AACS")).unwrap();
+        std::fs::write(dir.path().join("AACS/Unit_Key_RO.inf"), [0u8; 64]).unwrap();
+        let why = crate::check::libbluray_reading(witty_disc_fs::open_path(dir.path()).unwrap()).unwrap_err();
+        assert_eq!(why, crate::libbluray_link::ENCRYPTED);
+    }
+
+    #[test]
     fn a_damage_check_reads_the_whole_disc_last() {
         let (s, _) = synth::small_disc(5);
         let dir = s.write_folder();
