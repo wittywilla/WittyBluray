@@ -4,7 +4,7 @@
 //! One running Java process with one disc's applications, and the pipe protocol it speaks.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, channel, sync_channel};
@@ -141,12 +141,21 @@ impl Inner {
 impl Host {
     /// Exports the disc's program files and starts Java. Returns when the runtime answers.
     pub fn start(d: &Disc, o: Options) -> Result<Host> {
+        export_program(d, &o.work_dir)?;
+        Host::start_exported(o)
+    }
+
+    /// Starts Java on a disc's program files [`export_program`] already put in `o.work_dir`: the process
+    /// that runs Java need not read the disc. Returns when the runtime answers.
+    pub fn start_exported(o: Options) -> Result<Host> {
         let jar = write_runtime(&o.cache_dir)?;
         let (vfs, tmp) = (o.work_dir.join("vfs"), o.work_dir.join("tmp"));
-        for p in [&vfs, &tmp, &o.persist_dir] {
+        if !vfs.join("BDMV").is_dir() {
+            return Err(Error::other("the disc's program files aren't there"));
+        }
+        for p in [&tmp, &o.persist_dir] {
             std::fs::create_dir_all(p)?;
         }
-        d.export_program(&vfs, 1 << 30).map_err(|e| Error::other(format!("reading the disc's program: {e}")))?;
         let mut args = jvm_args(&jar);
         args.push(format!("-Djava.io.tmpdir={}", tmp.display()));
         args.extend([
@@ -293,37 +302,16 @@ impl Host {
 
     /// Sends every register, so the applications start from the player's state.
     pub fn sync(&self, r: &Registers) {
-        for (i, v) in r.psr.iter().enumerate() {
-            self.send(&format!("psr {i} {v}"));
-        }
-        for (i, v) in r.gpr.iter().enumerate() {
-            if *v != 0 {
-                self.send(&format!("gpr {i} {v}"));
-            }
+        for l in sync_lines(r) {
+            self.send(&l);
         }
     }
 
     /// Ends what is running and starts a title's applications.
     pub fn start_title(&self, title: i64, o: &BDJObject) {
-        self.send("stopapps");
-        self.send(&format!("title {title}"));
-        for c in &o.cache {
-            if safe(&c.name) {
-                self.send(&format!("cache {}", c.name));
-            }
+        for l in title_lines(title, o) {
+            self.send(&l);
         }
-        for a in &o.apps {
-            if !safe(&a.base_dir) {
-                continue;
-            }
-            let mut line = format!("app {} {} {} {} {} {}", a.org, a.id, a.control, a.priority, a.base_dir, query_escape(&a.initial_class));
-            for p in &a.params {
-                line.push(' ');
-                line.push_str(&query_escape(p));
-            }
-            self.send(&line);
-        }
-        self.send("start");
     }
 
     /// Whether the process has ended.
@@ -366,6 +354,37 @@ fn safe(s: &str) -> bool {
 }
 
 /// Escapes text as a query string does: letters, digits and `-_.~` stay, a space is `+`.
+/// Puts a disc's program files (its BDMV folder's index, objects, JAR files and the like) in
+/// `work_dir/vfs`, where [`Host::start_exported`] runs them from. A program over 1 GB is refused.
+pub fn export_program(d: &Disc, work_dir: &Path) -> Result<()> {
+    let vfs = work_dir.join("vfs");
+    std::fs::create_dir_all(&vfs)?;
+    d.export_program(&vfs, 1 << 30).map_err(|e| Error::other(format!("reading the disc's program: {e}")))
+}
+
+/// The lines that give the applications every register, so they start from the player's state.
+pub fn sync_lines(r: &Registers) -> Vec<String> {
+    let mut out: Vec<String> = r.psr.iter().enumerate().map(|(i, v)| format!("psr {i} {v}")).collect();
+    out.extend(r.gpr.iter().enumerate().filter(|(_, v)| **v != 0).map(|(i, v)| format!("gpr {i} {v}")));
+    out
+}
+
+/// The lines that end what is running and start a title's applications.
+pub fn title_lines(title: i64, o: &BDJObject) -> Vec<String> {
+    let mut out = vec!["stopapps".to_string(), format!("title {title}")];
+    out.extend(o.cache.iter().filter(|c| safe(&c.name)).map(|c| format!("cache {}", c.name)));
+    for a in o.apps.iter().filter(|a| safe(&a.base_dir)) {
+        let mut line = format!("app {} {} {} {} {} {}", a.org, a.id, a.control, a.priority, a.base_dir, query_escape(&a.initial_class));
+        for p in &a.params {
+            line.push(' ');
+            line.push_str(&query_escape(p));
+        }
+        out.push(line);
+    }
+    out.push("start".to_string());
+    out
+}
+
 pub(crate) fn query_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {

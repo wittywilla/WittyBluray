@@ -39,7 +39,7 @@ figure); opening and ranking 2,000 playlists took about 48 ms in a release build
 |---|---|
 | libbluray is loaded only behind the crate feature `libbluray`, for the command line. The module is built without it. | A module cannot load a library. So the module has no second opinion and no libbluray setting. This is an open gap for the owner (parity row DVD-007). |
 | Java confinement by namespaces is ported (`bdj/confine.rs`, Go `confine_linux.go`): on Linux, user, network and IPC namespaces, only the server's own ids mapped, groups refused. | Parity, and security: the host sandbox is not built yet, and even then gives a module's children no network namespace, so the module keeps its own wall. Where unprivileged user namespaces are refused, Java runs as 0.9 did then and as on macOS, FreeBSD and Windows: its own process group, a minimal environment, limits watched from outside, the runtime's own checks (`bdj::confined()` says which). Go's death signal is not kept: Linux sends it when the starting *thread* ends, and the module opens discs on worker threads; the runtime ends when its stdin closes instead. The only `unsafe` outside the libbluray loader is this module's `pre_exec`. |
-| BD-J runs in the `main` process for now, through `bdj::LocalJava`. When the host's process-to-process socket lands, it moves to a second process `bdj`. | The manifest has one process until then. The session talks to Java through the `JavaLauncher` and `JavaHost` traits, so only a launcher changes. |
+| BD-J runs in a second process, `bdj` (on demand, idle stop 2 minutes, 840 MB, only the `data` and `programs` permissions), never in `main` (96 MB, no `programs`). The main process puts a session's program files in the data folder (`bdj::export_program`) and reaches `bdj` over a socket the host relays (route `bdjLink`, `x-witty-process: bdj`): `bdj::RemoteJava` on main's side, `bdj::serve_link` on Java's (`java_link.rs`). The Java status page asks `bdj` too. | A disc's code, or Java dying, takes down only `bdj`: the session hears an `exit`, says the menu stopped and plays the feature, and the next session starts `bdj` again. The 768 MiB Java limit and its namespaces stay with the `Host` inside `bdj`; 840 MB leaves `bdj` room for itself. `bdj` needs no disc reading or library access: it runs Java on the files main wrote. Main keeps the module's host client from its start hook, since the engine opens links outside any request. The session's `JavaLauncher` seam was unchanged. |
 | The BD-J storage key text changed (the same things are hashed, in Rust's `Debug` text). | A disc's saved Java scores start again. This is alpha: no migration. |
 | Test JARs are stored (not deflated), and the JAR reader reads stored, deflated and ZIP64 entries itself (`miniz_oxide` only inflates). | No ZIP crate is needed, and every length is checked against the file. |
 | `commands/` and `helper/` are not ported. | They were API 6: a command list and a helper process with a JSON call protocol. In API 7 the operations are the `operationId`s of `api.json` and the buttons of `screens.json`, and the module links the engine in-process. |
@@ -101,15 +101,11 @@ The module offers WittyDisc's `disc.playback` 1.1.0 (what WittyTV's disc channel
 ## Gaps
 
 - **Second opinion and the libbluray setting (DVD-007).** The module cannot load libbluray, so it never asks for one. Asking says so in words, and the compare row is never shown. The command line can, with the feature. The owner decides what to do.
-- **The second process `bdj`.** Java runs in the `main` process until the host's process-to-process socket lands. The launcher that forwards over it is not written (`TODO(bdj-process)`).
-- **Windows has not run:** the Java limits, the process-group kill and the Java loader path (see Windows handoff). The Windows libbluray loader is written, not compiled.
-- **`bdj <disc> <seconds>` with a real Java** was not run in the command line. Only its reading half is tested.
-- **The 3-minute idle stop of Java** has no test of its own.
+- **The Windows libbluray loader** is written, not compiled (only with the feature).
 - **Linux limits** (`/proc`) are covered by parser tests only; the real-Java tests ran on macOS.
 - **The transcode request** at the pinned SDK has no `hdr` or picture height, so the module does not send them.
 - **Secondary audio and picture in picture** are recorded, not mixed in; the 2D view of a 3D disc plays.
 - **A sub-path audio stream** is laid out as its own `Media`, but a `Presentation` holds one, so only a slideshow's music is carried.
-- **No PG stream in a synthetic disc**, so `Session::subtitles` is tested only for its errors.
 - **The cross-check test with a real libbluray** (1.5.0, run again for 0.10.0) checks the synthetic folder, but libbluray still refuses the synthetic UDF image: its Logical Volume Descriptor has no OSTA domain ID. The engine reads the image either way; only the comparison on the image is missing.
 - **`declares.logTopics`** carries ids only; the topics' labels are in `docs/description.md`.
 - **No `check`, guide or play routes** existed in the Go Blu-ray API; the check is new in Rust.
@@ -120,12 +116,7 @@ The module offers WittyDisc's `disc.playback` 1.1.0 (what WittyTV's disc channel
 
 ## Windows handoff
 
-Written on a Mac, not run on Windows. What has not run there:
-
-- the Java limits, read from Windows itself (`bdj/limits.rs`); `usage_of_a_running_process_is_read` and the hostile-disc tests run there;
-- ending Java, which is TerminateProcess on Windows, as 0.9 did (the process group on Unix);
-- the Java loader path: finding `java.exe` under `<ProgramFiles>` and `<ProgramFiles(x86)>`, and the `JAVA_HOME` form;
-- the libbluray loader's `LoadLibraryExW` call (only with the feature).
+Run on Windows: CI's `windows-latest` (with Java: the hostile-disc tests, `usage_of_a_running_process_is_read`, the link and `bdj` process tests, `bdj_runs_the_java_titles_with_a_real_java`) and the Windows build PC (`ssh windows-pc`, no Java there, so the Java tests skip: `wb.ps1`, or a clone in `D:\WittyDev\Github\rust-bluray` with `CARGO_TARGET_DIR` on D:). Java's usage is read from Windows itself and Java is ended with TerminateProcess, as 0.9 did. Not run there: the libbluray loader's `LoadLibraryExW` call (only with the feature).
 
 To build and test on the Windows PC (`ssh windows-pc`, repositories in `D:\WittyDev\Github`):
 

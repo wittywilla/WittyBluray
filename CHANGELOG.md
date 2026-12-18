@@ -14,11 +14,11 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 - **HDR and picture height** are told to the server for each playlist, and a slideshow's music plays beside its pictures. A text subtitle's outline colour is kept.
 - **The command line** is the same program as the module. A bare start is the module; `info`, `rank`, `playlist`, `menu`, `walk`, `render`, `bdj` and `version` run as before, with the same output. `render` now says so and exits 1 when a menu page has nothing to draw.
 - **Memory:** opening and ranking a 2,000-playlist disc holds 36.7 MiB at most, and a test counts it. The module's limit is 96 MB.
-- **Windows:** the process-group kill and the Java limits for Windows are written but have not been run there.
+- **Java menus in a process of their own.** A disc's Java runs in the module's second process, `bdj`, which the server starts when a disc's menu needs Java and stops two minutes after the last one. If a disc's code or Java goes wrong, only that process ends: the disc's page and the player go on, and the disc plays its main feature. Only `bdj` may start Java.
 
 ### What changed for users
 
-- Java menus run in the module's own process for now, not in a process of their own. They are still off until an administrator turns them on and a Java is found. On Linux they still run in namespaces of their own where the system allows them: no network, no shared IPC, only the server's own user.
+- Java menus are still off until an administrator turns them on and a Java is found. On Linux they still run in namespaces of their own where the system allows them: no network, no shared IPC, only the server's own user.
 - A disc's saved Java scores start again: the Java storage key changed, and there is no migration in alpha.
 - JSON answers write `[]` where they wrote `null` for an empty list.
 - The session's timeline gives each playlist's segments. The old server's preroll, joins and holes for FFmpeg inputs have no place in the new contract and are gone.
@@ -27,8 +27,6 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 ### Gaps
 
 - **No second opinion from libbluray in the module,** because a module cannot load a library. Asking says so; the command line can still ask, in a build made for it. There is no libbluray setting. The owner decides what to do.
-- **Java runs in the main process,** not a second one, until the host offers a socket between processes.
-- The 3 minute idle stop of Java and `wittybluray bdj <disc> <seconds>` with a real Java have no test. Windows has not run this version.
 - Secondary audio and picture in picture are recorded, not mixed in; a 3D disc plays its 2D view.
 
 The full list, with the reasons, is in [docs/RUST-PORT.md](docs/RUST-PORT.md).

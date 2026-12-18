@@ -18,6 +18,7 @@ mod lead;
 #[cfg(feature = "libbluray")]
 mod libbluray;
 mod limits;
+mod link;
 mod nonetwork;
 mod platform;
 mod player;

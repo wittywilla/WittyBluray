@@ -8,8 +8,8 @@
 //!
 //! The session assumes nothing about where the process runs. [`JavaHost`] is one running set of
 //! applications for one disc (lines in, a picture out) and [`JavaSink`] is what hears them; the
-//! engine's own [`crate::bdj::LocalJava`] starts Java as a child of this process, and a module can
-//! forward both over a channel its host gives it. The limits on the process belong to whoever starts it.
+//! engine's own [`crate::bdj::LocalJava`] starts Java as a child of this process, and
+//! [`crate::bdj::RemoteJava`] reaches it in another process over a link. The limits on the process belong to whoever starts it.
 //!
 //! With no Java, a disc with BD-J titles plays from its playlists (see `present_bdj`) and
 //! `Info::notes` says so.

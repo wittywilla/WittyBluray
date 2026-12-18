@@ -821,6 +821,66 @@
         }
       }
     },
+    "/bdj/link": {
+      "get": {
+        "operationId": "bdjLink",
+        "summary": "The link from the main process to the process that runs a disc's Java (BD-J) programs.",
+        "description": "A socket only the module's own main process opens (openSocket). The bdj process runs Java on a session's program files, which the main process put in the data folder, and passes the applications' requests and pictures back; text one way and JSON and PNG parts the other, at most 1 MB a message. Closing it ends Java.",
+        "x-witty-auth": "ticket",
+        "x-witty-socket": true,
+        "x-witty-process": "bdj",
+        "parameters": [
+          {
+            "name": "session",
+            "in": "query",
+            "required": false,
+            "description": "The session's folder under bdj/sessions.",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          },
+          {
+            "name": "key",
+            "in": "query",
+            "required": false,
+            "description": "The disc's storage, kept between sessions.",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          },
+          {
+            "name": "java",
+            "in": "query",
+            "required": false,
+            "description": "The Java program to run; empty finds one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          },
+          {
+            "name": "probe",
+            "in": "query",
+            "required": false,
+            "description": "1: only try Java and say what it said.",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "Switching to the socket."
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
     "/discs/{item}/check": {
       "post": {
         "operationId": "checkDisc",

@@ -37,7 +37,7 @@
     },
     {
       "capability": "programs",
-      "why": "Starts Java for discs with Java (BD-J) menus, only when an administrator turns that on.",
+      "why": "Starts Java for discs with Java (BD-J) menus, only when an administrator turns that on. Only the bdj process, which does nothing else, may.",
       "programs": [
         "tool:java"
       ],
@@ -56,8 +56,30 @@
     "main": {
       "run": "on-demand",
       "idleStop": "5m",
+      "permissions": [
+        "library.read",
+        "media.read",
+        "transcode",
+        "store",
+        "data",
+        "features.provide",
+        "library.write"
+      ],
       "limits": {
         "memory": "96MB",
+        "cpu": 1
+      }
+    },
+    "bdj": {
+      "run": "on-demand",
+      "entry": "wittybluray",
+      "idleStop": "2m",
+      "permissions": [
+        "data",
+        "programs"
+      ],
+      "limits": {
+        "memory": "840MB",
         "cpu": 1
       }
     }
@@ -94,7 +116,7 @@
       }
     ]
   },
-  "statusNote": "The module's own routes, rows and the disc routes are ported; a second process for Java (BD-J) menus and a second opinion from libbluray are not.",
+  "statusNote": "The module's own routes, rows and the disc routes are ported; a second opinion from libbluray is not.",
   "events": {
     "subscribe": [
       "library.item.removed"

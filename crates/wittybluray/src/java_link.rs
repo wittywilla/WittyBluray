@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 WittyWilla and contributors
+
+//! A disc's Java (BD-J) programs run in the module's second process, `bdj`, never in the main one: a
+//! disc that misbehaves, or Java that dies, takes down only that process, and the session in the main
+//! process plays the disc on from its playlists.
+//!
+//! The main process reaches `bdj` over a socket the host relays between them (the route `bdjLink`):
+//! [`SocketLink`] is that socket as the engine's [`LinkOpener`], for its `RemoteJava`, and [`run_bdj`]
+//! is the `bdj` process, which answers each socket with the engine's `serve_link`. The host starts
+//! `bdj` when a socket is opened, keeps it while one is, and stops it when it has been idle a while.
+//! `bdj` alone has the `programs` permission; the main process can't start Java at all.
+
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use witty::{Cx, HostClient, HostSockets, Message, Problem, Socket};
+use witty_bluray::bdj::{LinkMsg, LinkOpener, LinkOut, serve_link};
+
+/// The route both processes speak over.
+pub const LINK_OPERATION: &str = "bdjLink";
+/// The names of the link's query a session's side sends.
+const QUERY: [&str; 4] = ["session", "key", "java", "probe"];
+/// How long the `bdj` process may take to answer a new socket.
+const OPEN_WITHIN: Duration = Duration::from_secs(30);
+
+/// The main process's own client of the host, and its runtime, kept when it starts: the engine opens
+/// links from its own threads, outside any request.
+static HOST: OnceLock<(HostClient, tokio::runtime::Handle)> = OnceLock::new();
+
+/// Keeps the main process's client of the host for [`SocketLink`]. Called once, as the process starts.
+pub fn remember_host(cx: &Cx) {
+    let _ = HOST.set((cx.host_as_module().clone(), tokio::runtime::Handle::current()));
+}
+
+/// What is sent on a socket, in order.
+enum Out {
+    Text(String),
+    Binary(Vec<u8>),
+    Close,
+}
+
+struct Sending(UnboundedSender<Out>);
+
+impl LinkOut for Sending {
+    fn text(&self, s: String) {
+        let _ = self.0.send(Out::Text(s));
+    }
+    fn binary(&self, b: Vec<u8>) {
+        let _ = self.0.send(Out::Binary(b));
+    }
+    fn close(&self) {
+        let _ = self.0.send(Out::Close);
+    }
+}
+
+/// Opens a socket, asking again a few times when a process the host has only just started can't be
+/// reached yet (WM3005, 503).
+async fn open(host: &HostClient, query: &[(String, String)]) -> Result<Socket, Problem> {
+    let q: Vec<(&str, &str)> = query.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let mut tries = 0;
+    loop {
+        match host.socket(LINK_OPERATION, &[], &q).await {
+            Err(p) if p.code == "WM3005" && p.status == 503 && tries < 5 => {
+                tries += 1;
+                tokio::time::sleep(Duration::from_millis(200 * tries)).await;
+            }
+            r => return r,
+        }
+    }
+}
+
+/// Carries a socket both ways until either side ends it: what comes in goes to `inbox` (on a thread
+/// of its own, so the engine's locks never hold up this process's one runtime thread), and what the
+/// engine sends goes out in order. Says why it ended, when nobody asked it to.
+async fn carry(mut s: Socket, mut out: tokio::sync::mpsc::UnboundedReceiver<Out>, inbox: std::sync::mpsc::Sender<LinkMsg>) {
+    let why = loop {
+        tokio::select! {
+            m = s.recv() => match m {
+                Some(Message::Text(t)) => drop(inbox.send(LinkMsg::Text(t))),
+                Some(Message::Binary(b)) => drop(inbox.send(LinkMsg::Binary(b))),
+                None => break Some("the link to the other process closed".to_string()),
+            },
+            o = out.recv() => {
+                let sent = match o {
+                    Some(Out::Text(t)) => s.send(t).await,
+                    Some(Out::Binary(b)) => s.send(b).await,
+                    Some(Out::Close) | None => break None,
+                };
+                if let Err(p) = sent {
+                    break Some(p.to_string());
+                }
+            }
+        }
+    };
+    drop(s);
+    let _ = inbox.send(LinkMsg::Closed(why));
+}
+
+/// The link from the main process to `bdj`: a socket of the route `bdjLink`.
+pub struct SocketLink;
+
+impl LinkOpener for SocketLink {
+    fn open(&self, query: Vec<(String, String)>, inbox: Box<dyn Fn(LinkMsg) + Send + Sync>) -> Result<Arc<dyn LinkOut>, String> {
+        let Some((host, rt)) = HOST.get().cloned() else {
+            return Err("the module's main process hasn't started".to_string());
+        };
+        let (in_tx, in_rx) = std::sync::mpsc::channel::<LinkMsg>();
+        std::thread::spawn(move || {
+            while let Ok(m) = in_rx.recv() {
+                let last = matches!(m, LinkMsg::Closed(_));
+                inbox(m);
+                if last {
+                    return;
+                }
+            }
+        });
+        let (tx, rx) = unbounded_channel::<Out>();
+        let (opened_tx, opened_rx) = std::sync::mpsc::channel::<Result<(), String>>();
+        rt.spawn(async move {
+            match open(&host, &query).await {
+                Ok(s) => {
+                    let _ = opened_tx.send(Ok(()));
+                    carry(s, rx, in_tx).await;
+                }
+                Err(p) => drop(opened_tx.send(Err(format!("the Java process couldn't be reached: {p}")))),
+            }
+        });
+        match opened_rx.recv_timeout(OPEN_WITHIN) {
+            Ok(Ok(())) => Ok(Arc::new(Sending(tx))),
+            Ok(Err(e)) => Err(e),
+            Err(_) => {
+                let _ = tx.send(Out::Close);
+                Err("the Java process didn't answer".to_string())
+            }
+        }
+    }
+}
+
+/// The `bdj` process: answers each link with Java on the session's program files.
+pub async fn run_bdj() -> std::process::ExitCode {
+    witty::Module::new().socket(LINK_OPERATION, answer).run().await
+}
+
+/// One link, on `bdj`'s side.
+async fn answer(_: Cx, s: Socket) -> Result<(), Problem> {
+    let data = witty::data().unwrap_or_default();
+    let query: Vec<(String, String)> = QUERY.iter().filter_map(|k| s.query(k).map(|v| ((*k).to_string(), v.to_string()))).collect();
+    let (tx, rx) = unbounded_channel::<Out>();
+    let out: Arc<dyn LinkOut> = Arc::new(Sending(tx));
+    // Java's side on a thread of its own: starting Java waits for it, and what Java does arrives on
+    // the engine's threads.
+    let (in_tx, in_rx) = std::sync::mpsc::channel::<LinkMsg>();
+    std::thread::spawn(move || {
+        let server = serve_link(&data, None, &query, out);
+        while let Ok(m) = in_rx.recv() {
+            let last = matches!(m, LinkMsg::Closed(_));
+            server.hear(m);
+            if last {
+                return;
+            }
+        }
+    });
+    carry(s, rx, in_tx).await;
+    Ok(())
+}

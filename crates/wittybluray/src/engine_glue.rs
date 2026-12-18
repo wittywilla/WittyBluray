@@ -469,33 +469,17 @@ pub fn session_prefs(s: &witty::host::Settings) -> witty_disc_session::Prefs {
 }
 
 /// Opens a disc: with its Java programs running when the `bdjEnabled` setting is on, else from its playlists.
-///
-/// TODO(bdj-process): in module API 7 Java runs in a second process, `bdj` (on demand, idle stop 2 minutes, 800 MB,
-/// permission `programs`), which the main process reaches over a socket the host relays (`cx.host().socket(..)`,
-/// SDK branch `sdk/sockets`, not pushed yet). Until it is, Java runs in this process through
-/// `witty_bluray::bdj::LocalJava`, which needs the module's `programs` permission here and the main process's
-/// 96 MB to leave room for it. Then a `RemoteJava` launcher over that socket replaces `LocalJava` here, and
-/// nothing else changes: the session only knows `JavaLauncher`.
+/// Java runs in the module's `bdj` process, never in this one (see [`crate::java_link`]): this process puts the
+/// disc's program files in the data folder, and the session reaches Java over the link.
 pub fn session_opener() -> witty_disc_session::Opener {
     let plain = opener();
-    let java: Mutex<Option<(String, witty_disc_session::Opener)>> = Mutex::new(None);
     Arc::new(move |fs, drive, prefs| {
         if prefs.bdj
             && let Some(dir) = witty::data()
         {
             let path = JAVA_PATH.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-            let o = {
-                let mut kept = java.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                // A launcher is made once per Java: making one clears the working folders of the sessions that run.
-                if kept.as_ref().is_none_or(|(p, _)| *p != path) {
-                    let launcher = witty_bluray::bdj::LocalJava::new(dir).with_java(&path);
-                    *kept = Some((path, opener_with_java(Arc::new(launcher))));
-                }
-                kept.as_ref().map(|(_, o)| o.clone())
-            };
-            if let Some(o) = o {
-                return o(fs, drive, prefs);
-            }
+            let launcher = witty_bluray::bdj::RemoteJava::new(dir, Arc::new(crate::java_link::SocketLink)).with_java(&path);
+            return opener_with_java(Arc::new(launcher))(fs, drive, prefs);
         }
         plain(fs, drive, prefs)
     })
@@ -619,13 +603,17 @@ impl JavaCheck for RealJava {
             return said.clone();
         }
         let again = explicit.clone();
+        // Java is tried where it would run: in the `bdj` process.
         let said = tokio::task::spawn_blocking(move || {
-            let mut j = witty_bluray::bdj::Java::find(&explicit).map_err(|e| (String::new(), e.to_string()))?;
-            let path = j.path.display().to_string();
-            let Some(dir) = witty::data().map(|d| d.join("bdj")) else {
-                return Err((path, "The module has no data folder to try Java in.".to_owned()));
+            let Some(dir) = witty::data() else {
+                return Err((String::new(), "The module has no data folder to try Java in.".to_owned()));
             };
-            j.probe(&dir).map(|v| (path.clone(), v)).map_err(|e| (path, e.to_string()))
+            let remote = witty_bluray::bdj::RemoteJava::new(dir, Arc::new(crate::java_link::SocketLink)).with_java(&explicit);
+            match remote.probe() {
+                Ok(p) if p.cant_run.is_empty() => Ok((p.path, p.version)),
+                Ok(p) => Err((p.path, p.cant_run)),
+                Err(e) => Err((String::new(), e)),
+            }
         })
         .await
         .unwrap_or_else(|e| Err((String::new(), format!("Java couldn't be tried: {e}"))));

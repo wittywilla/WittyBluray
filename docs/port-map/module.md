@@ -15,7 +15,7 @@ Go sources: `api/{api,sources,store,serve}.go`, `sdui.go`/`sdui.json`, `integrat
 | TestCommands | `witty test` ("every route answers as the routes document says") plus the operationIds in `screens.json` (`chooseFilm`, `clearChoice`, `rankDisc` twice) |
 | sdui_test (screens match code and manifest) | `witty check --strict` |
 | integration_test (module part) | `a_real_disc_is_a_page_and_a_ranking`, `an_encrypted_real_disc_is_ranked_but_has_no_page`, `what_the_engine_says_is_ranked_once_and_kept` |
-| new | prefs: `settings_are_read_in_range`, `regions_are_registers`; streamer: `chapter_names_and_the_host_requests`; BD-J: `bdj_status_is_for_administrators`, `the_opener_opens_a_real_disc_with_and_without_java` |
+| new | prefs: `settings_are_read_in_range`, `regions_are_registers`; streamer: `chapter_names_and_the_host_requests`; BD-J: `bdj_status_is_for_administrators`, `the_opener_opens_a_real_disc_with_and_without_java`; the `bdj` process (tests/bdj_process.rs): `the_java_status_is_asked_of_the_bdj_process`, `the_main_process_goes_on_when_bdj_dies` |
 
 ## Routes
 
@@ -37,8 +37,6 @@ Go sources: `api/{api,sources,store,serve}.go`, `sdui.go`/`sdui.json`, `integrat
 
 ## Gaps
 
-- TODO(bdj-process): in API 7 Java runs in a second process `bdj` over a host-relayed socket. Until then
-  `opener_with_java(LocalJava)` runs it in the main process when `bdjEnabled`.
 - No second opinion: libbluray can't be loaded in a module. Asking says so in words; the compare row is shown only if
   the state allows, which it never does.
 - The host's `TranscodeRequest` at the pinned SDK has no hdr or picture height, so they are not sent.

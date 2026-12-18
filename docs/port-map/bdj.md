@@ -10,12 +10,13 @@ are; `runtime.jar` is embedded with `include_bytes!` and written to the cache fo
 - `witty_bluray::bdj`: `Java` (`find`, `probe`, `refused`), `Host` (one Java process and its pipe protocol: the
   1920x1080 frame as PNG, keys/pointer lines, `sync`, `start_title`, the crash report through `on_exit`), `Options`,
   `Event`, `Limits`, `missing_classes` / `jdk_classes` (the Java programs report), `LocalJava` (+ `JavaProbe`,
-  `storage_key`).
+  `storage_key`), and Java in another process: `RemoteJava`, `serve_link`, the link traits `LinkOpener`/`LinkOut`/`LinkMsg`,
+  `export_program`, `sync_lines`, `title_lines` (`bdj/link.rs`).
 - The session never assumes the Java process is its own child. `session::JavaLauncher::start(disc, session, sink) ->
   Arc<dyn JavaHost>`; `JavaHost` is lines in (`send`, `sync`, `start_title`), the picture out (`png`, `version`) and
   `close`; `JavaSink` is what hears the process (`event`, `frame`, `log`, `exit`). `bdj::LocalJava` is the one
-  implementation that spawns Java directly (player, CLI, tests); a module that runs Java in a process of its own
-  gives the session another launcher that forwards over a host-given channel. The limits watch stays with whoever
+  implementation that spawns Java directly (player, CLI, tests); the module runs Java in its `bdj` process through
+  `bdj::RemoteJava`, which forwards over a link (the host's socket between the two processes). The limits watch stays with whoever
   spawns Java, i.e. inside `Host`.
 - `session::opener_with_java(launcher)`, `open_session_with(fs, drive, prefs, Some(launcher))`; `opener()` and
   `open_session` run no Java. Java runs when `Prefs.bdj` is on and a launcher is given.
@@ -59,6 +60,7 @@ are; `runtime.jar` is embedded with `include_bytes!` and written to the cache fo
 | (new) the readers of `/proc`, `ps`, the Windows question; the watch's three limits; SHA-256 and the query escape; the storage key; finding Java; the glob | bdj.rs::proc_stat_and_status_are_read, ps_answers_are_read, usage_of_a_running_process_is_read, limits_are_applied, the_process_can_be_looked_at, names_and_hashes_are_stable, storage_belongs_to_the_disc, java_is_found_where_told, globs_expand_whole_segments, a_program_that_is_not_java_cannot_run_bd_j |
 | (new) the session's Java seam through a launcher | session.rs::a_java_title_starts_follows_requests_and_gives_up, a_java_process_that_stops_on_screen_plays_the_feature, a_menu_that_keeps_closing_gives_way_to_the_feature, the_menu_key_stays_with_a_title_that_masks_it, java_that_cannot_start_is_said_and_the_disc_plays_without_it, closing_the_session_ends_java |
 | (new) a real Java through `LocalJava` and a session, picture and key | session.rs::local_java_runs_a_title_through_the_session |
+| (new) Java in another process over a link: probe, a Java that can't start, a title with picture and key, the process dying | link.rs::a_probe_over_the_link_says_what_java_said, java_that_cannot_start_over_the_link_is_said, remote_java_runs_a_title_over_the_link, the_session_goes_on_when_the_java_process_dies; wittybluray tests/bdj_process.rs::the_java_status_is_asked_of_the_bdj_process, the_main_process_goes_on_when_bdj_dies |
 | bdsession pointer_test.go | session.rs::taps_reach_only_applications_that_take_a_pointer (as before, on the new host trait) |
 
 Tests that need Java find it with `WMS_TEST_JAVA` or JAVA_HOME, PATH and the usual folders, and skip with a message when

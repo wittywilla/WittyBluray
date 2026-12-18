@@ -19,6 +19,7 @@ pub(crate) mod check;
 pub(crate) mod confine;
 pub(crate) mod host;
 pub(crate) mod limits;
+pub(crate) mod link;
 pub(crate) mod local;
 mod proc;
 
@@ -29,8 +30,9 @@ use std::time::{Duration, Instant};
 
 pub use check::{jdk_classes, missing_classes};
 pub use confine::confined;
-pub use host::{Event, Host, Options};
+pub use host::{Event, Host, Options, export_program, sync_lines, title_lines};
 pub use limits::{Limits, ProcUsage};
+pub use link::{LinkMsg, LinkOpener, LinkOut, LinkServer, RemoteJava, serve_link};
 pub use local::{JavaProbe, LocalJava, storage_key};
 
 use crate::{Error, Result};

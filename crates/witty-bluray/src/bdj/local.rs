@@ -2,9 +2,8 @@
 // Copyright (C) 2026 WittyWilla and contributors
 
 //! Java as a child of this process: [`LocalJava`] starts the disc's applications for a session and
-//! hands it their events. The player, the command line and the tests use it; a module that runs Java in
-//! a process of its own gives the session another [`JavaLauncher`] that forwards over a channel its
-//! host provides. The limits on the process (memory, threads, processor time) are watched in here,
+//! hands it their events. The player, the command line and the tests use it; a module runs Java in a
+//! process of its own with [`RemoteJava`](super::RemoteJava) instead. The limits on the process (memory, threads, processor time) are watched in here,
 //! by whoever starts Java.
 
 use std::path::PathBuf;
@@ -12,6 +11,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use super::link::session_ok;
 use super::{Event, Host, Java, Limits, Options};
 use crate::open::Disc;
 use crate::session::{JavaHost, JavaLauncher, JavaSink};
@@ -76,11 +76,6 @@ impl LocalJava {
             Err(e) => JavaProbe { version: String::new(), path, cant_run: e.to_string() },
         })
     }
-}
-
-/// A session name that can be a folder's name.
-fn session_ok(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 128 && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
 impl JavaLauncher for LocalJava {

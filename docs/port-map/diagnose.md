@@ -58,14 +58,14 @@ module's wording. `compare` has no Rust counterpart because a module cannot load
 `helper/` was the subprocess the old server spoke to over a pipe: one JSON call per navigator method (`open`, `playlist`,
 `start`, `pressbutton`, `ranking`, `menu`, `java*` and so on), with answers carrying the registers and timer, and Java run in
 that process and reported by notifications. API 7 has no such process: the module links the engine and the disc session
-(`witty_bluray::session`, `witty-disc-routes`) in-process, and Java runs through `bdj::LocalJava` today and a second process
-`bdj` later (module.md, TODO(bdj-process)). Its uses of other packages are covered:
+(`witty_bluray::session`, `witty-disc-routes`) in-process, and Java runs in the module's second process `bdj`, reached
+through `bdj::RemoteJava` (module.md). Its uses of other packages are covered:
 
 | Go helper piece | Where it went |
 |---|---|
 | `open`, navigator calls, `menu`, `subtitles`, `text`, `sounds`, `extents`, `cliplead` | the engine's `Disc`, `Nav` and the session of `witty-disc-session` |
 | `ranking`, `main`, `chapters`, `consistency`, `capabilities` | the module's `engine_glue.rs` (rank, labels, second-opinion gap) |
-| `javastart`/`javaframe`/`javasend`/`javasync`/`javatitle`/`javaclose`, `javaprobe`, `javafind`, `storageKey` | `bdj::LocalJava` (`session.rs` JavaLauncher), `bdj::storage_key`, `/bdj/status` |
+| `javastart`/`javaframe`/`javasend`/`javasync`/`javatitle`/`javaclose`, `javaprobe`, `javafind`, `storageKey` | `bdj::RemoteJava` and `bdj::serve_link` in the module, `bdj::LocalJava` elsewhere (`session.rs` JavaLauncher), `bdj::storage_key`, `/bdj/status` |
 | `diagnose`/`where` (via `diagnose.Handler`) | this document, "diagnose" above |
 
 Go tests: `TestNothingOpen` (no disc open answers `not-open`, unreadable parameters `bad-call`) and
@@ -79,4 +79,3 @@ Go's `main` started `wittymodule.Main` with the manifest and `api.Dual` (API 7 r
 `diagnose.Handler{Next: helper.Handle}`). The Rust `main` (`crates/wittybluray/src/main.rs`) is `witty::Module::new()` with the
 routes (`routes::router()`), the `library.item.removed` event, the uninstall hook, the `source`s and now the `disc` check, then
 `run()`; the manifest is `witty.json`, read by the host. Missing, by design: the API 6 helper mode and the `Dual` switch.
-Missing for now: the second process `bdj` (module.md).

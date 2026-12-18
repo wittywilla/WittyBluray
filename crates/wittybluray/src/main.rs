@@ -11,6 +11,7 @@ mod cli;
 mod disckey;
 mod engine_glue;
 mod host;
+mod java_link;
 mod model;
 mod prefs;
 mod reader;
@@ -50,7 +51,19 @@ async fn main() -> std::process::ExitCode {
     if let Some(cmd) = args.first().filter(|a| cli::is_command(a)) {
         return cli::run(cmd, &args[1..]);
     }
+    // The manifest's second process runs a disc's Java programs, and nothing else.
+    if std::env::var(witty::env::PROCESS).is_ok_and(|p| p == "bdj") {
+        return java_link::run_bdj().await;
+    }
     let mut module = witty::Module::new()
+        .start(|cx| async move {
+            java_link::remember_host(&cx);
+            // The program files of sessions a process that ended left behind.
+            if let Some(d) = witty::data() {
+                let _ = tokio::fs::remove_dir_all(d.join("bdj").join("sessions")).await;
+            }
+            Ok(())
+        })
         .routes(routes::router())
         .event(events::LIBRARY_ITEM_REMOVED, item_removed)
         .uninstall(uninstall)
