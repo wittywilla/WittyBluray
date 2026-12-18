@@ -843,13 +843,15 @@ fn the_opener_opens_a_real_disc_with_and_without_java() {
 mod disc_check {
     use super::*;
     use crate::check::{CheckAnswer, CheckBody, Checks, check_fs, do_check, do_library_check};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use witty_bluray::diagnose::{DiscOptions, Finding, Severity};
+    use witty_disc_check::{Line, MAX_WAITING, NoRest};
 
     /// Checks that answer from a list, the way the host's items would.
     struct Fixed(Vec<Result<CheckAnswer, Problem>>);
 
     impl Checks for Fixed {
-        async fn check(&self, item: &Item, _: DiscOptions, run: Option<String>) -> Result<CheckAnswer, Problem> {
+        async fn check(&self, item: &Item, _: DiscOptions, _: bool, run: Option<String>) -> Result<CheckAnswer, Problem> {
             assert!(run.is_none());
             let n: usize = item.id.parse().unwrap_or(0) % self.0.len();
             self.0[n].clone()
@@ -866,23 +868,86 @@ mod disc_check {
     #[tokio::test]
     async fn a_disc_is_checked_by_an_administrator() {
         let k = Fixed(vec![answer(vec![])]);
-        let body = || CheckBody { crawl: false, run: None };
-        let a = do_check(&Fake::as_person(1, true), &k, "7", body()).await.expect("an answer");
+        let body = || CheckBody { crawl: false, damage: false, run: None };
+        let line = Line::new();
+        let a = do_check(&Fake::as_person(1, true), &k, &line, "7", body()).await.expect("an answer");
         assert!(a.0.ok);
-        assert_eq!(do_check(&Fake::as_person(2, false), &k, "7", body()).await.err().map(|p| p.status), Some(403));
-        assert_eq!(do_check(&Fake::default(), &k, "7", body()).await.err().map(|p| p.status), Some(401));
-        assert_eq!(do_check(&Fake::as_person(1, true), &k, "8", body()).await.err().map(|p| p.status), Some(404));
+        assert_eq!(do_check(&Fake::as_person(2, false), &k, &line, "7", body()).await.err().map(|p| p.status), Some(403));
+        assert_eq!(do_check(&Fake::default(), &k, &line, "7", body()).await.err().map(|p| p.status), Some(401));
+        assert_eq!(do_check(&Fake::as_person(1, true), &k, &line, "8", body()).await.err().map(|p| p.status), Some(404));
+    }
+
+    /// Checks that say what they were asked and how many ran at once.
+    #[derive(Default)]
+    struct Counted {
+        damage: AtomicBool,
+        running: AtomicUsize,
+        most: AtomicUsize,
+    }
+
+    impl Checks for Counted {
+        async fn check(&self, _: &Item, _: DiscOptions, damage: bool, _: Option<String>) -> Result<CheckAnswer, Problem> {
+            self.damage.store(damage, Ordering::SeqCst);
+            let now = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+            self.most.fetch_max(now, Ordering::SeqCst);
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            self.running.fetch_sub(1, Ordering::SeqCst);
+            answer(vec![])
+        }
+        async fn discs(&self) -> Result<Vec<Item>, Problem> {
+            Ok(vec![Item { id: "7".into(), title: "Disc 7".into(), ..Default::default() }])
+        }
+    }
+
+    #[tokio::test]
+    async fn the_body_asks_for_the_damage_scan() {
+        let k = Counted::default();
+        let b: CheckBody = serde_json::from_value(json!({"damage": true})).unwrap();
+        let a = do_check(&Fake::as_person(1, true), &k, &Line::new(), "7", b).await.unwrap();
+        assert!(a.0.ok && k.damage.load(Ordering::SeqCst));
+        let a: Value = serde_json::from_str(include_str!("../../../api.json")).unwrap();
+        assert_eq!(a["components"]["schemas"]["CheckRequest"]["properties"]["damage"]["type"], "boolean");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn disc_checks_run_one_at_a_time() {
+        let (k, line, admin) = (Counted::default(), Line::new(), Fake::as_person(1, true));
+        let one = || do_check(&admin, &k, &line, "7", CheckBody::default());
+        let lib = || do_library_check(&k, &line);
+        let (a, b, c, d) = tokio::join!(one(), one(), one(), lib());
+        assert!(a.is_ok() && b.is_ok() && c.is_ok() && d.unwrap().ok);
+        assert_eq!(k.most.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_check_past_a_full_line_is_answered_429() {
+        let line: &'static Line = Box::leak(Box::new(Line::new()));
+        let running = line.turn().await.unwrap();
+        let waiting: Vec<_> = (0..MAX_WAITING).map(|_| tokio::spawn(async move { line.turn().await.map(drop) })).collect();
+        while line.waiting() < MAX_WAITING {
+            tokio::task::yield_now().await;
+        }
+        let k = Counted::default();
+        let p = do_check(&Fake::as_person(1, true), &k, line, "7", CheckBody::default()).await.unwrap_err();
+        assert_eq!((p.status, p.code.as_str()), (429, "WB0429"));
+        assert_eq!(do_library_check(&k, line).await.unwrap_err().status, 429);
+        drop(running);
+        for w in waiting {
+            w.await.unwrap().unwrap();
+        }
+        assert!(do_check(&Fake::as_person(1, true), &k, line, "7", CheckBody::default()).await.is_ok(), "the line moves on");
     }
 
     #[tokio::test]
     async fn the_hosts_disc_check_says_which_discs_have_problems() {
         let bad = Finding::new(Severity::Problem, "This Blu-ray is encrypted", "x");
         let fixed = Finding { fix: "Use a clear copy.".into(), ..bad.clone() };
-        let r = do_library_check(&Fixed(vec![])).await.unwrap();
+        let line = Line::new();
+        let r = do_library_check(&Fixed(vec![]), &line).await.unwrap();
         assert_eq!((r.ok, r.detail.as_deref()), (true, Some("The library has no Blu-rays to check.")));
-        let r = do_library_check(&Fixed(vec![answer(vec![Finding::new(Severity::Warn, "w", "x")])])).await.unwrap();
+        let r = do_library_check(&Fixed(vec![answer(vec![Finding::new(Severity::Warn, "w", "x")])]), &line).await.unwrap();
         assert_eq!((r.ok, r.detail.as_deref()), (true, Some("1 Blu-ray checked, none has a problem.")));
-        let r = do_library_check(&Fixed(vec![answer(vec![]), answer(vec![fixed]), Err(Problem::new(422, "X", "t", "can't read"))]))
+        let r = do_library_check(&Fixed(vec![answer(vec![]), answer(vec![fixed]), Err(Problem::new(422, "X", "t", "can't read"))]), &line)
             .await
             .unwrap();
         assert!(!r.ok);
@@ -897,9 +962,34 @@ mod disc_check {
         let fs: Arc<dyn witty_disc_fs::DiscFs> = Arc::from(witty_disc_fs::open_path(dir.path()).unwrap());
         let seen = Arc::new(Mutex::new(Vec::new()));
         let s2 = seen.clone();
-        let a = check_fs(fs, &DiscOptions::default(), move |f, _| s2.lock().unwrap().push(f));
+        let a = check_fs(fs, &DiscOptions::default(), None, move |f, _| s2.lock().unwrap().push(f));
         assert!(a.ok && !a.scrambled && a.findings.len() > 3, "{a:?}");
         assert!(seen.lock().unwrap().windows(2).all(|w| w[0] <= w[1]), "progress only goes forward");
+    }
+
+    /// Asked for, the check reads every sector last, with the shared scan and the Blu-ray stream framing.
+    #[test]
+    fn a_damage_check_reads_the_whole_disc_last() {
+        let (s, _) = synth::small_disc(5);
+        let dir = s.write_folder();
+        let fs: Arc<dyn witty_disc_fs::DiscFs> = Arc::from(witty_disc_fs::open_path(dir.path()).unwrap());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let s2 = seen.clone();
+        let mut o = DiscOptions::default();
+        let from = crate::check::bar(&mut o, true);
+        let plain = check_fs(fs.clone(), &o, None, |_, _| {});
+        let a = check_fs(fs, &o, Some((from, &NoRest)), move |f, note| s2.lock().unwrap().push((f, note.to_owned())));
+        assert_eq!(a.findings[..plain.findings.len()], plain.findings[..], "the scan comes after the rest");
+        let scan = &a.findings[plain.findings.len()..];
+        assert!(!scan.is_empty(), "{a:?}");
+        let seen = seen.lock().unwrap();
+        let at = seen.iter().position(|(_, n)| n == "Reading the whole disc to look for damage").expect("the scan's step");
+        assert_eq!(seen[at].0, crate::check::CRAWL_FROM);
+        assert!(seen.windows(2).all(|w| w[0].0 <= w[1].0), "progress only goes forward");
+        // With the crawl, the scan comes after it on the bar.
+        let mut o = DiscOptions { crawl: true, ..Default::default() };
+        assert_eq!(crate::check::bar(&mut o, true), crate::check::DAMAGE_AFTER_CRAWL);
+        assert_eq!((o.from, o.to), (crate::check::CRAWL_FROM, crate::check::DAMAGE_AFTER_CRAWL));
     }
 
     #[test]
@@ -995,23 +1085,27 @@ fn describe_sets_a_blurays_play_route() {
             std::future::ready(answer)
         }
     };
+    let none = |_: String| std::future::ready(Ok::<_, Problem>(String::new()));
     let d = |item: &str, kind: &str| Describe { item: item.into(), library: "films".into(), kind: kind.into() };
     for kind in ["bluray-iso", "bluray-folder"] {
-        let got = rt.block_on(crate::scan::describe(&d("7", kind), set(Ok(()))));
+        let got = rt.block_on(crate::scan::describe(&d("7", kind), none, set(Ok(()))));
         assert_eq!(got.unwrap(), witty::module::Described::default());
     }
     let refused = Problem { status: 409, code: "WM4009".into(), ..Default::default() };
-    assert!(rt.block_on(crate::scan::describe(&d("8", "bluray-iso"), set(Err(refused)))).is_ok());
+    assert!(rt.block_on(crate::scan::describe(&d("8", "bluray-iso"), none, set(Err(refused)))).is_ok());
     let broken = Problem { status: 503, code: "WM5000".into(), ..Default::default() };
-    assert!(rt.block_on(crate::scan::describe(&d("10", "bluray-iso"), set(Err(broken)))).is_err(), "the host failing is an error");
-    rt.block_on(crate::scan::describe(&d("9", "dvd-iso"), set(Ok(())))).unwrap();
-    rt.block_on(crate::scan::describe(&d("../x", "bluray-iso"), set(Ok(())))).unwrap();
+    assert!(rt.block_on(crate::scan::describe(&d("10", "bluray-iso"), none, set(Err(broken)))).is_err(), "the host failing is an error");
+    rt.block_on(crate::scan::describe(&d("9", "dvd-iso"), none, set(Ok(())))).unwrap();
+    rt.block_on(crate::scan::describe(&d("../x", "bluray-iso"), none, set(Ok(())))).unwrap();
+    // The disc's saved settings make the route's query.
+    let saved = |_: String| std::future::ready(Ok::<_, Problem>("mode=title&fx=off".to_owned()));
+    rt.block_on(crate::scan::describe(&d("11", "bluray-iso"), saved, set(Ok(())))).unwrap();
     let asked = asked.into_inner().unwrap();
     let route = "/play/disc/wittybluray/";
-    assert_eq!(
-        asked,
-        [("7", "bluray-iso"), ("7", "bluray-folder"), ("8", ""), ("10", "")].map(|(i, _)| (i.to_owned(), format!("{route}{i}")))
-    );
+    let mut want: Vec<(String, String)> =
+        [("7", "bluray-iso"), ("7", "bluray-folder"), ("8", ""), ("10", "")].map(|(i, _)| (i.to_owned(), format!("{route}{i}"))).into();
+    want.push(("11".into(), format!("{route}11?mode=title&fx=off")));
+    assert_eq!(asked, want);
     let m: Value = serde_json::from_slice(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../witty.json")).unwrap()).unwrap();
     assert_eq!(m["extends"]["scan"]["describe"], true);
     assert!(m["extends"]["scan"].get("identify").is_none(), "the host keeps claiming disc items");
@@ -1033,7 +1127,7 @@ fn describe_on_the_host_sets_or_leaves_the_play_route() {
         o.item_files(id, "films", "bluray-folder", "A disc", vec![("BDMV/index.bdmv".into(), b"INDX0200".to_vec())])
     };
     let o = witty_host::Options::new(&root, c.manifest.unwrap(), c.routes, Default::default());
-    let o = disc(disc(o, "item-7"), "item-8").described(&["item-7", "item-8"]).play_route_by("item-8", "other", "/play/disc/other/item-8");
+    let o = disc(disc(o, "7"), "8").described(&["7", "8"]).play_route_by("8", "other", "/play/disc/other/8");
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
     rt.block_on(async {
         let h = witty_host::WittyHost::start(o).unwrap();
@@ -1042,15 +1136,20 @@ fn describe_on_the_host_sets_or_leaves_the_play_route() {
         let describe = async |id: &str| {
             let d = Describe { item: id.into(), library: "films".into(), kind: "bluray-folder".into() };
             let c = c.clone();
-            crate::scan::describe(&d, |item, route| async move { c.set_play_route(&item, &witty::host::PlayRoute { route }).await }).await
+            crate::scan::describe(
+                &d,
+                |_| async { Ok(String::new()) },
+                |item, route| async move { c.set_play_route(&item, &witty::host::PlayRoute { route }).await },
+            )
+            .await
         };
         let shown = async |id: &str| c.get_item(id, &GetItemParams::default()).await.unwrap().play_route;
-        describe("item-7").await.unwrap();
-        assert_eq!(shown("item-7").await.as_deref(), Some("/play/disc/wittybluray/item-7"));
-        let p = c.set_play_route("item-8", &witty::host::PlayRoute { route: "/play/disc/wittybluray/item-8".into() }).await.unwrap_err();
+        describe("7").await.unwrap();
+        assert_eq!(shown("7").await.as_deref(), Some("/play/disc/wittybluray/7"));
+        let p = c.set_play_route("8", &witty::host::PlayRoute { route: "/play/disc/wittybluray/8".into() }).await.unwrap_err();
         assert_eq!((p.status, p.code.as_str()), (403, "WM4009"), "the host refuses it");
-        describe("item-8").await.expect("a refusal is not an error");
-        assert_eq!(shown("item-8").await.as_deref(), Some("/play/disc/other/item-8"), "the other module's link stays");
+        describe("8").await.expect("a refusal is not an error");
+        assert_eq!(shown("8").await.as_deref(), Some("/play/disc/other/8"), "the other module's link stays");
         h.stop().await;
     });
 }

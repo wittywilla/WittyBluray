@@ -9,6 +9,11 @@
 //!   can take minutes, is the last part of the bar.
 //! - the host's diagnostics ask the `disc` check (`extends.checks`, `runCheck`): it checks the Blu-rays of the
 //!   library, a few at a time, and says whether any of them has a problem.
+//!
+//! Asked for, a check also reads every sector (`damage`), with the scan disc modules share
+//! (`witty_disc_check`) and its Blu-ray part, the stream files' framing. Checks wait in one [`LINE`]: one
+//! at a time, eight waiting, and the next is answered 429. While the host is busy the line makes a
+//! running scan rest after each read, so playback keeps most of the disk.
 
 use crate::{
     host::{Server, Who},
@@ -20,6 +25,12 @@ use serde::{Deserialize, Serialize};
 use std::{future::Future, sync::Arc};
 use witty::{Cx, Problem, host::Item, module::CheckResult};
 use witty_bluray::diagnose::{self, Collector, DiscOptions, Finding, Severity};
+use witty_disc_check::{DamageOptions, Line, LineError, M2ts, Rest};
+
+/// The line every check of this process waits in.
+pub static LINE: Line = Line::new();
+/// Where the damage scan starts on the progress bar when the crawl comes before it.
+pub const DAMAGE_AFTER_CRAWL: f64 = 0.6;
 
 /// How many of the library's discs the host's `disc` check looks at.
 pub const MOST_DISCS: usize = 20;
@@ -33,6 +44,9 @@ pub struct CheckBody {
     /// Press every menu button (can take minutes).
     #[serde(default)]
     pub crawl: bool,
+    /// Read every sector to look for damage (can take as long as copying the disc).
+    #[serde(default)]
+    pub damage: bool,
     /// The job's run, to report progress to.
     #[serde(default)]
     pub run: Option<String>,
@@ -59,7 +73,13 @@ pub fn is_ok(f: &[Finding]) -> bool {
 /// What checks a disc, as the module uses it.
 pub trait Checks: Send + Sync {
     /// Checks the disc of an item. Progress goes to the job `run` when there is one.
-    fn check(&self, item: &Item, o: DiscOptions, run: Option<String>) -> impl Future<Output = Result<CheckAnswer, Problem>> + Send;
+    fn check(
+        &self,
+        item: &Item,
+        o: DiscOptions,
+        damage: bool,
+        run: Option<String>,
+    ) -> impl Future<Output = Result<CheckAnswer, Problem>> + Send;
     /// The Blu-rays of the library, as the person asking may see them.
     fn discs(&self) -> impl Future<Output = Result<Vec<Item>, Problem>> + Send;
 }
@@ -67,16 +87,72 @@ pub trait Checks: Send + Sync {
 /// The checks of this process.
 pub struct Real<'a>(pub &'a Cx);
 
-/// Checks a disc's files (blocking), reporting to the job.
-pub fn check_fs(fs: Arc<dyn witty_disc_fs::DiscFs>, o: &DiscOptions, progress: impl Fn(f64, &str) + Send + Sync + 'static) -> CheckAnswer {
+/// Checks a disc's files (blocking), reporting to the job. With `damage`, every sector is read last, from
+/// `damage_from` on the progress bar, resting as `rest` says.
+pub fn check_fs(
+    fs: Arc<dyn witty_disc_fs::DiscFs>,
+    o: &DiscOptions,
+    damage: Option<(f64, &dyn Rest)>,
+    progress: impl Fn(f64, &str) + Send + Sync + 'static,
+) -> CheckAnswer {
     let job = Collector::with_progress(progress);
-    let out = diagnose::check(&job, fs, o);
+    let out = diagnose::check(&job, fs.clone(), o);
+    if let Some((from, rest)) = damage
+        && !diagnose::Job::stopped(&job)
+    {
+        let o = DamageOptions { from, where_fn: Some(&out.where_fn), scrambled: out.scrambled, formats: vec![Box::new(M2ts::new())] };
+        witty_disc_check::scan_damage(&Shared(&job), rest, fs.as_ref(), o);
+    }
     let findings = job.findings();
     CheckAnswer { ok: is_ok(&findings), scrambled: out.scrambled, label: job.label(), findings }
 }
 
+/// The shared scan's reports, told to this check's job.
+struct Shared<'a>(&'a Collector);
+
+impl witty_disc_check::Job for Shared<'_> {
+    fn step(&self, phase: &str, fraction: f64) {
+        diagnose::Job::step(self.0, phase, fraction);
+    }
+    fn progress(&self, fraction: f64) {
+        diagnose::Job::progress(self.0, fraction);
+    }
+    fn add(&self, f: witty_disc_check::Finding) {
+        let severity = match f.severity {
+            witty_disc_check::Severity::Ok => Severity::Ok,
+            witty_disc_check::Severity::Info => Severity::Info,
+            witty_disc_check::Severity::Warn => Severity::Warn,
+            witty_disc_check::Severity::Problem => Severity::Problem,
+        };
+        diagnose::Job::add(self.0, Finding { severity, title: f.title, what: f.what, fix: f.fix, details: f.details, more: f.more });
+    }
+    fn stopped(&self) -> bool {
+        diagnose::Job::stopped(self.0)
+    }
+}
+
+/// Where the parts of a check go on the progress bar: the crawl, then the damage scan.
+pub fn bar(o: &mut DiscOptions, damage: bool) -> f64 {
+    if o.crawl {
+        (o.from, o.to) = (CRAWL_FROM, if damage { DAMAGE_AFTER_CRAWL } else { 1.0 });
+        DAMAGE_AFTER_CRAWL
+    } else {
+        CRAWL_FROM
+    }
+}
+
+/// A check's turn in the line, or why there is none.
+pub async fn turn(line: &Line) -> Result<witty_disc_check::Turn<'_>, Problem> {
+    line.turn().await.map_err(|e| match e {
+        LineError::Full => {
+            Problem::new(429, "WB0429", "Too many disc checks are waiting", e.to_string()).fix("Try again when the others are done.")
+        }
+        LineError::Closed => Problem::new(503, "WB0503", "The module is stopping", e.to_string()).fix("Try again in a moment."),
+    })
+}
+
 impl Checks for Real<'_> {
-    async fn check(&self, item: &Item, mut o: DiscOptions, run: Option<String>) -> Result<CheckAnswer, Problem> {
+    async fn check(&self, item: &Item, mut o: DiscOptions, damage: bool, run: Option<String>) -> Result<CheckAnswer, Problem> {
         let host = self.0.host().clone();
         let cx = self.0.clone();
         let rt = tokio::runtime::Handle::current();
@@ -86,9 +162,7 @@ impl Checks for Real<'_> {
             let p = Prefs::from_settings(&s);
             (o.bdj, o.java) = (p.bdj, p.java_path);
         }
-        if o.crawl {
-            (o.from, o.to) = (CRAWL_FROM, 1.0);
-        }
+        let from = bar(&mut o, damage);
         tokio::task::spawn_blocking(move || {
             let fs: Arc<dyn witty_disc_fs::DiscFs> = Arc::from(reader::open_item(&host, &rt, &it).map_err(unreadable)?);
             let progress = move |done: f64, note: &str| {
@@ -98,7 +172,7 @@ impl Checks for Real<'_> {
                     let _ = rt.block_on(cx.progress(&r, done, note));
                 }
             };
-            Ok(check_fs(fs, &o, progress))
+            Ok(check_fs(fs, &o, damage.then_some((from, &LINE as &dyn Rest)), progress))
         })
         .await
         .map_err(|e| unreadable(format!("the check stopped: {e}")))?
@@ -123,8 +197,14 @@ fn unreadable(e: impl std::fmt::Display) -> Problem {
     Problem::new(422, "WB0422", "This disc can't be read", e.to_string())
 }
 
-/// POST /discs/{item}/check: checks one disc. Administrators only.
-pub async fn do_check<S: Server, K: Checks>(s: &S, k: &K, id: &str, body: CheckBody) -> Result<witty::web::Json<CheckAnswer>, Problem> {
+/// POST /discs/{item}/check: checks one disc, in its turn. Administrators only.
+pub async fn do_check<S: Server, K: Checks>(
+    s: &S,
+    k: &K,
+    line: &Line,
+    id: &str,
+    body: CheckBody,
+) -> Result<witty::web::Json<CheckAnswer>, Problem> {
     match s.who() {
         Some(Who { admin: true, .. }) => {}
         Some(_) => {
@@ -136,21 +216,23 @@ pub async fn do_check<S: Server, K: Checks>(s: &S, k: &K, id: &str, body: CheckB
     }
     let item = crate::routes::disc(s, id).await?;
     let o = DiscOptions { crawl: body.crawl, ..Default::default() };
-    Ok(witty::web::Json(k.check(&item, o, body.run).await?))
+    let _turn = turn(line).await?;
+    Ok(witty::web::Json(k.check(&item, o, body.damage, body.run).await?))
 }
 
-/// The host's `disc` check: the library's Blu-rays, each checked without pressing buttons. It says ok when none has a
-/// problem, and otherwise which discs and what is wrong with them.
-pub async fn do_library_check<K: Checks>(k: &K) -> Result<CheckResult, Problem> {
+/// The host's `disc` check: the library's Blu-rays, each checked without pressing buttons, as one turn in the
+/// line. It says ok when none has a problem, and otherwise which discs and what is wrong with them.
+pub async fn do_library_check<K: Checks>(k: &K, line: &Line) -> Result<CheckResult, Problem> {
     let discs = k.discs().await?;
     if discs.is_empty() {
         return Ok(CheckResult { ok: true, detail: Some("The library has no Blu-rays to check.".into()), fix: None });
     }
+    let _turn = turn(line).await?;
     let mut lines = Vec::new();
     let mut fix = None;
     for item in &discs {
         // A disc that can't be read at all is a finding of its own, not the end of the check.
-        let a = match k.check(item, DiscOptions::default(), None).await {
+        let a = match k.check(item, DiscOptions::default(), false, None).await {
             Ok(a) => a,
             Err(p) => {
                 lines.push(format!("{}: {}", item.title, p.detail));
@@ -179,9 +261,9 @@ pub(crate) async fn post_check(
     body: witty::web::Body,
 ) -> Result<witty::web::Json<CheckAnswer>, Problem> {
     let b = read_json::<CheckBody>(body, SMALL_BODY, "a JSON body").await?.unwrap_or_default();
-    do_check(&crate::host::CxServer(&cx), &Real(&cx), &id, b).await
+    do_check(&crate::host::CxServer(&cx), &Real(&cx), &LINE, &id, b).await
 }
 
 pub(crate) async fn run_library_check(cx: Cx) -> Result<CheckResult, Problem> {
-    do_library_check(&Real(&cx)).await
+    do_library_check(&Real(&cx), &LINE).await
 }

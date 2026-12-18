@@ -7,7 +7,8 @@ engine's check), `crates/wittybluray/src/check.rs` (the module's use of it), and
 
 The check is pure logic over a disc, so it lives in the engine as `witty_bluray::diagnose`, as WittyDVD's does. The module
 offers it two ways, as WittyDVD does (`check.rs`): `POST /discs/{item}/check` (`checkDisc`, administrators, body
-`{crawl, run}`; a `run` is told the progress, and the crawl takes the part of the bar from 0.25 to 1) and the host's
+`{crawl, damage, run}`; a `run` is told the progress, the crawl takes the part of the bar from 0.25, and the damage scan
+comes last, from 0.25 or after the crawl at 0.6) and the host's
 `disc` check (`witty.json` `extends.checks`, `runCheck`), which checks up to 20 of the library's Blu-rays and says whether any
 has a problem. Both are new routes in `api.json` and `witty.json`; the Go Blu-ray API had neither (the old server called the
 helper's `diagnose` call itself).
@@ -41,6 +42,12 @@ the_hosts_disc_check_says_which_discs_have_problems, a_real_disc_is_checked_thro
   looking at its shape; Rust errors carry no path type.
 - A crash in the engine is caught with `catch_unwind` (Go's `recover`), in `engine` and in a button press.
 - The crawl's clock is `DiscOptions::crawl_budget` (default 10 minutes) and `Job::stopped` (Go: a context).
+- "Read everything" (the old server's `internal/diagnose` damage scan) is WittyDisc's shared `witty_disc_check::scan_damage`,
+  with its `M2ts` format (the sync byte of each 192-byte packet), told to the check's job and given the check's
+  `where_fn`. Checks wait in `witty_disc_check::Line` (Go: `job.go`): one at a time, 8 waiting, the next answered 429
+  `WB0429`; the library check is one turn. `Line::set_busy` makes a running scan rest after each read (tests
+  `a_damage_check_reads_the_whole_disc_last`, `disc_checks_run_one_at_a_time`, `a_check_past_a_full_line_is_answered_429`,
+  `the_body_asks_for_the_damage_scan`).
 - The BD-J finding reads "Java was found" with `Java::find`; it does not run Java, as in Go. `DiscOptions` has `bdj`/`java`
   (the module fills them from its settings) and `second_opinion` (only honoured by a build with the `libbluray` feature).
 - A disc whose feature clip is gone is a Warn, not a Problem: the feature is picked among readable playlists, so the

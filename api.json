@@ -885,7 +885,7 @@
       "post": {
         "operationId": "checkDisc",
         "summary": "Checks the disc and says everything found. Administrators only.",
-        "description": "Body up to 4 KB. The disc's structure, the playlists and clips against their stream files, the ranking, whether the video is encrypted, what a disc's Java menus need and, when asked, a menu crawl. A job's run is told how far the check is. Nothing is decrypted and no Java is run.",
+        "description": "Body up to 4 KB. The disc's structure, the playlists and clips against their stream files, the ranking, whether the video is encrypted, what a disc's Java menus need and, when asked, a menu crawl and a read of every sector. One check runs at a time and a few wait; past that the answer is 429. A job's run is told how far the check is. Nothing is decrypted and no Java is run.",
         "x-witty-auth": "admin",
         "parameters": [
           {
@@ -933,6 +933,9 @@
             "$ref": "#/components/responses/Problem"
           },
           "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
             "$ref": "#/components/responses/Problem"
           }
         }
@@ -2100,6 +2103,10 @@
           "crawl": {
             "type": "boolean",
             "description": "Press every menu button; this can take minutes."
+          },
+          "damage": {
+            "type": "boolean",
+            "description": "Read every sector to look for damage; this can take as long as copying the disc."
           },
           "run": {
             "type": "string",

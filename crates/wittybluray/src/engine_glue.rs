@@ -436,8 +436,8 @@ pub fn analyze(fs: Box<dyn DiscFs>, title: &str, second: bool) -> Result<DiscInf
 }
 
 /// What the module tells `witty-disc-routes`: its discs, its engine's opener, how its settings become a
-/// session's preferences, how a playlist's bytes become a stream, and the limits (16 open, 4 per account, a disc
-/// left alone for 30 minutes is closed).
+/// session's preferences, how a playlist's bytes become a stream, the limits (16 open, 4 per account, a disc
+/// left alone for 30 minutes is closed), and that a disc's saved settings set its play route again.
 pub fn disc_config() -> witty_disc_routes::Config {
     witty_disc_routes::Config {
         module: "wittybluray",
@@ -448,6 +448,8 @@ pub fn disc_config() -> witty_disc_routes::Config {
         // The names an administrator gave, from the store this module and the disc-names view share.
         labels: witty_disc_routes::StoredLabels::shared(),
         limits: witty_disc_routes::Limits::default(),
+        // A saved setting reaches the item's play route at once, not at the next scan.
+        settings_saved: Some(Arc::new(|cx, item, _| Box::pin(async move { crate::scan::route_again(&cx, &item).await }))),
     }
 }
 
