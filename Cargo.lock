@@ -249,7 +249,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e7c1832837b905bbfb5101e07cc24c8deddf52f93225eee6ead5f4d63d53ddcb"
 dependencies = [
  "const-oid",
- "pem-rfc7468",
  "zeroize",
 ]
 
@@ -765,15 +764,6 @@ name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
-
-[[package]]
-name = "pem-rfc7468"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "88b39c9bfcfc231068454382784bb460aae594343fb030d46e9f50a645418412"
-dependencies = [
- "base64ct",
-]
 
 [[package]]
 name = "percent-encoding"
@@ -1689,7 +1679,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 [[package]]
 name = "witty"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=1592897#15928971f6e63b1f5f53f42f61cbb911db09496f"
+source = "git+https://github.com/wittywilla/WittyModule?rev=6c277c9#6c277c91c5b1ae5813da44e1c5547f1154287269"
 dependencies = [
  "axum",
  "base64",
@@ -1708,7 +1698,7 @@ dependencies = [
 [[package]]
 name = "witty-api"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=1592897#15928971f6e63b1f5f53f42f61cbb911db09496f"
+source = "git+https://github.com/wittywilla/WittyModule?rev=6c277c9#6c277c91c5b1ae5813da44e1c5547f1154287269"
 dependencies = [
  "axum",
  "base64",
@@ -1744,7 +1734,7 @@ dependencies = [
 [[package]]
 name = "witty-diag"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=1592897#15928971f6e63b1f5f53f42f61cbb911db09496f"
+source = "git+https://github.com/wittywilla/WittyModule?rev=6c277c9#6c277c91c5b1ae5813da44e1c5547f1154287269"
 dependencies = [
  "serde",
  "serde_json",
@@ -1753,7 +1743,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-check"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=a21ed5b#a21ed5bddf0b0ec8f164d68321f84c028d61610a"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=77f96e3#77f96e34136cb9f79c39ed0f7ce9bbc3fcffb882"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -1764,7 +1754,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-fs"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=a21ed5b#a21ed5bddf0b0ec8f164d68321f84c028d61610a"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=77f96e3#77f96e34136cb9f79c39ed0f7ce9bbc3fcffb882"
 dependencies = [
  "witty-isofs",
 ]
@@ -1772,7 +1762,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-routes"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=a21ed5b#a21ed5bddf0b0ec8f164d68321f84c028d61610a"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=77f96e3#77f96e34136cb9f79c39ed0f7ce9bbc3fcffb882"
 dependencies = [
  "getrandom 0.4.4",
  "http-body-util",
@@ -1787,7 +1777,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-session"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=a21ed5b#a21ed5bddf0b0ec8f164d68321f84c028d61610a"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=77f96e3#77f96e34136cb9f79c39ed0f7ce9bbc3fcffb882"
 dependencies = [
  "serde",
  "serde_json",
@@ -1798,7 +1788,7 @@ dependencies = [
 [[package]]
 name = "witty-doc"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=1592897#15928971f6e63b1f5f53f42f61cbb911db09496f"
+source = "git+https://github.com/wittywilla/WittyModule?rev=6c277c9#6c277c91c5b1ae5813da44e1c5547f1154287269"
 dependencies = [
  "serde_json",
 ]
@@ -1806,7 +1796,7 @@ dependencies = [
 [[package]]
 name = "witty-host"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=1592897#15928971f6e63b1f5f53f42f61cbb911db09496f"
+source = "git+https://github.com/wittywilla/WittyModule?rev=6c277c9#6c277c91c5b1ae5813da44e1c5547f1154287269"
 dependencies = [
  "axum",
  "jiff",
@@ -1827,11 +1817,12 @@ dependencies = [
 [[package]]
 name = "witty-hostkit"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=1592897#15928971f6e63b1f5f53f42f61cbb911db09496f"
+source = "git+https://github.com/wittywilla/WittyModule?rev=6c277c9#6c277c91c5b1ae5813da44e1c5547f1154287269"
 dependencies = [
  "axum",
  "base64",
  "ed25519-dalek",
+ "flate2",
  "futures-util",
  "getrandom 0.3.4",
  "hmac",
@@ -1860,7 +1851,7 @@ dependencies = [
 [[package]]
 name = "witty-isofs"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=a21ed5b#a21ed5bddf0b0ec8f164d68321f84c028d61610a"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=77f96e3#77f96e34136cb9f79c39ed0f7ce9bbc3fcffb882"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -1869,7 +1860,7 @@ dependencies = [
 [[package]]
 name = "witty-manifest"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=1592897#15928971f6e63b1f5f53f42f61cbb911db09496f"
+source = "git+https://github.com/wittywilla/WittyModule?rev=6c277c9#6c277c91c5b1ae5813da44e1c5547f1154287269"
 dependencies = [
  "regex-lite",
  "semver",
@@ -1883,7 +1874,7 @@ dependencies = [
 [[package]]
 name = "witty-schemas"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=1592897#15928971f6e63b1f5f53f42f61cbb911db09496f"
+source = "git+https://github.com/wittywilla/WittyModule?rev=6c277c9#6c277c91c5b1ae5813da44e1c5547f1154287269"
 dependencies = [
  "regex-lite",
  "serde_json",
@@ -1966,7 +1957,6 @@ dependencies = [
  "typed-path",
  "windows-sys",
  "zeroize",
- "zopfli",
 ]
 
 [[package]]
@@ -1980,15 +1970,3 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
-
-[[package]]
-name = "zopfli"
-version = "0.8.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aaf7fc5d30c28483d93805c4a5e12b05bbb52407fa67c5f8bd552374cd01fb11"
-dependencies = [
- "bumpalo",
- "crc32fast",
- "log",
- "simd-adler32",
-]
