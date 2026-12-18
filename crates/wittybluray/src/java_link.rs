@@ -29,9 +29,15 @@ const OPEN_WITHIN: Duration = Duration::from_secs(30);
 /// links from its own threads, outside any request.
 static HOST: OnceLock<(HostClient, tokio::runtime::Handle)> = OnceLock::new();
 
-/// Keeps the main process's client of the host for [`SocketLink`]. Called once, as the process starts.
+/// Keeps the main process's client of the host for [`SocketLink`] and the libbluray link. Called once, as the process starts.
 pub fn remember_host(cx: &Cx) {
     let _ = HOST.set((cx.host_as_module().clone(), tokio::runtime::Handle::current()));
+}
+
+/// The main process's client of the host and its runtime, once it has started: for the engine's threads,
+/// which ask the other processes outside any request.
+pub fn main_host() -> Option<(HostClient, tokio::runtime::Handle)> {
+    HOST.get().cloned()
 }
 
 /// What is sent on a socket, in order.

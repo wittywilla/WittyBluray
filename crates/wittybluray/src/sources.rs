@@ -63,6 +63,10 @@ pub async fn answer<S: Server, E: Engine>(s: &S, e: &E, source: &str, req: &Sour
     if let Some(c) = &choice {
         info = info.with_main(c.ttn);
     }
+    // An administrator's "Why this playlist" says whether libbluray can be asked to compare, or why not.
+    if source == "wittybluray.why" && who.admin {
+        info.second = crate::routes::second_state(e, info.scrambled).await;
+    }
     let labels = store::labels(s, &id).await?;
     if let Some(p) = info.page.as_mut() {
         labels.apply(p);

@@ -2,7 +2,8 @@
 // Copyright (C) 2026 WittyWilla and contributors
 
 //! The module's settings (`settings.json`), as the disc sessions use them. The region, the age, the country, the
-//! three languages (a person's own: `x-witty-scope: person`), whether a disc's Java menus run and which Java.
+//! three languages (a person's own: `x-witty-scope: person`), whether a disc's Java menus run and which Java,
+//! and whether a libbluray is asked for a second opinion.
 //! Quality, maximum height, audio codec and the picture's shape are the host's transcoder's, and how a viewer
 //! likes to start a disc is the app's, not the module's.
 
@@ -31,6 +32,8 @@ pub struct Prefs {
     pub java_path: String,
     /// Cheaper picture handling.
     pub low_power: bool,
+    /// Ask a libbluray the owner installed for a second opinion (`blurayLibbluray`).
+    pub libbluray: bool,
 }
 
 impl Default for Prefs {
@@ -45,6 +48,7 @@ impl Default for Prefs {
             bdj: false,
             java_path: String::new(),
             low_power: false,
+            libbluray: false,
         }
     }
 }
@@ -81,6 +85,7 @@ impl Prefs {
             bdj: v.get("bdjEnabled").and_then(Value::as_bool).unwrap_or(false),
             java_path: v.get("javaPath").and_then(Value::as_str).map(|s| s.trim().chars().take(1024).collect()).unwrap_or_default(),
             low_power: v.get("lowPower").and_then(Value::as_bool).unwrap_or(false),
+            libbluray: v.get("blurayLibbluray").and_then(Value::as_bool).unwrap_or(false),
         }
     }
 

@@ -366,12 +366,25 @@ impl Rows<'_> {
         if self.who.admin {
             let r = set(row("rank", "Rank again"), "subtitle", json!("Work out which playlist is the film again"));
             out.push(set(set(r, "icon", json!("sparkles")), "action", self.command("rank", None)));
-            // A libbluray the server could ask for a second opinion (a module can't load one, so only when told).
+            // A libbluray the owner installed, asked for a second opinion when the setting is on, the disc isn't
+            // encrypted and one can be asked; otherwise the row says why not.
             let st = &self.info.second;
             if !self.info.scrambled && st.enabled && st.available {
                 let r = set(row("compare", "Compare with libbluray"), "icon", json!("check"));
                 let r = set(r, "subtitle", json!(join_words(&[&format!("libbluray {}", st.version), "on this server"])));
                 out.push(set(r, "action", self.command("compare", None)));
+            } else {
+                let why = if self.info.scrambled {
+                    crate::libbluray_link::ENCRYPTED
+                } else if !st.enabled {
+                    crate::libbluray_link::OFF
+                } else if st.reason.is_empty() {
+                    "libbluray can't be asked"
+                } else {
+                    st.reason.as_str()
+                };
+                let r = set(row("compare", "No comparison with libbluray"), "icon", json!("info"));
+                out.push(set(r, "subtitle", json!(why)));
             }
         }
         if rk.decoys > 0 {

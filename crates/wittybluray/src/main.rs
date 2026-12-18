@@ -12,6 +12,7 @@ mod disckey;
 mod engine_glue;
 mod host;
 mod java_link;
+mod libbluray_link;
 mod model;
 mod prefs;
 mod reader;
@@ -61,6 +62,10 @@ async fn main() -> std::process::ExitCode {
     if std::env::var(witty::env::PROCESS).is_ok_and(|p| p == "bdj") {
         return java_link::run_bdj().await;
     }
+    // The third asks a libbluray the owner installed for a second opinion, and nothing else.
+    if std::env::var(witty::env::PROCESS).is_ok_and(|p| p == libbluray_link::PROCESS) {
+        return libbluray_link::run_libbluray().await;
+    }
     let mut module = witty::Module::new()
         .start(|cx| async move {
             java_link::remember_host(&cx);
@@ -68,9 +73,10 @@ async fn main() -> std::process::ExitCode {
             if let Ok(a) = cx.host().get_activity().await {
                 check::LINE.set_busy(a.playing > 0);
             }
-            // The program files of sessions a process that ended left behind.
+            // The program files and navigation files of sessions a process that ended left behind.
             if let Some(d) = witty::data() {
                 let _ = tokio::fs::remove_dir_all(d.join("bdj").join("sessions")).await;
+                libbluray_link::clean(&d).await;
             }
             Ok(())
         })

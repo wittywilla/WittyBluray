@@ -47,7 +47,11 @@ async fn saving_a_discs_settings_sets_its_play_route_again() {
     let c = witty_manifest::check(&root(), None);
     assert!(c.found.is_empty(), "{}", c.found.iter().map(ToString::to_string).collect::<String>());
     let exe = env!("CARGO_BIN_EXE_wittybluray").to_owned();
-    let commands = BTreeMap::from([("main".to_owned(), vec![exe.clone()]), ("bdj".to_owned(), vec![exe])]);
+    let commands = BTreeMap::from([
+        ("main".to_owned(), vec![exe.clone()]),
+        ("bdj".to_owned(), vec![exe.clone()]),
+        ("libbluray".to_owned(), vec![exe]),
+    ]);
     let jar = std::fs::read(root().join("bdj/testdata/00000.jar")).expect("the test application");
     let files: Vec<(String, Vec<u8>)> = synth::bdj_disc_files(jar, synth::bdjo("t.TestXlet", &["hello world"])).into_iter().collect();
     let o = Options::new(&root(), c.manifest.unwrap(), c.routes, commands)

@@ -9,6 +9,7 @@ use crate::{
     disckey::{self, Cache},
     engine_glue::{self, Engine, Want},
     host::{Server, Who},
+    libbluray_link::{self, Ask, Code, ENCRYPTED, MISSING, OFF, PERMISSION, Said},
     model::*,
     prefs::Prefs,
     reader::{Fetch, Reader, open_with},
@@ -125,6 +126,16 @@ impl Fixed {
     }
 }
 
+/// What a libbluray that agrees says, as the ranking keeps it.
+fn agreeing() -> SecondOpinion {
+    SecondOpinion { source: "libbluray 1.3.4".into(), agrees: true, main: 2, ..Default::default() }
+}
+
+/// What the module knows of libbluray when none is installed.
+fn not_installed() -> SecondState {
+    SecondState { reason: MISSING.into(), ..Default::default() }
+}
+
 impl Engine for Fixed {
     async fn disc(&self, _: &Item, want: Want) -> Result<DiscInfo, Problem> {
         Ok(Self::info(want))
@@ -132,9 +143,47 @@ impl Engine for Fixed {
     async fn rank_again(&self, _: &Item, second: bool) -> Result<DiscInfo, Problem> {
         let mut i = Self::info(Want::default());
         if second && let Some(r) = i.rank.as_mut() {
-            r.second_opinion = Some(SecondOpinion { main: -1, note: SECOND_GAP.into(), ..Default::default() });
+            r.second_opinion = Some(agreeing());
         }
         Ok(i)
+    }
+    async fn second_enabled(&self) -> bool {
+        false
+    }
+    async fn second_found(&self, _: bool) -> SecondState {
+        not_installed()
+    }
+}
+
+/// The disc engine of [`Fixed`] with the setting and the library as a test says, and what it was asked.
+struct Asked {
+    enabled: bool,
+    found: SecondState,
+    /// Each `rank_again`'s `second`, and each time the library was looked for.
+    ranked: Mutex<Vec<bool>>,
+    looked: Mutex<usize>,
+}
+
+impl Asked {
+    fn new(enabled: bool, found: SecondState) -> Self {
+        Self { enabled, found, ranked: Mutex::default(), looked: Mutex::default() }
+    }
+}
+
+impl Engine for Asked {
+    async fn disc(&self, i: &Item, want: Want) -> Result<DiscInfo, Problem> {
+        Fixed.disc(i, want).await
+    }
+    async fn rank_again(&self, i: &Item, second: bool) -> Result<DiscInfo, Problem> {
+        self.ranked.lock().unwrap().push(second);
+        Fixed.rank_again(i, second).await
+    }
+    async fn second_enabled(&self) -> bool {
+        self.enabled
+    }
+    async fn second_found(&self, _: bool) -> SecondState {
+        *self.looked.lock().unwrap() += 1;
+        self.found.clone()
     }
 }
 
@@ -147,6 +196,12 @@ impl Engine for Absent {
     }
     async fn rank_again(&self, _: &Item, _: bool) -> Result<DiscInfo, Problem> {
         Err(Problem::new(422, "WB0422", "can't read", "no BDMV"))
+    }
+    async fn second_enabled(&self) -> bool {
+        false
+    }
+    async fn second_found(&self, _: bool) -> SecondState {
+        not_installed()
     }
 }
 
@@ -221,6 +276,12 @@ async fn an_encrypted_disc_is_refused_and_an_unreadable_one_says_so() {
         async fn rank_again(&self, i: &Item, _: bool) -> Result<DiscInfo, Problem> {
             self.disc(i, Want::default()).await
         }
+        async fn second_enabled(&self) -> bool {
+            true
+        }
+        async fn second_found(&self, _: bool) -> SecondState {
+            panic!("libbluray was looked for for an encrypted disc")
+        }
     }
     let s = Fake::as_person(2, false);
     let refused = routes::do_page(&s, &Scrambled, "7").await.unwrap_err();
@@ -228,6 +289,9 @@ async fn an_encrypted_disc_is_refused_and_an_unreadable_one_says_so() {
     assert!(refused.detail.contains("encrypted discs aren't supported"), "{}", refused.detail);
     assert_eq!(routes::do_page(&s, &Absent, "7").await.unwrap_err().status, 422);
     assert!(routes::do_analysis(&s, &Scrambled, "7").await.unwrap().0.protected);
+    // An administrator is told an encrypted disc isn't compared, and libbluray isn't asked.
+    let a = routes::do_analysis(&Fake::as_person(1, true), &Scrambled, "7").await.unwrap().0;
+    assert_eq!(a.second_opinion.map(|s| s.reason).as_deref(), Some(ENCRYPTED));
     // An unreadable disc is an analysis with no ranking, and why.
     let a = routes::do_analysis(&s, &Absent, "7").await.unwrap().0;
     assert!(!a.ranked && a.main == -1 && a.rank.is_none() && a.rank_error.contains("no BDMV"), "{a:?}");
@@ -273,21 +337,94 @@ async fn analysis_and_choice() {
     assert_eq!((kept.ttn, kept.by), (4, 1));
 }
 
-// A second opinion is a gap: the answer says so in words, and compares nothing.
+// BLU-004, SET-145: "Compare with libbluray" asks only when the setting is on; off, the answer says so and
+// libbluray isn't asked.
 #[tokio::test]
-async fn a_second_opinion_is_the_gap_in_words() {
+async fn a_second_opinion_is_asked_only_when_the_setting_is_on() {
     let admin = Fake::as_person(1, true);
-    let a = routes::do_rank(&admin, &Fixed, "7", RankBody { second_opinion: true }).await.unwrap().0;
+    let off = Asked::new(false, not_installed());
+    let a = routes::do_rank(&admin, &off, "7", RankBody { second_opinion: true }).await.unwrap().0;
     let so = a.rank.unwrap().second_opinion.unwrap();
-    assert_eq!((so.source.as_str(), so.agrees, so.main), ("", false, -1));
-    assert!(so.note.contains("can't load libbluray"), "{}", so.note);
-    assert!(so.differences.is_empty());
+    assert_eq!((so.source.as_str(), so.agrees, so.main, so.note.as_str()), ("", false, -1, OFF));
+    assert_eq!(*off.ranked.lock().unwrap(), [false], "ranked again without asking");
     let state = a.second_opinion.unwrap();
-    assert!(!state.enabled && !state.available && state.reason == SECOND_GAP);
+    assert!(!state.enabled && !state.available && state.reason == OFF, "{state:?}");
+    assert_eq!(*off.looked.lock().unwrap(), 0, "the setting is off: libbluray isn't looked for");
+    // On: the ranking asks, and what libbluray said is the ranking's second opinion.
+    let found = SecondState { available: true, version: "1.3.4".into(), ..Default::default() };
+    let on = Asked::new(true, found);
+    let a = routes::do_rank(&admin, &on, "7", RankBody { second_opinion: true }).await.unwrap().0;
+    assert_eq!(*on.ranked.lock().unwrap(), [true]);
+    assert_eq!(a.rank.unwrap().second_opinion, Some(agreeing()));
+    let state = a.second_opinion.unwrap();
+    assert!(state.enabled && state.available && state.version == "1.3.4", "{state:?}");
+    // "Rank again" alone never asks.
+    let a = routes::do_rank(&admin, &on, "7", RankBody::default()).await.unwrap().0;
+    assert!(a.rank.unwrap().second_opinion.is_none());
+    assert_eq!(*on.ranked.lock().unwrap(), [true, false]);
     // Asked for in JSON, as the route's body.
     let b: RankBody = serde_json::from_str(r#"{"secondOpinion": true}"#).unwrap();
     assert!(b.second_opinion);
     assert!(!serde_json::from_str::<RankBody>("{}").unwrap().second_opinion);
+}
+
+// BLU-008, DVD-007, DSC-023: GET /libbluray says whether a libbluray can be asked, for the settings: asked
+// fresh, whether the setting is on or not. Administrators only.
+#[tokio::test]
+async fn the_libbluray_status_is_for_administrators() {
+    let found = SecondState { available: true, version: "1.3.4".into(), ..Default::default() };
+    let e = Asked::new(false, found);
+    let st = routes::do_libbluray(&Fake::as_person(1, true), &e).await.unwrap().0;
+    assert!(!st.enabled && st.available && st.version == "1.3.4" && st.reason.is_empty(), "{st:?}");
+    let v = serde_json::to_value(&st).unwrap();
+    assert_eq!(v, json!({"enabled": false, "available": true, "version": "1.3.4"}));
+    let e = Asked::new(true, SecondState { reason: PERMISSION.into(), ..Default::default() });
+    let st = routes::do_libbluray(&Fake::as_person(1, true), &e).await.unwrap().0;
+    assert!(st.enabled && !st.available && st.reason.contains("needs the libbluray permission"), "{st:?}");
+    assert_eq!(routes::do_libbluray(&Fake::as_person(2, false), &e).await.unwrap_err().status, 403);
+    assert_eq!(routes::do_libbluray(&Fake::default(), &e).await.unwrap_err().status, 401);
+}
+
+// The link between the main process and the libbluray process: one small JSON message each way.
+#[test]
+fn the_libbluray_link_speaks_small_json() {
+    assert_eq!(serde_json::to_value(Ask::Capability).unwrap(), json!({"t": "capability"}));
+    assert_eq!(serde_json::to_value(Ask::Read { dir: "a-1".into() }).unwrap(), json!({"t": "read", "dir": "a-1"}));
+    let cap =
+        Said::Cap(witty_bluray::libbluray::Cap { available: true, version: "1.3.4".into(), path: "/x".into(), reason: String::new() });
+    assert_eq!(serde_json::to_value(&cap).unwrap(), json!({"t": "cap", "available": true, "version": "1.3.4", "path": "/x"}));
+    let no = Said::Failed { why: MISSING.into(), code: Code::Missing };
+    assert_eq!(serde_json::to_value(&no).unwrap(), json!({"t": "failed", "why": MISSING, "code": "missing"}));
+    let info = witty_bluray::libbluray::Info {
+        version: "1.3.4".into(),
+        main: 1,
+        titles: vec![witty_bluray::libbluray::TitleInfo {
+            playlist: 1,
+            duration: 60.0,
+            chapters: 2,
+            angles: 1,
+            chapter_starts: vec![0.0, 30.0],
+            ..Default::default()
+        }],
+    };
+    let said: Said = serde_json::from_str(&libbluray_link::fit(Said::Info(info.clone()))).unwrap();
+    assert_eq!(said, Said::Info(info.clone()));
+    // Too large for one message: the chapters' times go first, then it is a failure, said.
+    let mut big = info;
+    big.titles = (0..10_000)
+        .map(|n| witty_bluray::libbluray::TitleInfo { playlist: n, chapter_starts: vec![1.5; 8], ..Default::default() })
+        .collect();
+    let t = libbluray_link::fit(Said::Info(big));
+    assert!(t.len() <= 1 << 20);
+    match serde_json::from_str::<Said>(&t).unwrap() {
+        Said::Info(i) => assert!(i.titles.iter().all(|t| t.chapter_starts.is_empty())),
+        other => panic!("{other:?}"),
+    }
+    // A session's folder is one the main process names: a disc can't name a path.
+    for bad in ["", "..", "a/b", "a\\b", "x".repeat(65).as_str()] {
+        assert!(!libbluray_link::valid_name(bad), "{bad}");
+    }
+    assert!(libbluray_link::valid_name("18f2a9c-3"));
 }
 
 #[tokio::test]
@@ -603,8 +740,10 @@ fn sources_rows() {
     assert!(why.iter().any(|r| op(r) == "wittybluray.choose" && r["action"]["params"]["ttn"] == 1), "no choose: {why:?}");
     assert!(why.iter().any(|r| op(r) == "wittybluray.rank"), "no rank: {why:?}");
     assert!(why.iter().all(|r| r["action"]["item"].is_null() || r["action"]["item"] == "7"));
-    // No libbluray can be asked in a module, so there is no compare row.
+    // With the setting off there is no compare action; a row says why.
     assert!(!why.iter().any(|r| op(r) == "wittybluray.compare"), "{why:?}");
+    let not = why.iter().find(|r| r["id"] == "compare").expect("a row that says why");
+    assert_eq!((not["title"].as_str(), not["subtitle"].as_str()), (Some("No comparison with libbluray"), Some(OFF)));
     for r in rows_of(&info, &none, None, VIEWER, "wittybluray.why") {
         assert!(r["action"].is_null(), "a viewer's row runs {}", op(&r));
     }
@@ -628,9 +767,10 @@ fn sources_rows() {
     assert!(a.items.len() == 1 && a.next.as_deref() == Some("1") && a.total.is_some_and(|t| t >= 3));
 }
 
+// BLU-015, BLU-072: "Compare with libbluray" is offered to administrators only when the setting is on, the disc
+// isn't encrypted and a libbluray can be asked; otherwise a row says why not, in words.
 #[test]
 fn the_compare_row_is_there_when_a_libbluray_can_be_asked() {
-    // The row is the 0.9 one; a module's state never allows it, but the rows keep it for an engine that can.
     let mut info = Fixed::info(Want { page: true });
     info.second = SecondState { enabled: true, available: true, version: "1.3".into(), reason: String::new() };
     let why = rows_of(&info, &Labels::default(), None, ADMIN, "wittybluray.why");
@@ -640,6 +780,21 @@ fn the_compare_row_is_there_when_a_libbluray_can_be_asked() {
     assert_eq!(compare["action"]["op"], "wittybluray.compare");
     let viewer = rows_of(&info, &Labels::default(), None, VIEWER, "wittybluray.why");
     assert!(!viewer.iter().any(|r| r["id"] == "compare"));
+    let why_not = |info: &DiscInfo| {
+        let why = rows_of(info, &Labels::default(), None, ADMIN, "wittybluray.why");
+        let r = why.iter().find(|r| r["id"] == "compare").expect("a compare row").clone();
+        assert!(r["action"].is_null() && r["title"] == "No comparison with libbluray", "{r}");
+        r["subtitle"].as_str().unwrap().to_owned()
+    };
+    for (reason, said) in [(PERMISSION, "needs the libbluray permission"), (MISSING, "libbluray not installed")] {
+        info.second = SecondState { enabled: true, available: false, version: String::new(), reason: reason.into() };
+        assert!(why_not(&info).contains(said), "{reason}");
+    }
+    info.second = SecondState { enabled: false, available: true, version: "1.3".into(), reason: String::new() };
+    assert_eq!(why_not(&info), OFF);
+    info.second = SecondState { enabled: true, available: true, version: "1.3".into(), reason: String::new() };
+    info.scrambled = true;
+    assert_eq!(why_not(&info), ENCRYPTED);
 }
 
 #[test]
@@ -653,7 +808,7 @@ fn the_copy_says_what_was_mended_and_what_a_second_opinion_said() {
         Issue { severity: "warn".into(), kind: "length".into(), ttn: -1, what: "A clip is shorter than its information says".into() },
     ];
     rk.padded_sectors = 4;
-    rk.second_opinion = Some(SecondOpinion { main: -1, note: SECOND_GAP.into(), ..Default::default() });
+    rk.second_opinion = Some(SecondOpinion { main: -1, note: MISSING.into(), ..Default::default() });
     let none = Labels::default();
     let copy = rows_of(&info, &none, None, VIEWER, "wittybluray.copy");
     let id = |i: usize| copy[i]["id"].as_str().unwrap().to_owned();
@@ -665,7 +820,7 @@ fn the_copy_says_what_was_mended_and_what_a_second_opinion_said() {
     assert_eq!(copy[3]["badges"][0], "Note");
     assert_eq!(copy[4]["title"], "4 unreadable sectors were read as blank");
     assert_eq!(copy[5]["title"], "No second opinion");
-    assert_eq!(copy[5]["subtitle"], SECOND_GAP);
+    assert_eq!(copy[5]["subtitle"], MISSING);
     assert!(copy.iter().all(|r| r["id"] != "diagnose"), "a viewer isn't offered the diagnosis");
     assert_eq!(rows_of(&info, &none, None, ADMIN, "wittybluray.copy").last().unwrap()["route"], "/settings/diagnoser?item=7");
     // Another reader that read the disc.
@@ -723,7 +878,7 @@ fn read(d: &synth::SynDisc) -> (DiscInfo, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     d.write_folder_at(dir.path());
     let fs = witty_disc_fs::open_path(dir.path()).unwrap();
-    (engine_glue::analyze(fs, "Film", false).unwrap(), dir)
+    (engine_glue::analyze(fs, "Film", None).unwrap(), dir)
 }
 
 #[test]
@@ -770,16 +925,47 @@ fn a_real_disc_is_a_page_and_a_ranking() {
     assert_eq!(&again, rank);
 }
 
+// BIM-219, BLU-004: a libbluray's reading of a real disc is weighed in its ranking and kept with it, and the
+// page's rows say what it said; when it couldn't be asked, they say why.
 #[test]
-fn a_second_opinion_of_a_real_disc_is_the_gap() {
+fn a_libblurays_second_opinion_reaches_the_ranking_and_the_rows() {
     let (disc, _) = synth::small_disc(5);
     let dir = tempfile::tempdir().unwrap();
     disc.write_folder_at(dir.path());
-    let asked = engine_glue::analyze(witty_disc_fs::open_path(dir.path()).unwrap(), "Film", true).unwrap();
-    let so = asked.rank.unwrap().second_opinion.unwrap();
-    assert!(so.note.contains("libbluray") && so.source.is_empty() && so.main == -1);
-    let not_asked = engine_glue::analyze(witty_disc_fs::open_path(dir.path()).unwrap(), "Film", false).unwrap();
-    assert!(not_asked.rank.unwrap().second_opinion.is_none());
+    let open = || witty_disc_fs::open_path(dir.path()).unwrap();
+    let alone = engine_glue::analyze(open(), "Film", None).unwrap();
+    let alone_rank = alone.rank.clone().unwrap();
+    assert!(alone_rank.second_opinion.is_none());
+    // A fake libbluray that picks the same film, as the libbluray process would answer.
+    let agrees = |d: &witty_bluray::Disc| -> Result<witty_bluray::heuristics::SecondOpinion, String> {
+        let main = d.analyze(&witty_bluray::RankOptions::default()).main;
+        Ok(witty_bluray::heuristics::SecondOpinion { source: "libbluray 1.3.4".into(), main, titles: vec![] })
+    };
+    let asked = engine_glue::analyze(open(), "Film", Some(&agrees as &engine_glue::Asker)).unwrap();
+    let rank = asked.rank.clone().unwrap();
+    let so = rank.second_opinion.clone().unwrap();
+    assert!(so.agrees && so.source == "libbluray 1.3.4" && so.main == 800 && so.note.is_empty(), "{so:?}");
+    assert_eq!(rank.main, alone_rank.main);
+    assert!(rank.confidence >= alone_rank.confidence, "agreement lowered the confidence");
+    let copy = rows_of(&asked, &Labels::default(), None, VIEWER, "wittybluray.copy");
+    let row = copy.iter().find(|r| r["id"] == "second-opinion").unwrap();
+    assert_eq!((row["title"].as_str(), row["badges"][0].as_str()), (Some("libbluray 1.3.4 agrees"), Some("Agrees")));
+    // One that picks another playlist: the differences are said.
+    let differs = |_: &witty_bluray::Disc| -> Result<witty_bluray::heuristics::SecondOpinion, String> {
+        Ok(witty_bluray::heuristics::SecondOpinion { source: "libbluray 1.3.4".into(), main: 1, titles: vec![] })
+    };
+    let asked = engine_glue::analyze(open(), "Film", Some(&differs as &engine_glue::Asker)).unwrap();
+    let so = asked.rank.clone().unwrap().second_opinion.unwrap();
+    assert!(!so.agrees && so.main == 1 && so.differences.iter().any(|d| d.starts_with("disc main: WittyBluray 00800")), "{so:?}");
+    let copy = rows_of(&asked, &Labels::default(), None, VIEWER, "wittybluray.copy");
+    let row = copy.iter().find(|r| r["id"] == "second-opinion").unwrap();
+    assert_eq!(row["title"], "libbluray 1.3.4 reads it differently");
+    // One that couldn't be asked: the ranking is WittyBluray's own, and says why.
+    let missing = |_: &witty_bluray::Disc| -> Result<witty_bluray::heuristics::SecondOpinion, String> { Err(MISSING.into()) };
+    let asked = engine_glue::analyze(open(), "Film", Some(&missing as &engine_glue::Asker)).unwrap();
+    let rank = asked.rank.unwrap();
+    assert_eq!(rank.main, alone_rank.main);
+    assert_eq!(rank.second_opinion.map(|s| (s.main, s.note)), Some((-1, MISSING.to_owned())));
 }
 
 #[test]
@@ -791,11 +977,15 @@ fn an_encrypted_real_disc_is_ranked_but_has_no_page() {
     std::fs::remove_dir_all(dir.path().join("BDMV/STREAM")).unwrap();
     std::fs::create_dir_all(dir.path().join("AACS")).unwrap();
     std::fs::write(dir.path().join("AACS/Unit_Key_RO.inf"), [0u8; 64]).unwrap();
-    let info = engine_glue::analyze(witty_disc_fs::open_path(dir.path()).unwrap(), "Film", true).unwrap();
+    // BLU-050: libbluray is never asked about it, and the ranking says why.
+    let never = |_: &witty_bluray::Disc| -> Result<witty_bluray::heuristics::SecondOpinion, String> {
+        panic!("libbluray was asked about an encrypted disc")
+    };
+    let info = engine_glue::analyze(witty_disc_fs::open_path(dir.path()).unwrap(), "Film", Some(&never as &engine_glue::Asker)).unwrap();
     assert!(info.scrambled && info.page.is_none() && info.kit.is_none());
     let rank = info.rank.unwrap();
     assert!(rank.protected, "the ranking doesn't say the disc is encrypted");
-    assert!(rank.second_opinion.is_none(), "nothing but our own reader looks at an encrypted disc");
+    assert_eq!(rank.second_opinion.map(|s| s.note).as_deref(), Some(ENCRYPTED), "nothing but our own reader looks at an encrypted disc");
 }
 
 #[tokio::test]

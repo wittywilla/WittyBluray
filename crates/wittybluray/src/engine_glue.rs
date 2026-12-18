@@ -25,7 +25,7 @@ use std::{
 use witty::{Cx, Problem, host::Item};
 use witty_bluray::{
     Disc, Ranking,
-    heuristics::RankOptions,
+    heuristics::{RankOptions, SecondOpinionReport},
     index::ObjectKind,
     mpls::Playlist,
     open::open_fs,
@@ -60,6 +60,11 @@ pub trait Engine: Send + Sync {
     fn disc(&self, item: &Item, want: Want) -> impl Future<Output = Result<DiscInfo, Problem>> + Send;
     /// Has the ranking worked out again, for an administrator. `second` asks for a libbluray's second opinion.
     fn rank_again(&self, item: &Item, second: bool) -> impl Future<Output = Result<DiscInfo, Problem>> + Send;
+    /// Whether the setting `blurayLibbluray` is on.
+    fn second_enabled(&self) -> impl Future<Output = bool> + Send;
+    /// Whether a libbluray can be asked, its version, or why not (the setting aside): what the `libbluray`
+    /// process said lately, asked again when `fresh` or when nothing recent is known.
+    fn second_found(&self, fresh: bool) -> impl Future<Output = SecondState> + Send;
 }
 
 /// How many analyses are kept in memory: the same few discs are looked at in runs, and a page is not small.
@@ -162,7 +167,8 @@ impl Real<'_> {
         let it = item.clone();
         let read = tokio::task::spawn_blocking(move || -> Result<DiscInfo, String> {
             let fs = reader::open_item(&host, &rt, &it).map_err(|e| e.to_string())?;
-            analyze(fs, &it.title, second).map_err(|e| e.to_string())
+            let ask: &Asker = &crate::libbluray_link::second_opinion;
+            analyze(fs, &it.title, second.then_some(ask)).map_err(|e| e.to_string())
         })
         .await
         .map_err(|e| refused(format!("the analysis stopped: {e}")))?;
@@ -218,6 +224,14 @@ impl Engine for Real<'_> {
     async fn rank_again(&self, item: &Item, second: bool) -> Result<DiscInfo, Problem> {
         self.get(item, Want::default(), second, true).await
     }
+
+    async fn second_enabled(&self) -> bool {
+        self.0.host().get_settings().await.is_ok_and(|s| crate::prefs::Prefs::from_settings(&s).libbluray)
+    }
+
+    async fn second_found(&self, fresh: bool) -> SecondState {
+        crate::libbluray_link::availability(self.0.host_as_module(), fresh).await
+    }
 }
 
 /// The first `n` texts of a list that say something, trimmed.
@@ -225,9 +239,9 @@ fn first_texts(list: &[String], n: usize) -> Vec<String> {
     list.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).take(n).map(str::to_owned).collect()
 }
 
-/// Puts a disc's ranking in the kept form (`library.BlurayRank`). `second` says a libbluray's second opinion was
-/// asked for: a module can't load one, so the answer is the gap, in words.
-pub fn rank_of(r: &Ranking, d: &Disc, scrambled: bool, second: bool) -> Rank {
+/// Puts a disc's ranking in the kept form (`library.BlurayRank`), with what a libbluray's second opinion said;
+/// `note` says why there is none when one was asked for and none was had.
+pub fn rank_of(r: &Ranking, d: &Disc, scrambled: bool, note: Option<&str>) -> Rank {
     let mut why = first_texts(&r.why, RANK_REASONS + 1).into_iter();
     let mut out = Rank {
         engine: ENGINE.into(),
@@ -329,10 +343,29 @@ pub fn rank_of(r: &Ranking, d: &Disc, scrambled: bool, second: bool) -> Rank {
             }
         }
     }
-    if second {
-        out.second_opinion = Some(SecondOpinion { main: -1, note: SECOND_GAP.into(), ..Default::default() });
+    if let Some(so) = &r.second_opinion {
+        out.second_opinion = Some(second_of(so));
+    } else if let Some(n) = note {
+        out.second_opinion = Some(SecondOpinion { main: -1, note: n.to_owned(), ..Default::default() });
     }
     out
+}
+
+/// A second opinion as the ranking keeps it: who gave it, whether it agrees on the film, and the first
+/// differences in words.
+pub fn second_of(so: &SecondOpinionReport) -> SecondOpinion {
+    let differences: Vec<String> = so
+        .disagreements
+        .iter()
+        .take(RANK_NOTES)
+        .map(|x| {
+            let place = if x.playlist >= 0 { format!("playlist {:05}", x.playlist) } else { "disc".to_owned() };
+            let note = if x.note.trim().is_empty() { String::new() } else { format!(" ({})", x.note.trim()) };
+            format!("{place} {}: WittyBluray {}, libbluray {}{note}", x.field, x.ours, x.theirs)
+        })
+        .collect();
+    let more = (so.disagreements.len() - differences.len()) as i64 + i64::from(so.more);
+    SecondOpinion { source: so.source.clone(), agrees: so.agrees_on_main, main: i64::from(so.main), differences, more, note: String::new() }
 }
 
 fn is_version(rank: &Rank, ttn: i64) -> bool {
@@ -404,16 +437,34 @@ pub fn kit_of(d: &Disc, rank: &Rank) -> PageKit {
     kit
 }
 
+/// Asks a libbluray for its reading of a disc (in the module, [`crate::libbluray_link::second_opinion`]), or
+/// says why it can't.
+pub type Asker = dyn Fn(&Disc) -> Result<witty_bluray::heuristics::SecondOpinion, String> + Sync;
+
 /// What the engine says of an opened disc: the ranking and the page's parts. An encrypted disc is still read
 /// for its structure (playlists and clip information are never encrypted, and reading them decrypts nothing),
-/// but nothing of it plays, so it has no page.
-pub fn analyze(fs: Box<dyn DiscFs>, title: &str, second: bool) -> Result<DiscInfo, witty_bluray::Error> {
+/// but nothing of it plays, so it has no page. With `second`, a libbluray's second opinion is asked for and
+/// weighed in the ranking.
+pub fn analyze(fs: Box<dyn DiscFs>, title: &str, second: Option<&Asker>) -> Result<DiscInfo, witty_bluray::Error> {
     let looks = scrambled(fs.as_ref());
     let d = open_fs(fs)?;
     let scrambled = looks || d.encrypted;
-    let r = d.analyze(&RankOptions::default());
-    // Nothing but this project's own reader looks at an encrypted disc, so there is no second opinion of one.
-    let rank = rank_of(&r, &d, scrambled, second && !scrambled);
+    let mut opt = RankOptions::default();
+    let mut note = None;
+    if let Some(ask) = second {
+        // Nothing but this project's own reader looks at an encrypted disc, or one with an AACS or BD+ folder
+        // (BLU-050): it is refused here, before anything is asked.
+        if scrambled || witty_bluray::libbluray::allowed(&d).is_err() {
+            note = Some(crate::libbluray_link::ENCRYPTED.to_owned());
+        } else {
+            match ask(&d) {
+                Ok(so) => opt.second_opinion = Some(so),
+                Err(why) => note = Some(why),
+            }
+        }
+    }
+    let r = d.analyze(&opt);
+    let rank = rank_of(&r, &d, scrambled, note.as_deref());
     let main = if r.candidates.is_empty() { -1 } else { rank.main };
     let runtime = r.candidate(r.main).map_or(0.0, |c| c.duration);
     let label = if d.label.trim().is_empty() { title.trim().to_owned() } else { d.label.trim().to_owned() };

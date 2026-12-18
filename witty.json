@@ -44,6 +44,14 @@
       "optional": true
     },
     {
+      "capability": "libraries",
+      "why": "Load a library installed on this machine (libbluray) for a second opinion on Blu-ray titles.",
+      "libraries": [
+        "libbluray"
+      ],
+      "optional": true
+    },
+    {
       "capability": "features.provide",
       "why": "Lets TV channels and previews play a disc's titles."
     },
@@ -82,6 +90,19 @@
         "memory": "840MB",
         "cpu": 1
       }
+    },
+    "libbluray": {
+      "run": "on-demand",
+      "optIn": "libraries",
+      "idleStop": "2m",
+      "permissions": [
+        "data",
+        "libraries"
+      ],
+      "limits": {
+        "memory": "64MB",
+        "cpu": 1
+      }
     }
   },
   "build": {
@@ -90,6 +111,10 @@
       "main": "wittybluray"
     },
     "bdj": {
+      "kind": "rust",
+      "main": "wittybluray"
+    },
+    "libbluray": {
       "kind": "rust",
       "main": "wittybluray"
     }
@@ -120,7 +145,7 @@
       }
     ]
   },
-  "statusNote": "The module's own routes, rows and the disc routes are ported; a second opinion from libbluray is not.",
+  "statusNote": "The module's own routes, rows and the disc routes are ported.",
   "events": {
     "subscribe": [
       "library.item.removed",

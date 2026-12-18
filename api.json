@@ -881,6 +881,50 @@
         }
       }
     },
+    "/libbluray": {
+      "get": {
+        "operationId": "libblurayStatus",
+        "summary": "Whether a libbluray installed on this machine can be asked for a second opinion. Administrators only.",
+        "description": "The setting, and the libbluray found (its version) or why not, asked of the libbluray process each time. Without the libraries permission that process is never started.",
+        "x-witty-auth": "admin",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibblurayStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/libbluray/link": {
+      "get": {
+        "operationId": "libblurayLink",
+        "summary": "The link from the main process to the process that asks a libbluray installed on this machine.",
+        "description": "A socket only the module's own main process opens (openSocket). The libbluray process asks the host where libbluray is, loads it and answers one question per message: which libbluray it is, or its reading of a disc's navigation files, which the main process put in the data folder. JSON text both ways, at most 1 MB a message. It never sees a disc's streams.",
+        "x-witty-auth": "ticket",
+        "x-witty-socket": true,
+        "x-witty-process": "libbluray",
+        "responses": {
+          "101": {
+            "description": "Switching to the socket."
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
     "/discs/{item}/check": {
       "post": {
         "operationId": "checkDisc",
@@ -1200,7 +1244,7 @@
       },
       "RankRequest": {
         "type": "object",
-        "description": "Whether a second opinion is asked for. No libbluray can be loaded in a module, so the answer says so in words and compares nothing.",
+        "description": "Whether a libbluray's second opinion is asked for (\"Compare with libbluray\"): only when the setting blurayLibbluray is on. The ranking's secondOpinion says what it said, or why it said nothing.",
         "properties": {
           "secondOpinion": {
             "type": "boolean",
@@ -2392,6 +2436,32 @@
             }
           }
         }
+      },
+      "LibblurayStatus": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "available"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "The setting blurayLibbluray."
+          },
+          "available": {
+            "type": "boolean",
+            "description": "A libbluray can be asked: the libraries permission was granted, one is installed, and it loaded."
+          },
+          "version": {
+            "type": "string",
+            "description": "Its version."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why not, when it can't be asked."
+          }
+        },
+        "additionalProperties": false
       }
     }
   }

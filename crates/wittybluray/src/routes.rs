@@ -9,7 +9,8 @@
 use crate::{
     engine_glue::{Engine, Real, Want},
     host::{CxServer, Server, Who},
-    model::{Analysis, Choice, DiscInfo, Labels, SecondState},
+    libbluray_link::{ENCRYPTED, OFF},
+    model::{Analysis, Choice, DiscInfo, Labels, SecondOpinion, SecondState},
     store,
 };
 use axum::body::Bytes;
@@ -71,8 +72,27 @@ pub async fn read_json<T: for<'a> Deserialize<'a>>(body: Body, max: usize, what:
     serde_json::from_slice(&bytes).map(Some).map_err(|_| Problem::mismatch(format!("expected {what}")))
 }
 
-/// Which playlist is the film and why, for one person. An administrator is also told whether a libbluray could
-/// be asked for a second opinion (a module can't load one).
+/// Whether a libbluray can be asked for a second opinion of a disc, for an administrator: never of an encrypted
+/// disc, and never asked of the `libbluray` process when the setting is off.
+pub async fn second_state<E: Engine>(e: &E, scrambled: bool) -> SecondState {
+    let enabled = e.second_enabled().await;
+    if scrambled || !enabled {
+        let reason = if scrambled { ENCRYPTED } else { OFF };
+        return SecondState { enabled, available: false, version: String::new(), reason: reason.into() };
+    }
+    SecondState { enabled, ..e.second_found(false).await }
+}
+
+/// Fills in whether a libbluray can be asked, when an administrator is told.
+async fn with_second<E: Engine>(e: &E, mut info: DiscInfo, who: Who) -> DiscInfo {
+    if who.admin {
+        info.second = second_state(e, info.scrambled).await;
+    }
+    info
+}
+
+/// Which playlist is the film and why, for one person. An administrator is also told whether a libbluray can
+/// be asked for a second opinion (`info.second`).
 pub fn analysis(info: &DiscInfo, choice: Option<&Choice>, who: Who) -> Analysis {
     Analysis {
         kind: "bluray".into(),
@@ -86,7 +106,7 @@ pub fn analysis(info: &DiscInfo, choice: Option<&Choice>, who: Who) -> Analysis 
         can_choose: who.admin,
         rank_error: info.rank_error.clone(),
         protected: info.scrambled,
-        second_opinion: who.admin.then(SecondState::gap),
+        second_opinion: who.admin.then(|| info.second.clone()),
     }
 }
 
@@ -130,7 +150,7 @@ pub async fn do_page<S: Server, E: Engine>(s: &S, e: &E, id: &str) -> Result<Jso
 pub async fn do_analysis<S: Server, E: Engine>(s: &S, e: &E, id: &str) -> Result<Json<Analysis>, Problem> {
     let w = who(s)?;
     let item = disc(s, id).await?;
-    let info = unreadable_is_an_answer(e.disc(&item, Want::default()).await)?;
+    let info = with_second(e, unreadable_is_an_answer(e.disc(&item, Want::default()).await)?, w).await;
     Ok(Json(analysis(&info, store::choice(s, id).await?.as_ref(), w)))
 }
 
@@ -148,16 +168,23 @@ fn unreadable_is_an_answer(r: Result<DiscInfo, Problem>) -> Result<DiscInfo, Pro
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RankBody {
-    /// Ask a libbluray on the server to compare: a module can't load one, so the answer says so, in words.
+    /// Ask the libbluray the owner installed to compare ("Compare with libbluray"): only when the setting
+    /// `blurayLibbluray` is on. The ranking's second opinion says what it said, or why it said nothing.
     #[serde(default)]
     pub second_opinion: bool,
 }
 
-/// POST /discs/{item}/analysis {"secondOpinion": bool}: works the ranking out again. Administrators only.
+/// POST /discs/{item}/analysis {"secondOpinion": bool}: works the ranking out again, with a libbluray's second
+/// opinion when asked for. Administrators only.
 pub async fn do_rank<S: Server, E: Engine>(s: &S, e: &E, id: &str, body: RankBody) -> Result<Json<Analysis>, Problem> {
     let w = admin(s)?;
     let item = disc(s, id).await?;
-    let info = unreadable_is_an_answer(e.rank_again(&item, body.second_opinion).await)?;
+    let off = body.second_opinion && !e.second_enabled().await;
+    let mut info = unreadable_is_an_answer(e.rank_again(&item, body.second_opinion && !off).await)?;
+    if off && let Some(r) = info.rank.as_mut() {
+        r.second_opinion = Some(SecondOpinion { main: -1, note: OFF.into(), ..Default::default() });
+    }
+    let info = with_second(e, info, w).await;
     Ok(Json(analysis(&info, store::choice(s, id).await?.as_ref(), w)))
 }
 
@@ -183,7 +210,8 @@ pub async fn do_choose<S: Server, E: Engine>(s: &S, e: &E, id: &str, body: Choos
     let was = info.as_ref().map_or(-1, |i| i.engine_main);
     let choice = Choice { ttn, by: w.id, at: now(), was };
     store::set_choice(s, id, &choice).await?;
-    Ok(Json(analysis(&info?, Some(&choice), w)))
+    let info = with_second(e, info?, w).await;
+    Ok(Json(analysis(&info, Some(&choice), w)))
 }
 
 fn now() -> i64 {
@@ -204,7 +232,7 @@ pub async fn do_clear_choice<S: Server, E: Engine>(s: &S, e: &E, id: &str) -> Re
     let w = admin(s)?;
     let item = disc(s, id).await?;
     store::clear_choice(s, id).await?;
-    let info = e.disc(&item, Want::default()).await?;
+    let info = with_second(e, e.disc(&item, Want::default()).await?, w).await;
     Ok(Json(analysis(&info, None, w)))
 }
 
@@ -258,6 +286,15 @@ pub async fn do_bdj_status<S: Server, J: crate::engine_glue::JavaCheck>(
     Ok(Json(st))
 }
 
+/// GET /libbluray: whether a libbluray can be asked for a second opinion, for the server's settings: the
+/// setting, and the library found (its version) or why not, asked of the `libbluray` process each time.
+/// Without the `libraries` permission the process isn't started at all. Administrators only.
+pub async fn do_libbluray<S: Server, E: Engine>(s: &S, e: &E) -> Result<Json<SecondState>, Problem> {
+    admin(s)?;
+    let enabled = e.second_enabled().await;
+    Ok(Json(SecondState { enabled, ..e.second_found(true).await }))
+}
+
 async fn get_page(cx: Cx, Path(id): Path<String>) -> Result<Json<Value>, Problem> {
     do_page(&CxServer(&cx), &Real(&cx), &id).await
 }
@@ -282,6 +319,10 @@ async fn put_labels(cx: Cx, Path(id): Path<String>, body: Body) -> Result<Json<L
     do_labels(&CxServer(&cx), &id, b).await
 }
 
+async fn get_libbluray(cx: Cx) -> Result<Json<SecondState>, Problem> {
+    do_libbluray(&CxServer(&cx), &Real(&cx)).await
+}
+
 async fn get_bdj_status(cx: Cx) -> Result<Json<BdjStatus>, Problem> {
     let s = cx.host().get_settings().await?;
     let p = crate::prefs::Prefs::from_settings(&s);
@@ -299,4 +340,5 @@ pub fn router() -> Router {
         .route("/discs/{item}/labels", put(put_labels))
         .route("/discs/{item}/check", post(crate::check::post_check))
         .route("/bdj/status", get(get_bdj_status))
+        .route("/libbluray", get(get_libbluray))
 }

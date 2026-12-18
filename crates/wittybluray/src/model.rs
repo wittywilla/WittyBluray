@@ -331,12 +331,13 @@ pub struct SecondOpinion {
     pub note: String,
 }
 
-/// Whether a libbluray can be asked, as an administrator is told (the 0.9 host's answer).
+/// Whether a libbluray can be asked, as an administrator is told (the 0.9 host's answer, and
+/// `GET /libbluray`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SecondState {
-    /// The setting is on.
+    /// The setting `blurayLibbluray` is on.
     pub enabled: bool,
-    /// A libbluray was found.
+    /// A libbluray can be asked: the permission was granted, one is installed, and it loaded.
     pub available: bool,
     /// Its version.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -344,16 +345,6 @@ pub struct SecondState {
     /// Why not, when not available.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub reason: String,
-}
-
-/// What a module can say about a second opinion: it can't load a libbluray, so it never compares.
-pub const SECOND_GAP: &str = "A module can't load libbluray, so this server can't compare its reading of the disc with one. The disc was ranked by WittyBluray alone.";
-
-impl SecondState {
-    /// The state in a module: not available, and why.
-    pub fn gap() -> Self {
-        Self { enabled: false, available: false, version: String::new(), reason: SECOND_GAP.into() }
-    }
 }
 
 /// The film an administrator chose.
@@ -402,7 +393,7 @@ pub struct DiscInfo {
     /// What the page is made of, so that an administrator's choice of film can lay it out again.
     #[serde(skip)]
     pub kit: Option<Arc<PageKit>>,
-    /// Whether a libbluray can be asked (a module can't load one, so this stays as it is by default: no).
+    /// Whether a libbluray can be asked, for an administrator's rows: filled in by the caller that needs it.
     #[serde(skip)]
     pub second: SecondState,
 }

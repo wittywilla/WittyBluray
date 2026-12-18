@@ -80,6 +80,12 @@
       "title": "Low power",
       "description": "Cheaper picture handling for discs, for a small computer: faster to start, a little less sharp.",
       "default": false
+    },
+    "blurayLibbluray": {
+      "type": "boolean",
+      "title": "Ask libbluray for a second opinion",
+      "description": "Compare WittyBluray's reading of a Blu-ray's titles with a libbluray installed on the server, when an administrator asks. Needs libbluray on the server, which isn't shipped, and the libbluray permission. Encrypted discs are never compared.",
+      "default": false
     }
   }
 }
