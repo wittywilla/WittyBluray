@@ -56,7 +56,7 @@ are; `runtime.jar` is embedded with `include_bytes!` and written to the cache fo
 | TestRefusedClasses | platform.rs::refused_classes |
 | bdj/confine_linux_test.go TestConfinedHasNoNetwork | tests::confine::confined_has_no_network (+ confined_has_its_own_ipc_and_user) |
 | helper/helper_test.go (TestNothingOpen, TestAnswersKeepPointersToFalse) | none: they test the helper process's call protocol and its JSON answers; there is no helper process in-process, and the guide's JSON shape is tested in player.rs. The helper had no Java tests. |
-| (new) the readers of `/proc`, `ps`, the Windows question; the watch's three limits; SHA-256 and the query escape; the storage key; finding Java; the glob | bdj.rs::proc_stat_and_status_are_read, ps_and_powershell_answers_are_read, limits_are_applied, the_process_can_be_looked_at, names_and_hashes_are_stable, storage_belongs_to_the_disc, java_is_found_where_told, globs_expand_whole_segments, a_program_that_is_not_java_cannot_run_bd_j |
+| (new) the readers of `/proc`, `ps`, the Windows question; the watch's three limits; SHA-256 and the query escape; the storage key; finding Java; the glob | bdj.rs::proc_stat_and_status_are_read, ps_answers_are_read, usage_of_a_running_process_is_read, limits_are_applied, the_process_can_be_looked_at, names_and_hashes_are_stable, storage_belongs_to_the_disc, java_is_found_where_told, globs_expand_whole_segments, a_program_that_is_not_java_cannot_run_bd_j |
 | (new) the session's Java seam through a launcher | session.rs::a_java_title_starts_follows_requests_and_gives_up, a_java_process_that_stops_on_screen_plays_the_feature, a_menu_that_keeps_closing_gives_way_to_the_feature, the_menu_key_stays_with_a_title_that_masks_it, java_that_cannot_start_is_said_and_the_disc_plays_without_it, closing_the_session_ends_java |
 | (new) a real Java through `LocalJava` and a session, picture and key | session.rs::local_java_runs_a_title_through_the_session |
 | bdsession pointer_test.go | session.rs::taps_reach_only_applications_that_take_a_pointer (as before, on the new host trait) |
@@ -89,11 +89,7 @@ there is none (and print what was missing); with `WMS_REQUIRE_JAVA` set they fai
 - **The limits** (768 MiB, 512 threads, 90% of min(2, cores) over one minute, looked at once a second) apply to the Java child only,
   measured from the module side with no `unsafe`: Linux reads `/proc/<pid>/stat` (processor time at 100 ticks a second, as Go
   assumed) and `/proc/<pid>/status` (`VmRSS`, `Threads`); macOS and the BSDs ask `ps` for RSS and time, and `ps -M` / `ps -H` for
-  threads (a thread count is 0 where `ps` cannot say). **Windows**: std can say nothing about another process, and `tasklist` and
-  `wmic` are not used, so one `powershell -NoProfile` question (`Get-Process`: private bytes, working set, processor seconds, thread
-  count) is asked every `max(every, 5 s)`: a program start each time is too dear for once a second on a weak PC, and a runaway still
-  ends within seconds. Memory is the larger of private and working set. **This Windows path is written and its parser is tested, but
-  it has not been run on Windows.**
+  threads (a thread count is 0 where `ps` cannot say). **Windows**, as Go did: `OpenProcess`, `K32GetProcessMemoryInfo` (the larger of the working set and the committed bytes), `GetProcessTimes`, and a ToolHelp process snapshot for the thread count, once a second (`bdj/limits.rs`). A `powershell` question each time cost a program start, too dear on a weak PC.
 - Go's `Done()` channel closed when the pipe's reader ended; `Host::is_done`/`wait_done` become true when the process has been
   reaped (a moment later), so a caller that sees it can rely on the process being gone.
 - `JavaHost` has no `kick` or `WaitChange`: those belong to the session's poll (`Link`), not to the process, so a forwarding host
@@ -108,8 +104,8 @@ there is none (and print what was missing); with `WMS_REQUIRE_JAVA` set they fai
 ## Not finished, and why
 
 - The module's forwarding launcher (Go `bdremote/java.go`): belongs with the module; the seam it fills is `JavaLauncher`/`JavaHost`/`JavaSink`.
-- Windows has not been run (see the limits). The `kill`/`taskkill` tree kill, the `nice` wrapper and `powershell` sampling are
-  the only programs this starts besides Java.
+- Windows runs in CI (windows-latest): the hostile-disc limits and the usage reader run there. Java is ended with
+  TerminateProcess, as Go did (Unix ends its process group); the `nice` wrapper is the only other program this starts.
 - The 3-minute idle stop is checked at 5-second steps and has no test of its own (the constant is `BDJ_IDLE`); its path (close the
   host, `exit`, fallback with a reason) is the one `a_java_process_that_stops_on_screen_plays_the_feature` covers.
 - The tests that start real Java ran on macOS with Java 27 (`JAVA_HOME=/opt/homebrew/opt/openjdk`); Linux (`/proc`) is covered by

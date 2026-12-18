@@ -393,8 +393,8 @@ fn proc_stat_and_status_are_read() {
 }
 
 #[test]
-fn ps_and_powershell_answers_are_read() {
-    use crate::bdj::limits::{count_lines, parse_ps, parse_windows};
+fn ps_answers_are_read() {
+    use crate::bdj::limits::{count_lines, parse_ps};
     let u = parse_ps(" 51200 0:12.50\n").unwrap();
     assert_eq!((u.memory, u.cpu), (51200 * 1024, Duration::from_millis(12500)));
     let u = parse_ps("100 1-02:03:04\n").unwrap();
@@ -402,9 +402,19 @@ fn ps_and_powershell_answers_are_read() {
     assert!(parse_ps("").is_none() && parse_ps("1 2 3").is_none() && parse_ps("x 0:01").is_none());
     assert_eq!(count_lines("USER PID\nme 1\n\nme 1\nme 1\n", 1), 3);
     assert_eq!(count_lines("", 1), 0);
-    let u = parse_windows("1000 2000 1,5 33\r\n").unwrap();
-    assert_eq!((u.memory, u.cpu, u.threads), (2000, Duration::from_millis(1500), 33), "committed memory, not just RAM");
-    assert!(parse_windows("nothing").is_none());
+}
+
+/// The watch reads a real process on every system: this one, which holds memory and runs threads.
+#[test]
+fn usage_of_a_running_process_is_read() {
+    let spin = std::thread::spawn(|| (0..50_000_000u64).fold(0u64, |a, b| a.wrapping_add(b.wrapping_mul(b))));
+    assert!(spin.join().unwrap() > 0);
+    let u = crate::bdj::limits::usage(std::process::id()).expect("this process can be read");
+    assert!(u.memory > 1 << 20, "memory {}", u.memory);
+    assert!(u.cpu > Duration::ZERO, "processor time {:?}", u.cpu);
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    assert!(u.threads >= 1, "threads {}", u.threads);
+    assert!(crate::bdj::limits::usage(u32::MAX - 7).is_none(), "a process that isn't there reads as nothing");
 }
 
 /// The watch ends a process for memory, for threads and for cores busy over the whole window, and

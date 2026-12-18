@@ -122,8 +122,8 @@ The module offers WittyDisc's `disc.playback` 1.1.0 (what WittyTV's disc channel
 
 Written on a Mac, not run on Windows. What has not run there:
 
-- the Java limits, which ask one `powershell -NoProfile` question (`Get-Process`) every few seconds; its parser is tested, the call is not;
-- the process-group kill, which is `taskkill /T /F` on Windows;
+- the Java limits, read from Windows itself (`bdj/limits.rs`); `usage_of_a_running_process_is_read` and the hostile-disc tests run there;
+- ending Java, which is TerminateProcess on Windows, as 0.9 did (the process group on Unix);
 - the Java loader path: finding `java.exe` under `<ProgramFiles>` and `<ProgramFiles(x86)>`, and the `JAVA_HOME` form;
 - the libbluray loader's `LoadLibraryExW` call (only with the feature).
 

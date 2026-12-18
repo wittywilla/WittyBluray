@@ -399,7 +399,6 @@ fn reap(mut child: std::process::Child, krx: Receiver<()>, i: &Arc<Inner>, work_
             }
         }
     };
-    let _ = std::fs::remove_dir_all(work_dir);
     let stopped = i.closed.load(Ordering::SeqCst);
     let err = match status {
         Ok(s) if s.success() => None,
@@ -413,6 +412,8 @@ fn reap(mut child: std::process::Child, krx: Receiver<()>, i: &Arc<Inner>, work_
     }
     i.notify();
     i.ended.store(true, Ordering::SeqCst);
+    // As 0.9: the session is over once the process is; its files go after, before on_exit says so.
+    let _ = std::fs::remove_dir_all(work_dir);
     if let Some(f) = &i.o.on_exit {
         f(err, stopped);
     }
@@ -582,7 +583,7 @@ fn watch(i: &Arc<Inner>, pid: u32, l: Limits, stop: Receiver<()>) {
         return;
     }
     let mut w = Watch::default();
-    let every = limits::sampling(l.every);
+    let every = l.every;
     loop {
         match stop.recv_timeout(every) {
             Err(RecvTimeoutError::Timeout) => {}

@@ -6,9 +6,9 @@
 //! where disc code has no way to interfere. Past any of them the process is ended and the disc plays
 //! from its playlists, as it would have without Java.
 //!
-//! The numbers are read without `unsafe`: `/proc` on Linux, `ps` on macOS and the BSDs, and on
-//! Windows one `powershell` question (std can say nothing about another process); see
-//! docs/port-map/bdj.md.
+//! The numbers come from `/proc` on Linux and `ps` on macOS and the BSDs. On Windows they come from
+//! the system's own calls, as 0.9 did: starting `powershell` every second for each disc cost more
+//! than the watch it served. See docs/port-map/bdj.md.
 
 use std::time::Duration;
 
@@ -68,11 +68,6 @@ pub(crate) fn usage(pid: u32) -> Option<ProcUsage> {
     {
         usage_ps(pid)
     }
-}
-
-/// How often the process is looked at: Windows has no cheap way, so each look costs a program start.
-pub(crate) fn sampling(every: Duration) -> Duration {
-    if cfg!(windows) { every.max(Duration::from_secs(5)) } else { every }
 }
 
 /// The processor time and thread count of `/proc/<pid>/stat`, the resident memory of its `status`.
@@ -155,32 +150,53 @@ pub(crate) fn count_lines(s: &str, heading: usize) -> usize {
     s.lines().filter(|l| !l.trim().is_empty()).count().saturating_sub(heading)
 }
 
-/// One `powershell` question: private bytes, working set, processor seconds and threads.
+/// Asks Windows itself: committed memory (not just what is in RAM, so a disc can't get round the
+/// limit by having its allocations paged out), processor time, and threads from a process snapshot.
 #[cfg(windows)]
+#[allow(unsafe_code)]
 fn usage_windows(pid: u32) -> Option<ProcUsage> {
-    let script = format!(
-        "$p=Get-Process -Id {pid} -ErrorAction Stop; '{{0}} {{1}} {{2}} {{3}}' -f $p.PrivateMemorySize64,$p.WorkingSet64,$p.TotalProcessorTime.TotalSeconds,$p.Threads.Count"
-    );
-    let mut cmd = std::process::Command::new("powershell");
-    cmd.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
-    super::proc::hide(&mut cmd);
-    let out = cmd.output().ok()?;
-    parse_windows(&String::from_utf8_lossy(&out.stdout))
-}
-
-#[cfg_attr(not(windows), allow(dead_code))]
-/// Parses what the Windows question answers. Committed memory, not just what is in RAM: a disc
-/// must not get round the limit by having its allocations paged out.
-pub(crate) fn parse_windows(out: &str) -> Option<ProcUsage> {
-    let w: Vec<&str> = out.split_whitespace().collect();
-    if w.len() != 4 {
-        return None;
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+    };
+    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    let ft = |f: FILETIME| Duration::from_nanos(((u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime)) * 100);
+    let mut u = ProcUsage::default();
+    // SAFETY: each call gets a handle it checks, structures sized as the calls ask, and each handle
+    // is closed on every path.
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let mut m: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
+        m.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+        if K32GetProcessMemoryInfo(h, &mut m, m.cb) != 0 {
+            u.memory = (m.WorkingSetSize as u64).max(m.PagefileUsage as u64);
+        }
+        let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+        let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
+        if GetProcessTimes(h, &mut created, &mut exited, &mut kernel, &mut user) != 0 {
+            u.cpu = ft(kernel) + ft(user);
+        }
+        CloseHandle(h);
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap != INVALID_HANDLE_VALUE {
+            let mut e: PROCESSENTRY32W = std::mem::zeroed();
+            e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut ok = Process32FirstW(snap, &mut e) != 0;
+            while ok {
+                if e.th32ProcessID == pid {
+                    u.threads = e.cntThreads as usize;
+                    break;
+                }
+                ok = Process32NextW(snap, &mut e) != 0;
+            }
+            CloseHandle(snap);
+        }
     }
-    let private: u64 = w[0].parse().ok()?;
-    let working: u64 = w[1].parse().ok()?;
-    let secs: f64 = w[2].replace(',', ".").parse().ok()?;
-    let threads: usize = w[3].parse().ok()?;
-    Some(ProcUsage { memory: private.max(working), cpu: Duration::from_secs_f64(secs.max(0.0)), threads })
+    Some(u)
 }
 
 /// What the watch has seen: a sliding record of the processor time.

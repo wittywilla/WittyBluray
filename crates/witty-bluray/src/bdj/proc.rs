@@ -43,25 +43,18 @@ pub(crate) fn java_command(path: &std::path::Path, args: &[String]) -> Command {
     cmd
 }
 
-/// Ends a process and what it started: the process group on Unix, the process tree on Windows.
+/// Ends a process and what it started: on Unix its process group. On Windows it is ended at once
+/// (TerminateProcess), as 0.9 did: the runtime lets a disc start no process, so there is no tree, and
+/// `taskkill /T` took seconds on a loaded runner.
 pub(crate) fn kill_tree(child: &mut Child) {
-    let pid = child.id().to_string();
     #[cfg(unix)]
     {
         let _ = Command::new("kill")
-            .args(["-KILL", "--", &format!("-{pid}")])
+            .args(["-KILL", "--", &format!("-{}", child.id())])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status();
     }
-    #[cfg(windows)]
-    {
-        let mut c = Command::new("taskkill");
-        c.args(["/PID", &pid, "/T", "/F"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-        hide(&mut c);
-        let _ = c.status();
-    }
-    let _ = pid;
     let _ = child.kill();
 }
 

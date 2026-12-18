@@ -1054,3 +1054,110 @@ fn describe_on_the_host_sets_or_leaves_the_play_route() {
         h.stop().await;
     });
 }
+
+/// The page's rows for one source, over a disc whose ranking the test gives.
+fn ranked_rows(rank: crate::model::Rank, source: &str) -> Vec<Value> {
+    let mut info = Fixed::info(Want { page: true });
+    info.rank = Some(rank);
+    let none = Labels::default();
+    let req = SourceRequest { params: BTreeMap::from([("item".to_string(), json!("7"))]), limit: Some(5000), ..Default::default() };
+    let r = Rows { source, item: "7", info: &info, labels: &none, choice: None, who: VIEWER, req: &req, disc_query: "" };
+    sections::answer(&r).items.into_iter().map(|m| json!(m)).collect()
+}
+
+/// BLU-011: a TV disc's episodes, one row each in viewing order, with its length and where it starts in
+/// the play-all playlist; each row plays that episode.
+#[test]
+fn episodes_rows_are_in_viewing_order_with_length_and_start() {
+    use crate::model::Episode;
+    let base = Fixed::info(Want { page: true }).rank.unwrap();
+    let part = |index: i64, start: f64, len: f64| Episode { index, ttn: 5, duration_sec: len, start_sec: start, item: index, part: true };
+    let rank = crate::model::Rank {
+        play_all: 5,
+        episodes: vec![
+            part(1, 0.0, 2400.0),
+            part(2, 2400.0, 2460.0),
+            part(3, 4860.0, 2400.0),
+            Episode { index: 4, ttn: 9, duration_sec: 1500.0, ..Default::default() },
+        ],
+        ..base.clone()
+    };
+    let rows = ranked_rows(rank, "wittybluray.episodes");
+    let ids: Vec<&str> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["episode-1", "episode-2", "episode-3", "episode-4"]);
+    let titles: Vec<&str> = rows.iter().map(|r| r["title"].as_str().unwrap()).collect();
+    assert_eq!(titles, ["Episode 1", "Episode 2", "Episode 3", "Episode 4"]);
+    let at =
+        |sec: f64, len: f64| sections::join_words(&[&sections::length_words(len), &format!("from {} of playlist 5", sections::clock(sec))]);
+    assert_eq!(rows[0]["subtitle"], at(0.0, 2400.0));
+    assert_eq!(rows[1]["subtitle"], at(2400.0, 2460.0));
+    assert_eq!(rows[2]["subtitle"], at(4860.0, 2400.0));
+    assert_eq!(rows[3]["subtitle"], sections::join_words(&[&sections::length_words(1500.0), "playlist 9"]));
+    assert!(rows[1]["subtitle"].as_str().unwrap().contains("40:00"), "{rows:?}");
+    for (n, r) in rows.iter().enumerate() {
+        let route = format!("/play/disc/wittybluray/7?mode=title&episode={}", n + 1);
+        assert_eq!((r["route"].as_str(), r["playRoute"].as_str()), (Some(route.as_str()), Some(route.as_str())));
+    }
+    assert!(ranked_rows(base, "wittybluray.episodes").is_empty(), "a film has no episodes");
+}
+
+/// BLU-012: the other ways to see the film, one row each with its label and length, and none when Play
+/// already plays the only one.
+#[test]
+fn other_versions_rows_only_when_there_are_several() {
+    use crate::model::Version;
+    let base = Fixed::info(Want { page: true }).rank.unwrap();
+    let film =
+        Version { kind: "edition".into(), ttn: 2, duration_sec: 5400.0, label: "theatrical".into(), main: true, ..Default::default() };
+    let one = crate::model::Rank { versions: vec![film.clone()], ..base.clone() };
+    assert!(ranked_rows(one, "wittybluray.versions").is_empty(), "one version: nothing else to see");
+    let several = crate::model::Rank {
+        versions: vec![
+            film,
+            Version { kind: "edition".into(), ttn: 3, duration_sec: 6600.0, label: "extended cut".into(), ..Default::default() },
+            Version { kind: "angle".into(), ttn: 2, angle: 2, duration_sec: 5400.0, ..Default::default() },
+        ],
+        ..base
+    };
+    let rows = ranked_rows(several, "wittybluray.versions");
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!(
+        (rows[0]["title"].as_str(), rows[0]["subtitle"].as_str()),
+        (Some("Extended cut"), Some(sections::length_words(6600.0).as_str()))
+    );
+    assert_eq!(rows[0]["route"], "/play/disc/wittybluray/7?mode=title&ttn=3");
+    assert_eq!(
+        (rows[1]["title"].as_str(), rows[1]["route"].as_str()),
+        (Some("Playlist 2"), Some("/play/disc/wittybluray/7?mode=title&ttn=2&angle=2"))
+    );
+    assert!(rows.iter().all(|r| r["playRoute"] == r["route"]), "{rows:?}");
+}
+
+/// DSC-016, DSC-017, DSC-019 to DSC-022 (the Blu-ray half): the module's settings, with 0.9's defaults: region A,
+/// no age or country limit, the disc's own languages, low power off, Java menus off and Java found by itself.
+#[test]
+fn settings_file_has_the_blu_ray_settings_and_defaults() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let s: Value = serde_json::from_slice(&std::fs::read(root.join("settings.json")).unwrap()).unwrap();
+    let p = &s["properties"];
+    for (k, d) in [
+        ("region", json!("A")),
+        ("age", json!(0)),
+        ("country", json!("")),
+        ("audioLanguage", json!("")),
+        ("subtitleLanguage", json!("")),
+        ("menuLanguage", json!("")),
+        ("lowPower", json!(false)),
+        ("bdjEnabled", json!(false)),
+        ("javaPath", json!("")),
+    ] {
+        assert_eq!(p[k]["default"], d, "{k}");
+    }
+    let regions: Vec<&str> = p["region"]["oneOf"].as_array().unwrap().iter().filter_map(|o| o["const"].as_str()).collect();
+    assert_eq!(regions, ["A", "B", "C"]);
+    assert_eq!(p["country"]["maxLength"], 2);
+    // With nothing set, the session is 0.9's: region A (register 1), no Java.
+    let none = BTreeMap::new();
+    let s = Prefs::from_values(&none, &none).session();
+    assert_eq!((s.bluray_region, s.bluray_age, s.bdj), (1, 0, false));
+}
