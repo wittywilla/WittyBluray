@@ -199,7 +199,7 @@ fn the_session_goes_on_when_the_java_process_dies() {
     assert!(now.bdj.is_none() && now.reason.contains("stopped unexpectedly"), "{now:?}");
     assert!(s.java_log().iter().any(|l| l.contains("the process ended")), "{:?}", s.java_log());
     let _ = s.do_action(Action { kind: "key".into(), key: "enter".into(), ..Action::default() });
-    assert!(!s.info().titles.is_empty());
+    assert_eq!(s.info().kind, "bluray");
     assert!(s.close().is_ok());
     assert!(
         wait_for(Duration::from_secs(10), || std::fs::read_dir(data.path().join("bdj/sessions")).map(|d| d.count()).unwrap_or(0) == 0),
