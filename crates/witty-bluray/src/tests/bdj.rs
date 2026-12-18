@@ -7,7 +7,7 @@
 //! The tests that need Java find it through JAVA_HOME (or WMS_TEST_JAVA) and skip with a message
 //! without one, unless WMS_REQUIRE_JAVA is set: then they fail.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
@@ -22,60 +22,7 @@ pub(super) fn testdata(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../bdj/testdata").join(name)
 }
 
-/// Builds a BD-J object with one application.
-pub(super) fn bdjo(class: &str, params: &[&str]) -> Vec<u8> {
-    let mut b: Vec<u8> = Vec::new();
-    fn u32_(b: &mut Vec<u8>, v: u32) {
-        b.extend(v.to_be_bytes());
-    }
-    fn u16_(b: &mut Vec<u8>, v: u16) {
-        b.extend(v.to_be_bytes());
-    }
-    fn str_(b: &mut Vec<u8>, s: &str) {
-        b.push(s.len() as u8);
-        b.extend(s.as_bytes());
-        if (s.len() + 1) & 1 != 0 {
-            b.push(0);
-        }
-    }
-    b.extend(b"BDJO0200");
-    b.extend([0u8; 40]);
-    u32_(&mut b, 10);
-    b.extend(b"*****");
-    b.extend([0u8; 5]);
-    u32_(&mut b, 2);
-    b.extend([0, 0]);
-    u32_(&mut b, 4);
-    u32_(&mut b, 0);
-    u32_(&mut b, 0);
-    b.extend([1, 0]);
-    b.extend([1, 0x10]);
-    u32_(&mut b, 0x1234_5678);
-    u16_(&mut b, 0x4001);
-    b.extend([0u8; 10]);
-    u16_(&mut b, 0);
-    b.extend([200, 0x70]);
-    u16_(&mut b, 0);
-    str_(&mut b, "");
-    u16_(&mut b, 0);
-    str_(&mut b, "00000");
-    str_(&mut b, "");
-    str_(&mut b, class);
-    // The parameters: the block's length, then each one's length byte and text; the block is padded to even.
-    let mut block = Vec::new();
-    for p in params {
-        block.push(p.len() as u8);
-        block.extend(p.as_bytes());
-    }
-    b.push(block.len() as u8);
-    b.extend(&block);
-    if (block.len() + 1) & 1 != 0 {
-        b.push(0);
-    }
-    u32_(&mut b, 0);
-    u16_(&mut b, 0);
-    b
-}
+pub(super) use crate::synth::bdjo;
 
 #[test]
 fn parse_own_object() {
@@ -141,34 +88,7 @@ pub(super) fn disc_with(jar: &str, object: Vec<u8>) -> Option<TestDisc> {
         eprintln!("test application not built");
         return None;
     };
-    let mut index = vec![0u8; 78];
-    index[..8].copy_from_slice(b"INDX0200");
-    index[8..12].copy_from_slice(&78u32.to_be_bytes());
-    let mut entry = vec![0u8; 12];
-    entry[0] = 2 << 6;
-    entry[4] = 3 << 6;
-    entry[6..11].copy_from_slice(b"00000");
-    index.extend([0, 0, 0, 0]);
-    index.extend(&entry);
-    index.extend(&entry);
-    index.extend([0, 0]);
-    let mut mpls = vec![0u8; 90];
-    mpls[..8].copy_from_slice(b"MPLS0200");
-    mpls[8..12].copy_from_slice(&58u32.to_be_bytes());
-    mpls[12..16].copy_from_slice(&70u32.to_be_bytes());
-    let mut clpi = vec![0u8; 90];
-    clpi[..8].copy_from_slice(b"HDMV0200");
-    clpi[8..12].copy_from_slice(&60u32.to_be_bytes());
-    clpi[12..16].copy_from_slice(&70u32.to_be_bytes());
-    let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-    files.insert("BDMV/index.bdmv".into(), index);
-    files.insert("BDMV/MovieObject.bdmv".into(), [b"MOBJ0200".as_slice(), &[0u8; 42]].concat());
-    files.insert("BDMV/PLAYLIST/00001.mpls".into(), mpls);
-    files.insert("BDMV/CLIPINF/00001.clpi".into(), clpi);
-    files.insert("BDMV/STREAM/00001.m2ts".into(), vec![0u8; 192]);
-    files.insert("BDMV/BDJO/00000.bdjo".into(), object);
-    files.insert("BDMV/JAR/00000.jar".into(), jar);
-    files.insert("BDMV/AUXDATA/sound.bdmv".into(), b"BCLK".to_vec());
+    let files = crate::synth::bdj_disc_files(jar, object);
     let dir = write_disc(&files);
     let disc = open(dir.path()).expect("a disc");
     Some(TestDisc { disc, _dir: dir })

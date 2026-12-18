@@ -234,3 +234,30 @@ fn the_synthetic_menu_stream_is_a_stream() {
     assert!(b.chunks(192).all(|p| p[4] == 0x47));
     assert_eq!(b[5] & 0x40, 0x40);
 }
+
+/// BLU-067: with Java, `bdj <disc> <seconds> <picture> <key...>` runs the first title's applications,
+/// presses the keys, says what they drew and saves the last picture. Skips without a Java, unless
+/// WMS_REQUIRE_JAVA says it must run.
+#[test]
+fn bdj_runs_the_java_titles_with_a_real_java() {
+    if let Err(e) = witty_bluray::bdj::Java::find("") {
+        assert!(std::env::var_os("WMS_REQUIRE_JAVA").is_none_or(|v| v.is_empty()), "this test must run here: {e}");
+        eprintln!("no Java on this machine: {e}");
+        return;
+    }
+    let jar = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../bdj/testdata/00000.jar")).expect("the test application");
+    let files = synth::bdj_disc_files(jar, synth::bdjo("t.TestXlet", &["hello world"]));
+    let dir = synth::write_disc(&files);
+    let out = TempDir::new();
+    let png = out.path().join("last.png").display().to_string();
+    let (code, said, err) = go("bdj", &[&path(&dir), "4", &png, "enter"]);
+    assert_eq!((code, err.as_str()), (0, ""), "{said}");
+    assert!(said.contains("running object 00000 with "), "{said}");
+    assert!(said.contains("  pressing enter\n"), "{said}");
+    assert!(said.contains(" pictures drawn\n") && !said.contains("\n0 pictures drawn"), "{said}");
+    assert!(said.contains(&format!("the last picture is in {png}")), "{said}");
+    assert_eq!(&std::fs::read(&png).unwrap()[..4], b"\x89PNG");
+    // A key the remote doesn't have is said, and the run goes on.
+    let (code, said, _) = go("bdj", &[&path(&dir), "1", "-", "nosuchkey"]);
+    assert!(code == 0 && said.contains("no key called"), "{said}");
+}

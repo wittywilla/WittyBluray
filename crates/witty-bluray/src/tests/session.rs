@@ -122,7 +122,7 @@ fn locked_actions_are_refused_unless_ignored() {
     assert!(q.reason.contains("doesn't allow"), "{:?}", q.reason);
     assert_eq!((q.serial, q.kind.as_str()), (p.serial, "title"));
     assert_eq!(s.current().serial, p.serial);
-    assert_eq!(s.nav_mut().registers().psr[crate::vm::PSR_AUDIO], 1, "the audio register went with the refused action");
+    assert_eq!(psr(&s, crate::vm::PSR_AUDIO), 1, "the audio register went with the refused action");
     for k in ["subtitle", "angle", "chapter"] {
         assert!(s.do_action(act(k)).reason.contains("doesn't allow"), "{k}");
     }
@@ -132,7 +132,7 @@ fn locked_actions_are_refused_unless_ignored() {
     assert!(p.title.as_ref().unwrap().locks.iter().any(|x| x == "audio"), "locks are reported either way");
     let q = s.do_action(Action { kind: "audio".into(), stream: 1, ..Action::default() });
     assert!(q.serial > p.serial && !q.reason.contains("doesn't allow"), "{q:?}");
-    assert_eq!(s.nav_mut().registers().psr[crate::vm::PSR_AUDIO], 2);
+    assert_eq!(psr(&s, crate::vm::PSR_AUDIO), 2);
     // Nothing is locked on a disc that locks nothing.
     let free = film_disc(0);
     let mut s = session_of(&free, Prefs::default());
@@ -582,4 +582,517 @@ fn music_is_laid_out_and_loops_with_the_sub_path() {
         let (media, again) = s.sub_path_media(&pl, &pl.items[0].audio[0]).unwrap();
         assert_eq!((media.extents == m.extents, again), (true, repeat));
     }
+}
+
+// ------------------------------------------------------------------ the actions and the remote's keys
+
+fn key(k: &str) -> Action {
+    Action { kind: "key".into(), key: k.into(), ..Action::default() }
+}
+
+fn clip_item(clip: &str, secs: u32, audio: u16) -> TestItem {
+    TestItem { clip: clip.into(), in_: 45000, out: 45000 * (1 + secs), audio: vec![audio, audio + 1], ..Default::default() }
+}
+
+fn chapter_mark(secs_in: u32) -> crate::mpls::Mark {
+    crate::mpls::Mark { type_: 1, item: 0, time: 45000 * (1 + secs_in), ..Default::default() }
+}
+
+/// A disc whose first play is title 1: playlist 1 (one continuous film of ten seconds with chapters
+/// at 0, 4 and 8 seconds). The top menu plays playlist 2, so which of the two is on show says whether
+/// the menu was called. `resume` lets the title's object say it wants to be returned to; `timer`
+/// has it start a one second navigation timer that runs object 3, which plays playlist 2.
+fn program_disc(resume: bool, timer: bool) -> TempDir {
+    let mut pls = BTreeMap::new();
+    pls.insert(
+        "00001".to_string(),
+        build_mpls(1, 0, &[clip_item("00001", 10, 0x1100)], &[chapter_mark(0), chapter_mark(4), chapter_mark(8)]),
+    );
+    pls.insert("00002".to_string(), build_mpls(1, 0, &[clip_item("00002", 10, 0x1100)], &[]));
+    let mut title = vec![play(1), jump_title(0)];
+    if timer {
+        title.insert(0, crate::mobj::Command { op: 0x51c0_0002, dst: 3, src: 1 });
+    }
+    let objs = vec![
+        obj(vec![jump_title(1)]),
+        obj(vec![play(2), jump_title(0)]),
+        MovieObject { resume_intention: resume, commands: title, ..Default::default() },
+        obj(vec![play(2)]),
+    ];
+    simple_disc(&objs, &pls, &[hdmv(2)]).dir
+}
+
+fn psr(s: &BluraySession, n: usize) -> u32 {
+    s.nav_mut().registers().psr[n]
+}
+
+/// The playlist on show, as its stream's token names it (a menu's background has no title view).
+fn ttn_of(p: &Presentation) -> i64 {
+    p.media.as_ref().and_then(|m| m.token.strip_prefix('p')).and_then(|t| t.get(..5)).and_then(|n| n.parse().ok()).unwrap_or(-1)
+}
+
+/// A navigation timer that runs out is run by the next thing the player says, and a tick before that
+/// (or on a disc with no timer) changes nothing.
+#[test]
+fn action_tick_changes_nothing_until_the_timer_runs_out() {
+    let dir = program_disc(false, false);
+    let mut s = session_of(&dir, Prefs::default());
+    let p = s.start(&Start::Disc);
+    assert_eq!((p.kind.as_str(), ttn_of(&p)), ("title", 1), "{p:?}");
+    assert_eq!(p.timer_sec, 0.0, "a disc with no timer reports none");
+    let q = s.do_action(act("tick"));
+    assert_eq!((q.serial, ttn_of(&q), q.kind.as_str()), (p.serial, 1, "title"), "a tick changed what is on show");
+    assert_eq!(q.media.as_ref().map(|m| m.token.clone()), p.media.as_ref().map(|m| m.token.clone()));
+
+    let dir = program_disc(false, true);
+    let mut s = session_of(&dir, Prefs::default());
+    let p = s.start(&Start::Disc);
+    assert_eq!(ttn_of(&p), 1, "{p:?}");
+    assert!(p.timer_sec > 0.0 && p.timer_sec <= 1.0, "the timer is reported: {}", p.timer_sec);
+    let q = s.do_action(act("tick"));
+    assert_eq!((q.serial, ttn_of(&q)), (p.serial, 1), "a tick before the timer ran out changed the title");
+    std::thread::sleep(Duration::from_millis(1200));
+    let q = s.do_action(act("tick"));
+    assert!(q.serial > p.serial && ttn_of(&q) == 2, "the timer's object did not run: {q:?}");
+    assert_eq!(q.timer_sec, 0.0, "a timer that ran is not reported again");
+    let r = s.do_action(act("tick"));
+    assert_eq!((r.serial, ttn_of(&r)), (q.serial, 2), "the timer ran twice");
+}
+
+/// A menu of two buttons over playlist 1: button 1 (shown as 2) goes to title 1, which plays playlist 2, and button 2 (shown
+/// as 3) has no commands. Button 1 links down and right to button 2, which links up and left to it.
+fn linked_menu_stream(pid: u16, target: u32) -> Vec<u8> {
+    let seg = |typ: u8, data: &[u8]| cat(&[&[typ], &be16(data.len()), data]);
+    let pds = seg(0x14, &[0, 0, 1, 235, 128, 128, 255]);
+    let pic = |id: u16| seg(0x15, &cat(&[&be16(usize::from(id)), &[0, 0xc0], &[0, 0, 12], &be16(2), &be16(2), &[1, 1, 0, 0, 1, 1, 0, 0]]));
+    // Links are button ids; 0xffff has none.
+    let group = |id: u16, up: u16, down: u16, left: u16, right: u16, cmds: &[crate::mobj::Command]| {
+        let mut g = cat(&[&be16(usize::from(id)), &[1]]);
+        g.extend(cat(&[&be16(usize::from(id)), &be16(0), &[0], &be16(100 * usize::from(id)), &be16(50)]));
+        g.extend(cat(&[&be16(usize::from(up)), &be16(usize::from(down)), &be16(usize::from(left)), &be16(usize::from(right))]));
+        g.extend(cat(&[&be16(1), &be16(1), &[0], &[0], &be16(2), &be16(2), &[0], &[0], &be16(0xffff), &be16(0xffff), &be16(cmds.len())]));
+        for c in cmds {
+            g.extend(cat(&[&be32(c.op), &be32(c.dst), &be32(c.src)]));
+        }
+        g
+    };
+    let mut page = vec![0u8, 0];
+    page.extend([0u8; 8]);
+    page.extend([0, 0, 0, 0]);
+    page.push(0);
+    page.extend(cat(&[&be16(1), &be16(0xffff), &[0], &[2]]));
+    page.extend(group(1, 0xffff, 2, 0xffff, 2, &[jump_title(target)]));
+    page.extend(group(2, 1, 0xffff, 1, 0xffff, &[]));
+    let mut ic = vec![0, 0, 0, 0x00];
+    ic.extend([0u8; 10]);
+    ic.extend([0, 0, 0]);
+    ic.push(1);
+    ic.extend(page);
+    let mut ics = cat(&[&be16(1920), &be16(1080), &[0x10, 0, 0, 0x80, 0xc0]]);
+    ics.extend(ic);
+    let segs = cat(&[&pds, &pic(1), &pic(2), &seg(0x18, &ics), &seg(0x80, &[])]);
+    let mut pes = vec![0, 0, 1, 0xbd];
+    pes.extend(be16(segs.len() + 3));
+    pes.extend([0x80, 0, 0]);
+    pes.extend(segs);
+    while !pes.len().is_multiple_of(184) {
+        pes.push(0);
+    }
+    let mut out = Vec::new();
+    for (i, c) in pes.chunks(184).enumerate() {
+        out.extend(ts_packet(pid, i == 0, c));
+    }
+    out
+}
+
+/// A disc whose first play is playlist 1 with the linked menu over it; the button goes to playlist 2.
+fn linked_menu_disc() -> TempDir {
+    let mut s = new_syn(3);
+    s.add_clip("00001", 450000, 60.0);
+    s.add_clip("00002", 450000, 60.0);
+    let mut it = s.item("00001");
+    it.ig = true;
+    s.pl(1, SynPlaylist { items: vec![it], ..Default::default() });
+    let items = s.items(&["00002"]);
+    s.pl(2, SynPlaylist { items, ..Default::default() });
+    s.objs = vec![obj(vec![play(1)]), obj(vec![play(2)])];
+    s.first = hdmv(0);
+    s.top = hdmv(0);
+    s.titles = vec![hdmv(1)];
+    let dir = s.shrink().write_folder();
+    std::fs::write(dir.path().join("BDMV/STREAM/00001.m2ts"), linked_menu_stream(0x1400, 1)).expect("a stream");
+    dir
+}
+
+fn menu_session() -> (TempDir, BluraySession, Presentation) {
+    let dir = linked_menu_disc();
+    let mut s = session_of(&dir, Prefs::default());
+    let p = s.start(&Start::Disc);
+    assert_eq!(p.kind, "menu", "{p:?}");
+    assert_eq!(p.menu.as_ref().map(|m| (m.buttons.len(), m.selected)), Some((2, 2)), "button 1 is shown selected as 2: {p:?}");
+    (dir, s, p)
+}
+
+/// The menu's buttons are numbered from 2 on the way out: a button with the id n is shown as n + 1.
+#[test]
+fn action_press_runs_the_buttons_commands() {
+    let (_dir, mut s, p) = menu_session();
+    let q = s.do_action(Action { kind: "press".into(), button: 2, ..Action::default() });
+    assert!(q.serial > p.serial && q.kind == "title" && ttn_of(&q) == 2, "button 2 plays playlist 2: {q:?}");
+    // The second button has no commands: pressing it only selects it, and the menu stays.
+    let (_dir, mut s, p) = menu_session();
+    let q = s.do_action(Action { kind: "press".into(), button: 3, ..Action::default() });
+    assert_eq!((q.serial, q.kind.as_str(), lit(&s)), (p.serial, "menu", 3), "{q:?}");
+    // A button that is not there changes nothing.
+    for n in [0, 1, 4, 99, -1] {
+        let q = s.do_action(Action { kind: "press".into(), button: n, ..Action::default() });
+        assert_eq!((q.serial, q.kind.as_str(), lit(&s)), (p.serial, "menu", 3), "button {n}");
+    }
+    // Nothing to press while a film plays.
+    let dir = film_disc(0);
+    let mut s = session_of(&dir, Prefs::default());
+    let p = s.start(&Start::Disc);
+    let q = s.do_action(Action { kind: "press".into(), button: 2, ..Action::default() });
+    assert_eq!((q.serial, q.kind.as_str()), (p.serial, "title"));
+}
+
+/// Selecting a button moves the highlight and runs nothing.
+#[test]
+fn action_select_moves_the_highlight_and_runs_nothing() {
+    let (_dir, mut s, p) = menu_session();
+    let q = s.do_action(Action { kind: "select".into(), button: 3, ..Action::default() });
+    assert_eq!((q.serial, q.kind.as_str(), q.menu.as_ref().map(|m| m.selected)), (p.serial, "menu", Some(3)), "{q:?}");
+    assert_eq!(lit(&s), 3);
+    // Back to button 1 (which would leave the menu if it were pressed): it is only lit.
+    let q = s.do_action(Action { kind: "select".into(), button: 2, ..Action::default() });
+    assert_eq!((q.serial, q.kind.as_str(), lit(&s)), (p.serial, "menu", 2), "{q:?}");
+    // The disc's registers hear which button is lit.
+    let q = s.do_action(Action { kind: "select".into(), button: 3, ..Action::default() });
+    assert_eq!(q.menu.map(|m| m.selected), Some(3));
+    assert_eq!(psr(&s, crate::vm::PSR_BUTTON) >> 10, 0, "the page's registers are not the button's");
+    // With no menu showing there is nothing to select.
+    let dir = film_disc(0);
+    let mut s = session_of(&dir, Prefs::default());
+    let p = s.start(&Start::Disc);
+    let q = s.do_action(Action { kind: "select".into(), button: 3, ..Action::default() });
+    assert_eq!((q.serial, q.kind.as_str(), q.menu.is_none()), (p.serial, "title", true));
+}
+
+/// The arrows follow the links the buttons name, and stop where a button links to nothing.
+#[test]
+fn keys_up_down_left_right_follow_the_links() {
+    let (_dir, mut s, p) = menu_session();
+    // Button 1 has nothing above or to the left.
+    for k in ["up", "left"] {
+        let q = s.do_action(key(k));
+        assert_eq!((q.serial, lit(&s)), (p.serial, 2), "{k} from the first button");
+    }
+    let q = s.do_action(key("down"));
+    assert_eq!((q.serial, q.kind.as_str(), lit(&s)), (p.serial, "menu", 3), "down: {q:?}");
+    // Button 2 has nothing below or to the right.
+    for k in ["down", "right"] {
+        let q = s.do_action(key(k));
+        assert_eq!((q.serial, lit(&s)), (p.serial, 3), "{k} from the last button");
+    }
+    let q = s.do_action(key("up"));
+    assert_eq!(lit(&s), 2, "up: {q:?}");
+    let q = s.do_action(key("right"));
+    assert_eq!((q.serial, lit(&s)), (p.serial, 3), "right: {q:?}");
+    let q = s.do_action(key("left"));
+    assert_eq!((q.serial, lit(&s)), (p.serial, 2), "left: {q:?}");
+    // A key the remote doesn't have does nothing.
+    let q = s.do_action(key("nonsense"));
+    assert_eq!((q.serial, lit(&s)), (p.serial, 2));
+    // Moving does not run a button's commands, and the arrows do nothing while a film plays.
+    assert_eq!(s.current().kind, "menu");
+    let dir = film_disc(0);
+    let mut s = session_of(&dir, Prefs::default());
+    let p = s.start(&Start::Disc);
+    for k in ["up", "down", "left", "right"] {
+        assert_eq!(s.do_action(key(k)).serial, p.serial, "{k} on a film");
+    }
+}
+
+/// Enter, OK and Select all press the lit button.
+#[test]
+fn keys_enter_ok_and_select_press_the_lit_button() {
+    for k in ["enter", "ok", "select"] {
+        let (_dir, mut s, p) = menu_session();
+        let q = s.do_action(key(k));
+        assert!(q.serial > p.serial && q.kind == "title" && ttn_of(&q) == 2, "{k}: {q:?}");
+        // On the button with no commands they press it, and the menu stays.
+        let (_dir, mut s, p) = menu_session();
+        s.do_action(key("down"));
+        let q = s.do_action(key(k));
+        assert_eq!((q.serial, q.kind.as_str(), lit(&s)), (p.serial, "menu", 3), "{k} on the second button: {q:?}");
+    }
+}
+
+/// Menu, Root and Title all call the disc's top menu, and the disc may forbid it.
+#[test]
+fn keys_menu_root_and_title_call_the_menu() {
+    for k in ["menu", "root", "title"] {
+        let dir = program_disc(false, false);
+        let mut s = session_of(&dir, Prefs::default());
+        let p = s.start(&Start::Disc);
+        assert_eq!(ttn_of(&p), 1);
+        let q = s.do_action(key(k));
+        assert!(q.serial > p.serial && ttn_of(&q) == 2, "{k} did not call the top menu: {q:?}");
+    }
+    // A disc that forbids the menu here keeps the viewer where they are.
+    let dir = film_disc(crate::mpls::UO_MENU_CALL);
+    let mut s = session_of(&dir, Prefs::default());
+    let p = s.start(&Start::Disc);
+    for k in ["menu", "root", "title"] {
+        assert_eq!(s.do_action(key(k)).serial, p.serial, "{k} went through a lock");
+    }
+}
+
+/// The Resume key, and the resume action, go back to what a menu call left, when the title asked
+/// to be returned to; with nothing left they change nothing.
+#[test]
+fn resume_key_and_action_return_to_the_title() {
+    for how in ["key", "action"] {
+        let dir = program_disc(true, false);
+        let mut s = session_of(&dir, Prefs::default());
+        let p = s.start(&Start::Disc);
+        assert_eq!(ttn_of(&p), 1);
+        s.do_action(Action { kind: "menu".into(), position_sec: 5.0, ..Action::default() });
+        let m = s.current();
+        assert_eq!(ttn_of(&m), 2, "{how}: the menu was not called");
+        let q = if how == "key" { s.do_action(key("resume")) } else { s.do_action(act("resume")) };
+        assert!(q.serial > m.serial && ttn_of(&q) == 1, "{how}: {q:?}");
+        // It resumes where the viewer was, not at the start.
+        let t = q.title.as_ref().unwrap();
+        assert!((t.start_sec - 5.0).abs() < 0.5, "{how}: resumed at {}", t.start_sec);
+        // And only once.
+        let r = if how == "key" { s.do_action(key("resume")) } else { s.do_action(act("resume")) };
+        assert_eq!((r.serial, ttn_of(&r)), (q.serial, 1), "{how}: nothing was left to resume");
+    }
+    // A title that did not ask to be returned to is not.
+    let dir = program_disc(false, false);
+    let mut s = session_of(&dir, Prefs::default());
+    s.start(&Start::Disc);
+    let m = s.do_action(act("menu"));
+    assert_eq!(ttn_of(&m), 2);
+    for how in ["key", "action"] {
+        let q = if how == "key" { s.do_action(key("resume")) } else { s.do_action(act("resume")) };
+        assert_eq!((q.serial, ttn_of(&q)), (m.serial, 2), "{how}: nothing was to be resumed");
+    }
+}
+
+/// Return does nothing here: a menu stays and a film plays on.
+#[test]
+fn key_return_changes_nothing() {
+    let (_dir, mut s, p) = menu_session();
+    s.do_action(key("down"));
+    let q = s.do_action(key("return"));
+    assert_eq!((q.serial, q.kind.as_str(), lit(&s)), (p.serial, "menu", 3), "{q:?}");
+    let dir = program_disc(false, false);
+    let mut s = session_of(&dir, Prefs::default());
+    let p = s.start(&Start::Disc);
+    let q = s.do_action(key("return"));
+    assert_eq!((q.serial, q.kind.as_str(), ttn_of(&q)), (p.serial, "title", 1));
+}
+
+/// A playlist whose items have streams of their own plays one item at a time.
+fn by_item_disc() -> TempDir {
+    let mut pls = BTreeMap::new();
+    pls.insert("00001".to_string(), build_mpls(1, 0, &[clip_item("00001", 10, 0x1100), clip_item("00002", 10, 0x1101)], &[]));
+    let objs = vec![obj(vec![jump_title(1)]), obj(vec![play(1), jump_title(0)]), obj(vec![play(1), jump_title(0)])];
+    simple_disc(&objs, &pls, &[hdmv(2)]).dir
+}
+
+fn token_of(p: &Presentation) -> String {
+    p.media.as_ref().map(|m| m.token.clone()).unwrap_or_default()
+}
+
+/// Next and Previous step the items of a playlist that plays item by item, and stop at its ends.
+#[test]
+fn keys_next_and_prev_step_the_items() {
+    let dir = by_item_disc();
+    let mut s = session_of(&dir, Prefs::default());
+    let first = s.start(&Start::Disc);
+    assert_eq!(first.kind, "title", "{first:?}");
+    // Before the first item there is none.
+    let q = s.do_action(key("prev"));
+    assert_eq!((q.serial, token_of(&q)), (first.serial, token_of(&first)), "prev from the first item");
+    let second = s.do_action(key("next"));
+    assert!(second.serial > first.serial && second.kind == "title", "{second:?}");
+    assert_ne!(token_of(&second), token_of(&first), "next did not go to the second item");
+    assert_eq!(psr(&s, crate::vm::PSR_PLAY_ITEM), 1);
+    // After the last there is none.
+    let q = s.do_action(key("next"));
+    assert_eq!((q.serial, token_of(&q)), (second.serial, token_of(&second)), "next from the last item");
+    let back = s.do_action(key("prev"));
+    assert!(back.serial > second.serial, "{back:?}");
+    assert_eq!(token_of(&back), token_of(&first), "prev did not go back to the first item");
+    assert_eq!(psr(&s, crate::vm::PSR_PLAY_ITEM), 0);
+}
+
+/// The chapter action is Next and Previous: it steps items of a playlist that plays by item, and
+/// leaves one continuous film as it is (a chapter of a film is a place in it, which the title
+/// action's chapter finds).
+#[test]
+fn action_chapter_steps_items_and_leaves_a_continuous_film() {
+    let dir = by_item_disc();
+    let mut s = session_of(&dir, Prefs::default());
+    let first = s.start(&Start::Disc);
+    let second = s.do_action(Action { kind: "chapter".into(), chapter: 1, ..Action::default() });
+    assert!(second.serial > first.serial && token_of(&second) != token_of(&first), "{second:?}");
+    let back = s.do_action(Action { kind: "chapter".into(), chapter: -1, ..Action::default() });
+    assert!(back.serial > second.serial && token_of(&back) == token_of(&first), "{back:?}");
+    // A continuous film has the one item.
+    let dir = program_disc(false, false);
+    let mut s = session_of(&dir, Prefs::default());
+    let p = s.start(&Start::Disc);
+    for n in [1, -1, 0] {
+        let q = s.do_action(Action { kind: "chapter".into(), chapter: n, ..Action::default() });
+        assert_eq!((q.serial, token_of(&q)), (p.serial, token_of(&p)), "chapter {n} on a continuous film");
+    }
+}
+
+/// The title action plays a playlist outside the disc's program, from a chapter when it names one.
+#[test]
+fn action_title_plays_a_playlist_from_a_chapter() {
+    let dir = program_disc(false, false);
+    let mut s = session_of(&dir, Prefs::default());
+    s.start(&Start::Disc);
+    let q = s.do_action(Action { kind: "title".into(), ttn: 1, chapter: 2, ..Action::default() });
+    assert_eq!((q.kind.as_str(), ttn_of(&q)), ("title", 1), "{q:?}");
+    let t = q.title.as_ref().unwrap();
+    assert_eq!((t.chapter, t.chapters.len()), (2, 3), "{t:?}");
+    assert!((t.start_sec - 4.0).abs() < 0.1 && (q.media.as_ref().unwrap().start_sec - 4.0).abs() < 0.1, "{}", t.start_sec);
+    let r = s.do_action(Action { kind: "title".into(), ttn: 1, chapter: 3, ..Action::default() });
+    assert!((r.title.as_ref().unwrap().start_sec - 8.0).abs() < 0.1 && r.title.as_ref().unwrap().chapter == 3, "{r:?}");
+    // No chapter (or one the playlist hasn't) starts from the beginning.
+    for c in [0, 9] {
+        let r = s.do_action(Action { kind: "title".into(), ttn: 1, chapter: c, ..Action::default() });
+        let t = r.title.as_ref().unwrap();
+        assert!(r.serial > q.serial && t.start_sec == 0.0 && t.chapter == 1, "chapter {c}: {t:?}");
+    }
+    // Another playlist.
+    let r = s.do_action(Action { kind: "title".into(), ttn: 2, ..Action::default() });
+    assert_eq!(ttn_of(&r), 2, "{r:?}");
+    // One the disc doesn't have plays the main feature.
+    let r = s.do_action(Action { kind: "title".into(), ttn: 77, ..Action::default() });
+    assert!(r.kind == "title" && r.title.is_some(), "{r:?}");
+}
+
+/// A film with a second angle: the angle action records the choice (angles are numbered from 1) and
+/// plays the angle's clip from where the viewer was.
+#[test]
+fn action_angle_records_the_choice_and_changes_the_stream() {
+    let mut s = new_syn(11);
+    s.add_clip("00001", 450000, 60.0);
+    s.add_clip("00002", 450000, 60.0);
+    let mut it = s.item("00001");
+    it.angles = vec!["00002".to_string()];
+    s.pl(1, SynPlaylist { items: vec![it], ..Default::default() });
+    let dir = into_title_disc(s, &[]);
+    let mut s = session_of(&dir, Prefs::default());
+    let p = s.start(&Start::Disc);
+    let t = p.title.as_ref().expect("a title");
+    assert_eq!((t.angles, t.angle), (2, 1), "{t:?}");
+    assert!(t.locks.iter().all(|l| l != "angle"));
+    let q = s.do_action(Action { kind: "angle".into(), stream: 2, position_sec: 3.0, ..Action::default() });
+    assert!(q.serial > p.serial && q.kind == "title", "{q:?}");
+    assert_eq!(psr(&s, crate::vm::PSR_ANGLE), 2, "the choice is kept in the register");
+    assert_eq!(q.title.as_ref().unwrap().angle, 2);
+    assert_ne!(q.media.as_ref().unwrap().files, p.media.as_ref().unwrap().files, "the other angle's clip plays");
+    assert!(q.media.as_ref().unwrap().start_sec >= 2.9, "it goes on from where the viewer was: {:?}", q.media);
+    // Back to the first.
+    let r = s.do_action(Action { kind: "angle".into(), stream: 1, ..Action::default() });
+    assert_eq!(r.title.as_ref().unwrap().angle, 1);
+    assert_eq!(r.media.as_ref().unwrap().files, p.media.as_ref().unwrap().files);
+}
+
+// ------------------------------------------------------------------ secondary streams and 3D
+
+/// Writes a synthetic disc whose first play is title 1: its object runs `cmds` and plays playlist 1.
+fn into_title_disc(mut s: SynDisc, cmds: &[crate::mobj::Command]) -> TempDir {
+    let mut c = cmds.to_vec();
+    c.push(play(1));
+    s.objs = vec![obj(vec![jump_title(1)]), obj(c)];
+    s.first = hdmv(0);
+    s.top = hdmv(0);
+    s.titles = vec![hdmv(1)];
+    s.shrink().write_folder()
+}
+
+/// A one-title disc of one playlist: the title's object runs `cmds` and plays it.
+fn syn_film(seed: i64, ss: bool, cmds: &[crate::mobj::Command]) -> TempDir {
+    let mut s = new_syn(seed);
+    s.add_clip("00001", 450000, 60.0);
+    let it = s.item("00001");
+    s.pl(1, SynPlaylist { items: vec![it], ss, ..Default::default() });
+    into_title_disc(s, cmds)
+}
+
+fn media_of(p: &Presentation) -> String {
+    format!("{:?}", p.media)
+}
+
+/// A disc that chooses secondary audio, secondary video and picture-in-picture subtitles has its
+/// choice recorded in the player's register and reported; the film asked for is the same as without it.
+/// Nothing is mixed in.
+#[test]
+fn secondary_audio_and_picture_in_picture_are_recorded_not_mixed() {
+    use crate::mobj::Command;
+    use crate::vm::{PSR_PG, PSR_SECONDARY};
+    let plain = syn_film(21, false, &[]);
+    let mut s = session_of(&plain, Prefs::default());
+    let base = s.start(&Start::Disc);
+    assert_eq!(base.kind, "title", "{base:?}");
+    assert_eq!(psr(&s, PSR_SECONDARY), 0xffff, "no choice is made on a disc that makes none");
+    // SET_SEC_STREAM: video stream 5 shown, audio stream 7 shown, picture-in-picture subtitles 2 shown.
+    let set = Command { op: 0x51c0_0006, dst: 0x8000_0005 | 0x4000_0000, src: 0x8007_0000 | 0x4000_0000 | 0x8000 | 0x2000 | 2 };
+    let chosen = syn_film(21, false, &[set]);
+    let mut s = session_of(&chosen, Prefs::default());
+    let p = s.start(&Start::Disc);
+    assert_eq!(p.kind, "title", "{p:?}");
+    let (sec, pg) = (psr(&s, PSR_SECONDARY), psr(&s, PSR_PG));
+    assert_eq!(sec, 0xc000_0507, "secondary video 5 and audio 7, both shown: {sec:#x}");
+    assert_eq!((pg >> 16) & 0xfff, 2, "the picture-in-picture subtitles: {pg:#x}");
+    assert_eq!((pg >> 30) & 1, 1, "and they are shown: {pg:#x}");
+    // What the player is asked to play does not change: the same stream, the primary audio, no
+    // second sound, and the subtitles of the picture are not the picture-in-picture ones.
+    assert_eq!(media_of(&p), media_of(&base), "the choice changed the media");
+    let m = p.media.as_ref().unwrap();
+    assert_eq!((m.video, m.audio), (0x1011, base.media.as_ref().unwrap().audio));
+    assert!(p.music.is_none() && base.music.is_none(), "a second sound was mixed in");
+    let (t, bt) = (p.title.as_ref().unwrap(), base.title.as_ref().unwrap());
+    assert_eq!((t.audio_n, t.sub_n, t.audio.len(), t.subtitles.len()), (bt.audio_n, bt.sub_n, bt.audio.len(), bt.subtitles.len()));
+    assert_eq!(t.sub_n, -1, "picture-in-picture subtitles are not the film's subtitles");
+    // The choice stays recorded after the viewer's own actions.
+    s.do_action(Action { kind: "audio".into(), stream: 0, ..Action::default() });
+    assert_eq!(psr(&s, PSR_SECONDARY), 0xc000_0507);
+}
+
+/// A playlist with a 3D dependent view plays its 2D view: the same stream as without the 3D table,
+/// the player reports 2D output, and a disc's request for 3D output is declined.
+#[test]
+fn a_3d_playlist_plays_its_2d_view() {
+    use crate::mobj::Command;
+    use crate::vm::PSR_STEREO_STATUS;
+    let flat = syn_film(31, false, &[]);
+    let mut s = session_of(&flat, Prefs::default());
+    assert!(!s.info().stereo_3d);
+    let base = s.start(&Start::Disc);
+    assert_eq!(base.kind, "title", "{base:?}");
+    // SET_OUTPUT_MODE: the disc asks for 3D.
+    let ask = Command { op: 0x3180_000a, dst: 1, src: 0 };
+    let solid = syn_film(31, true, &[ask]);
+    let mut s = session_of(&solid, Prefs::default());
+    let info = s.info();
+    assert!(info.stereo_3d, "the disc is said to be 3D: {info:?}");
+    assert!(s.disc().playlist(1).is_some_and(|p| p.stereo3d), "the playlist is the 3D one");
+    let p = s.start(&Start::Disc);
+    assert_eq!(p.kind, "title", "{p:?}");
+    assert_eq!(psr(&s, PSR_STEREO_STATUS), 0, "3D output was turned on");
+    assert_eq!(media_of(&p), media_of(&base), "the 3D playlist plays something other than the 2D view");
+    let m = p.media.as_ref().unwrap();
+    assert_eq!((m.container.as_str(), m.kind.as_str(), m.video), ("mpegts", "clip", 0x1011), "{m:?}");
+    assert_eq!(m.segments.len(), 1, "one stream: the dependent view is not a second one");
+    assert_eq!(p.title.as_ref().map(|t| t.duration), base.title.as_ref().map(|t| t.duration));
 }
