@@ -45,8 +45,8 @@ figure); opening and ranking 2,000 playlists took about 48 ms in a release build
 | `commands/` and `helper/` are not ported. | They were API 6: a command list and a helper process with a JSON call protocol. In API 7 the operations are the `operationId`s of `api.json` and the buttons of `screens.json`, and the module links the engine in-process. |
 | A bare binary starts the module. | The command line shares the program, as WittyDVD does. An argument that is not a command is left to the module, so a host that passes arguments keeps working. |
 | The version is 0.10.0, the same as the server's. | The module ships with the server release that brings the Rust modules. |
-| Disc sessions are served by WittyDisc's `witty-disc-routes` (its Decision 8), pinned at rev `ba78de7`. | One session contract and one set of routes for every disc module and every app. The module gives it its own opener and streamer. |
-| `witty` (WittyModule) is pinned at rev `bc41817`, spelled short. | It must be the same crate as the one `witty-disc-routes` is built on, so `Cx` and the routes are one type. A long spelling of the same rev counts as a different source. |
+| Disc sessions are served by WittyDisc's `witty-disc-routes` (its Decision 8), pinned at rev `8a4ea4b`. | One session contract and one set of routes for every disc module and every app. The module gives it its own opener and streamer. |
+| `witty` (WittyModule) is pinned at rev `a514288`, spelled short. | It must be the same crate as the one `witty-disc-routes` is built on, so `Cx` and the routes are one type. A long spelling of the same rev counts as a different source. |
 | `Menu`, `Sounds` and `Effect` travel as serde types, not gob. | There is no Go program left to speak to. Any serde format works; the decode-time checks are the same. |
 | A synthetic disc's random numbers are an xorshift, not Go's. | No `rand` crate. Scenarios have the same structure, not the same clip names. |
 | The engine has no `unsafe` except in `src/libbluray/`. | The lint is `deny`, and that one module allows it, each block with a `SAFETY` note. |
@@ -82,7 +82,7 @@ the port maps. Fuzz targets run their seeds as ordinary tests; benchmarks are on
 - A text subtitle's outline colour and a slideshow's music are in the session contract (`SubEvent.outline`, `Presentation.music`).
 - `ButtonView.cmd` (debug only) is dropped.
 
-## Per-disc views (WittyDisc ba78de7)
+## Per-disc views (WittyDisc 8a4ea4b)
 
 WittyDisc's disc-settings and disc-names views are mounted with the routes and listed in `api.json`. The names have one store, `disc.<item>.names`: `PUT /discs/{item}/labels`, the names view and the player's chapter names (`StoredLabels`) all read and write it. Play links take the disc's own settings (`disc_play_query`): "Play the film" starts as they say, and every row keeps the insert effects. `witty.json` carries `manifest_fragment("views", KINDS)` (test `manifest_has_the_disc_dialogs`), `api.json` the contract's routes and named schemas, and `build.rs` writes the two views into `views/` (ignored by git) for `witty pack`. The host serving views is RS5c/f.
 
