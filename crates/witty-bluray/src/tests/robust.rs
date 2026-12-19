@@ -513,14 +513,15 @@ fn abstract_reading_of_programs() {
     let spent = MAX_ABS_WORK - budget;
     assert!(spent <= 124_100 + 16 * 64, "a long program cost {spent} units of work");
     // A loop in which every register keeps taking new values reaches its fixed point (each register
-    // "anything" after a few rounds) well within the budget: only the loop's start merges states.
+    // "anything" after a few rounds) well within the budget: only the loop's start merges states. It never
+    // leaves, so the PLAY_PL after it is never reached.
     let mut lp: Vec<Command> = (0..4096).map(|i| add(i, 1)).collect();
     lp.push(goto_pc(0));
     lp.push(play(9));
     let d = disc(vec![mo(lp)]);
     let mut budget = MAX_ABS_WORK;
     let r = d.static_reach_within(&d.index.first_play, true, ReachStart::Zero, &mut budget);
-    assert!(!r.incomplete && r.playlists == [9], "a register loop: incomplete {}, playlists {:?}", r.incomplete, r.playlists);
+    assert!(!r.incomplete && r.playlists.is_empty(), "a register loop: incomplete {}, playlists {:?}", r.incomplete, r.playlists);
     let spent = MAX_ABS_WORK - budget;
     assert!(spent < MAX_ABS_WORK / 4, "a register loop cost {spent} units of work");
     // Given less than that, the reading stops at the budget and says so.
