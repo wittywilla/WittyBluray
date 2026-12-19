@@ -584,6 +584,9 @@ pub fn transcode_body(item: &str, media: &witty_disc_session::Media, o: &witty_d
     if o.low_power {
         body["lowPower"] = true.into();
     }
+    if o.max_height > 0 {
+        body["maxHeight"] = o.max_height.into();
+    }
     if o.audio_first {
         body["media"]["audioFirst"] = true.into();
     }
