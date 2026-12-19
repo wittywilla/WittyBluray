@@ -63,8 +63,10 @@ pub enum LibError {
 /// exist.
 pub const NO_LIBRARY_PATH: &str = "/nonexistent/wittybluray-loads-no-decryption-library";
 
-// Limits on what is taken from the library's answers.
+// Limits on what is taken from the library's answers, which come from a library this project doesn't control.
+/// The most titles asked of the library: the same bound the engine keeps on a disc's playlists.
 const MAX_TITLES: u32 = 20000;
+/// The most chapters taken from one title: as many marks as the engine reads from one playlist.
 pub(crate) const MAX_CHAPTERS: u32 = 10000;
 
 fn is_empty_str(s: &str) -> bool {

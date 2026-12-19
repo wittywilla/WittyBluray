@@ -802,6 +802,8 @@ pub(crate) const FEATURETTE_SEC: f64 = 45.0 * 60.0;
 pub(crate) const MIN_EPISODE_SEC: f64 = 8.0 * 60.0;
 pub(crate) const MAX_EPISODE_SEC: f64 = 75.0 * 60.0;
 pub(crate) const EPISODE_TOLERANT: f64 = 0.15;
+/// The most playlists a BD-J object may name and still point at the feature: one that names every playlist on
+/// the disc says nothing about which is the film.
 const MAX_BDJ_LISTED: usize = 10;
 
 /// One stretch of a clip. The clip is its place in the sorted list of the clip names the

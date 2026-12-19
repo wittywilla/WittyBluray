@@ -333,9 +333,11 @@ impl Playlist {
 /// What one playlist file may make the parser keep. The format allows 999 play items; a file is
 /// given some slack, not the 16 MB it may be long.
 pub(crate) const MAX_PLAY_ITEMS: usize = 1000;
+/// The count of marks is 16 bits; real playlists carry at most a few hundred chapters and marks.
 pub(crate) const MAX_MARKS: usize = 10000;
 /// The format's own limits add up to 640.
 pub(crate) const MAX_STREAMS_PER_ITEM: usize = 700;
+/// Over all play items of one playlist: the 999 items times 700 would be 700,000 stream entries from one file.
 pub(crate) const MAX_PLAYLIST_STREAMS: usize = 1 << 16;
 
 /// Shares the parsed stream tables of play items whose tables are byte for byte the same, within

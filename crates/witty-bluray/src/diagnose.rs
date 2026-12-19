@@ -26,21 +26,21 @@ use crate::nav::{Nav, NavOptions, Step, StepKind};
 use crate::open::{Disc, open_fs};
 use crate::{IndexObject, ObjectKind};
 
-/// The most screens a crawl visits.
+/// The most screens a crawl visits: a disc's menus have a few dozen; a crawl past this is going round in circles.
 pub const MAX_SCREENS: usize = 300;
 /// The most cells a crawl runs through looking for something to press (four to a playlist).
 pub const MAX_SETTLE_CELLS: usize = 400;
-/// The most different dead ends a crawl lists.
+/// The most different dead ends a crawl lists: more than a report can usefully show.
 pub const MAX_DEAD_ENDS: usize = 50;
-/// How many crashes end a crawl.
+/// How many crashes end a crawl: one is a finding, three mean the rest of the crawl can't be trusted.
 pub const MAX_CRASHES: usize = 3;
 /// How long a crawl may take.
 pub const CRAWL_BUDGET: Duration = Duration::from_secs(600);
 /// Past this many seconds a title is the film: a walk stops there.
 pub const LONG_TITLE_SEC: f64 = 600.0;
-/// A JAR bigger than this isn't read.
+/// A JAR bigger than this isn't read: a disc's application JARs are a few megabytes, and the check holds one at once.
 pub const MAX_JAR_BYTES: i64 = 64 << 20;
-/// The most JAR files looked into.
+/// The most JAR files looked into: as many as the ranking's static look reads (bdjstatic's `MAX_BDJ_JARS`).
 pub const MAX_JARS: usize = 32;
 /// An IG stream's first display set comes early in its clip; this is how far to look, in packets, before deciding
 /// it isn't there.

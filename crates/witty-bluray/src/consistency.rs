@@ -42,6 +42,8 @@ fn is_zero(v: &f64) -> bool {
     *v == 0.0
 }
 
+/// The most disagreements listed for one disc: a damaged copy can disagree in every one of thousands of
+/// playlists, and a report shows the first few; the rest add nothing but memory.
 const MAX_INCONSISTENCIES: usize = 1000;
 
 /// What the stream file says about a clip, against its information file.

@@ -44,7 +44,8 @@ pub const RANK_CANDIDATES: usize = 16;
 const RANK_REASONS: usize = 6;
 const RANK_EPISODES: usize = 99;
 const RANK_NOTES: usize = 12;
-/// The most playlists a page keeps the chapters and streams of.
+/// The most playlists a page keeps the chapters and streams of. A page lists a few dozen; this bounds what one
+/// kept analysis holds (about a kilobyte a playlist, and 32 are kept) on a disc padded with thousands of playlists.
 const MAX_TITLES: usize = 4096;
 
 /// What the page needs asked of the engine.
@@ -79,6 +80,8 @@ static ANALYSING: LazyLock<tokio::sync::Semaphore> =
 /// A disc whose ranking failed isn't asked about again for a while: every visit to its page would otherwise read
 /// it again. A new version of the module, or an administrator's "Rank again", asks at once.
 const RETRY_AFTER: Duration = Duration::from_secs(15 * 60);
+/// The most failed discs remembered: a few dozen bytes each. Past it the expired ones go, then all of them, so an
+/// unreadable library costs at most a read of each disc every `RETRY_AFTER`.
 const MAX_FAILURES: usize = 1024;
 
 static FAILURES: LazyLock<Mutex<HashMap<String, (Instant, String)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
