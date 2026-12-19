@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! The command line on synthetic discs. The Go command had no tests of its own; these hold what it printed.
+//! The command line on synthetic discs: what each command prints.
 
-use super::{COMMANDS, hms, is_command, key_code, quoted, run_with, scan_int, usage};
+use super::{COMMANDS, hms, is_command, key_code, number, run_with, usage};
 use witty_bluray::synth::{self, SynPlaylist, TempDir, hdmv, new_syn, play};
 use witty_bluray::{IndexObject, MovieObject, ObjectKind};
 
@@ -80,10 +80,10 @@ fn arguments_are_checked() {
 }
 
 #[test]
-fn small_helpers_read_as_go_does() {
-    assert_eq!((scan_int("12"), scan_int("  -4x"), scan_int("x"), scan_int("+7")), (12, -4, 0, 7));
+fn small_helpers() {
+    assert_eq!((number(" 12"), number("-4"), number("+7")), (Ok(12), Ok(-4), Ok(7)));
+    assert_eq!(number("4x"), Err("not a number: \"4x\"".into()));
     assert_eq!((hms(0.0), hms(3599.6), hms(3725.0)), ("0:00:00".into(), "1:00:00".into(), "1:02:05".into()));
-    assert_eq!(quoted("a \"b\"\n\\"), "\"a \\\"b\\\"\\n\\\\\"");
     assert_eq!((key_code("enter"), key_code("7"), key_code("blue"), key_code("x")), (Some(10), Some(55), Some(406), None));
 }
 

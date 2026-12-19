@@ -2,7 +2,7 @@
 // Copyright (C) 2026 WittyWilla and contributors
 
 //! Where the module meets the disc engine (`witty-bluray`): the disc's item read through the host, the engine's
-//! ranking turned into what the page and sources show (the shape the 0.9 server kept, `library/discrank.go`),
+//! ranking turned into what the page and sources show (`model::Rank`),
 //! the opener, the transcode of a playlist and the picture of a chapter. The routes call the engine through the
 //! [`Engine`] trait, so they are tested with a stand-in as well as with the real thing.
 //!
@@ -44,7 +44,8 @@ pub const RANK_CANDIDATES: usize = 16;
 const RANK_REASONS: usize = 6;
 const RANK_EPISODES: usize = 99;
 const RANK_NOTES: usize = 12;
-/// The most playlists a page keeps the chapters and streams of.
+/// The most playlists a page keeps the chapters and streams of. A page lists a few dozen; this bounds what one
+/// kept analysis holds (about a kilobyte a playlist, and 32 are kept) on a disc padded with thousands of playlists.
 const MAX_TITLES: usize = 4096;
 
 /// What the page needs asked of the engine.
@@ -60,24 +61,28 @@ pub trait Engine: Send + Sync {
     fn disc(&self, item: &Item, want: Want) -> impl Future<Output = Result<DiscInfo, Problem>> + Send;
     /// Has the ranking worked out again, for an administrator. `second` asks for a libbluray's second opinion.
     fn rank_again(&self, item: &Item, second: bool) -> impl Future<Output = Result<DiscInfo, Problem>> + Send;
-    /// Whether the setting `blurayLibbluray` is on.
+    /// Whether the setting `libbluray` is on.
     fn second_enabled(&self) -> impl Future<Output = bool> + Send;
     /// Whether a libbluray can be asked, its version, or why not (the setting aside): what the `libbluray`
     /// process said lately, asked again when `fresh` or when nothing recent is known.
     fn second_found(&self, fresh: bool) -> impl Future<Output = SecondState> + Send;
 }
 
-/// How many analyses are kept in memory: the same few discs are looked at in runs, and a page is not small.
-const KEPT: usize = 8;
+/// How many analyses are kept in memory: the discs people are looking at, so their pages open at once.
+const KEPT: usize = 32;
 
 static ANALYSES: LazyLock<Cache<DiscInfo>> = LazyLock::new(|| Cache::new(KEPT));
 
-/// One disc is read at a time: a slow machine is never asked to open many discs at once.
-static ANALYSING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Discs read at once: two when there are two cores, so a library's first visits don't wait in a line. Each
+/// reading may hold up to 56 MiB (tests/memory_budget.rs), and two fit the 128 MB main declares.
+static ANALYSING: LazyLock<tokio::sync::Semaphore> =
+    LazyLock::new(|| tokio::sync::Semaphore::new(std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 2)));
 
 /// A disc whose ranking failed isn't asked about again for a while: every visit to its page would otherwise read
 /// it again. A new version of the module, or an administrator's "Rank again", asks at once.
 const RETRY_AFTER: Duration = Duration::from_secs(15 * 60);
+/// The most failed discs remembered: a few dozen bytes each. Past it the expired ones go, then all of them, so an
+/// unreadable library costs at most a read of each disc every `RETRY_AFTER`.
 const MAX_FAILURES: usize = 1024;
 
 static FAILURES: LazyLock<Mutex<HashMap<String, (Instant, String)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -119,10 +124,13 @@ pub struct Real<'a>(pub &'a Cx);
 pub fn key(item: &Item) -> String {
     let files: Vec<(i64, &str, i64)> =
         item.files.iter().map(|f| (f.index, if f.path.is_empty() { f.name.as_str() } else { f.path.as_str() }, f.size)).collect();
-    disckey::of_item(&item.id, &files, &format!("{:?}", item.added), ENGINE)
+    // When it was added, in milliseconds since 1970: a number, so the key is the same whatever prints dates.
+    let added = item.added.map(|t| t.as_millisecond().to_string()).unwrap_or_default();
+    disckey::of_item(&item.id, &files, &added, ENGINE)
 }
 
-/// A short name for a key, as a kept ranking holds it (64-bit FNV-1a, in hex).
+/// A short name for a key, as a kept ranking holds it: 64-bit FNV-1a, in hex. A kept digest must come out the
+/// same in every build and on every machine, which std's `Hasher`s don't promise, so the hash is written out.
 pub fn digest(key: &str) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in key.bytes() {
@@ -158,7 +166,7 @@ impl Real<'_> {
                 return Ok(from_kept(kept));
             }
         }
-        let _one = ANALYSING.lock().await;
+        let _one = ANALYSING.acquire().await.map_err(|e| refused(e.to_string()))?;
         if !again && let Some(i) = ANALYSES.get(&k) {
             return Ok(strip(i, want));
         }
@@ -234,25 +242,29 @@ impl Engine for Real<'_> {
     }
 }
 
+/// A playlist number as the engine gives it (five digits from its file name, so never negative).
+fn ttn(n: i32) -> u32 {
+    n.unsigned_abs()
+}
+
 /// The first `n` texts of a list that say something, trimmed.
 fn first_texts(list: &[String], n: usize) -> Vec<String> {
     list.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).take(n).map(str::to_owned).collect()
 }
 
-/// Puts a disc's ranking in the kept form (`library.BlurayRank`), with what a libbluray's second opinion said;
+/// Puts a disc's ranking in the kept form ([`Rank`]), with what a libbluray's second opinion said;
 /// `note` says why there is none when one was asked for and none was had.
 pub fn rank_of(r: &Ranking, d: &Disc, scrambled: bool, note: Option<&str>) -> Rank {
     let mut why = first_texts(&r.why, RANK_REASONS + 1).into_iter();
     let mut out = Rank {
         engine: ENGINE.into(),
-        main: i64::from(r.main),
+        main: r.main.map(ttn),
         confidence: r.confidence,
         level: r.confidence_label.clone(),
         why: why.next().unwrap_or_default(),
         reasons: why.collect(),
-        runner_up: -1,
-        play_all: i64::from(r.play_all),
-        decoys: r.decoys.len() as i64,
+        play_all: r.play_all.map(ttn),
+        decoys: count(r.decoys.len()),
         warnings: first_texts(&r.warnings, RANK_NOTES),
         protected: scrambled,
         at: now(),
@@ -269,24 +281,24 @@ pub fn rank_of(r: &Ranking, d: &Disc, scrambled: bool, note: Option<&str>) -> Ra
         if out.candidates.len() >= RANK_CANDIDATES {
             continue;
         }
-        if i64::from(c.playlist_num) != out.main && out.runner_up < 0 {
-            out.runner_up = i64::from(c.playlist_num);
+        if Some(ttn(c.playlist_num)) != out.main && out.runner_up.is_none() {
+            out.runner_up = Some(ttn(c.playlist_num));
         }
         out.candidates.push(Candidate {
-            ttn: i64::from(c.playlist_num),
+            ttn: ttn(c.playlist_num),
             duration_sec: c.duration,
-            chapters: i64::from(c.chapters),
+            chapters: c.chapters.unsigned_abs(),
             class: c.class.clone(),
             score: c.score,
             decoy: false,
             reasons: first_texts(&c.reasons, 3),
         });
     }
-    out.hidden = listed.saturating_sub(out.candidates.len()) as i64;
+    out.hidden = count(listed.saturating_sub(out.candidates.len()));
     for e in r.editions.iter().take(RANK_CANDIDATES) {
         out.versions.push(Version {
             kind: "edition".into(),
-            ttn: i64::from(e.playlist),
+            ttn: ttn(e.playlist),
             angle: 0,
             duration_sec: e.duration,
             label: e.label.clone(),
@@ -294,24 +306,20 @@ pub fn rank_of(r: &Ranking, d: &Disc, scrambled: bool, note: Option<&str>) -> Ra
         });
     }
     for e in r.episodes.iter().take(RANK_EPISODES) {
-        out.episodes.push(Episode {
-            index: i64::from(e.index),
-            ttn: i64::from(e.playlist),
-            duration_sec: e.duration,
-            ..Default::default()
-        });
+        out.episodes.push(Episode { index: e.index.unsigned_abs(), ttn: ttn(e.playlist), duration_sec: e.duration, ..Default::default() });
     }
     // No playlist per episode: the parts of the playlist that plays them all are the episodes. That playlist is
     // the play-all one, or with none the film itself, when the engine found it made of episode-length clips.
-    let whole = if r.play_all < 0 { r.main } else { r.play_all };
-    if out.episodes.is_empty() && whole >= 0 {
+    if let Some(whole) = r.play_all.or(r.main)
+        && out.episodes.is_empty()
+    {
         for p in r.play_all_parts.iter().take(RANK_EPISODES) {
             out.episodes.push(Episode {
-                index: i64::from(p.index),
-                ttn: i64::from(whole),
+                index: p.index.unsigned_abs(),
+                ttn: ttn(whole),
                 duration_sec: p.duration,
                 start_sec: p.start,
-                item: i64::from(p.first_item),
+                item: p.first_item.unsigned_abs(),
                 part: true,
             });
         }
@@ -337,7 +345,7 @@ pub fn rank_of(r: &Ranking, d: &Disc, scrambled: bool, note: Option<&str>) -> Ra
                 out.issues.push(Issue {
                     severity: x.severity.clone(),
                     kind: x.kind.clone(),
-                    ttn: i64::from(x.playlist),
+                    ttn: u32::try_from(x.playlist).ok(),
                     what: x.what.clone(),
                 });
             }
@@ -346,7 +354,7 @@ pub fn rank_of(r: &Ranking, d: &Disc, scrambled: bool, note: Option<&str>) -> Ra
     if let Some(so) = &r.second_opinion {
         out.second_opinion = Some(second_of(so));
     } else if let Some(n) = note {
-        out.second_opinion = Some(SecondOpinion { main: -1, note: n.to_owned(), ..Default::default() });
+        out.second_opinion = Some(SecondOpinion { note: n.to_owned(), ..Default::default() });
     }
     out
 }
@@ -359,23 +367,28 @@ pub fn second_of(so: &SecondOpinionReport) -> SecondOpinion {
         .iter()
         .take(RANK_NOTES)
         .map(|x| {
-            let place = if x.playlist >= 0 { format!("playlist {:05}", x.playlist) } else { "disc".to_owned() };
+            let place = x.playlist.map_or_else(|| "disc".to_owned(), |n| format!("playlist {n:05}"));
             let note = if x.note.trim().is_empty() { String::new() } else { format!(" ({})", x.note.trim()) };
             format!("{place} {}: WittyBluray {}, libbluray {}{note}", x.field, x.ours, x.theirs)
         })
         .collect();
-    let more = (so.disagreements.len() - differences.len()) as i64 + i64::from(so.more);
-    SecondOpinion { source: so.source.clone(), agrees: so.agrees_on_main, main: i64::from(so.main), differences, more, note: String::new() }
+    let more = count(so.disagreements.len() - differences.len()) + so.more.unsigned_abs();
+    SecondOpinion { source: so.source.clone(), agrees: so.agrees_on_main, main: so.main.map(ttn), differences, more, note: String::new() }
 }
 
-fn is_version(rank: &Rank, ttn: i64) -> bool {
-    rank.versions.iter().any(|v| v.ttn == ttn && v.kind != "angle")
+fn is_version(rank: &Rank, n: u32) -> bool {
+    rank.versions.iter().any(|v| v.ttn == n && v.kind != "angle")
+}
+
+/// A count of things a disc has, which never comes near `u32::MAX`.
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
 }
 
 /// A playlist as the page shows it (`discPageBluray`).
 pub fn title_of(d: &Disc, pl: &Playlist) -> Title {
     let mut t = Title {
-        ttn: i64::from(pl.number),
+        ttn: ttn(pl.number),
         duration_sec: d.playlist_duration(pl),
         angles: 1,
         wide: true,
@@ -384,12 +397,12 @@ pub fn title_of(d: &Disc, pl: &Playlist) -> Title {
             .unwrap_or_default()
             .iter()
             .enumerate()
-            .map(|(i, c)| Chapter { n: i as i64 + 1, start: c.start, label: String::new() })
+            .map(|(i, c)| Chapter { n: count(i + 1), start: c.start, label: String::new() })
             .collect(),
         ..Default::default()
     };
     if let Some(it) = pl.items.first() {
-        t.angles = (it.angles.len() as i64).max(1);
+        t.angles = count(it.angles.len()).max(1);
         t.audio = it.audio.iter().map(|a| format!("{} {}", a.lang, a.coding_name()).trim().to_owned()).collect();
         t.subtitles = it.pg.iter().map(|s| s.lang.clone()).collect();
     }
@@ -407,13 +420,13 @@ fn worth_listing(d: &Disc, pl: &Playlist) -> bool {
 /// watching, so a disc with a thousand decoy playlists lists none of them and asks for none of them.
 pub fn kit_of(d: &Disc, rank: &Rank) -> PageKit {
     let mut kit = PageKit { engine_main: rank.main, hidden: rank.hidden + rank.decoys, ..Default::default() };
-    let add = |kit: &mut PageKit, n: i64| {
+    let add = |kit: &mut PageKit, n: u32| {
         if kit.titles.contains_key(&n) || kit.titles.len() >= MAX_TITLES {
             return;
         }
         if let Some(pl) = i32::try_from(n).ok().and_then(|n| d.playlist(n)).filter(|pl| worth_listing(d, pl)) {
             kit.titles.insert(n, title_of(d, pl));
-            if d.playlist_duration(pl) >= 30.0 || n == rank.main {
+            if d.playlist_duration(pl) >= 30.0 || Some(n) == rank.main {
                 kit.chooseable.insert(n);
             }
         }
@@ -421,9 +434,11 @@ pub fn kit_of(d: &Disc, rank: &Rank) -> PageKit {
     for c in &rank.candidates {
         add(&mut kit, c.ttn);
     }
-    add(&mut kit, rank.main);
+    if let Some(main) = rank.main {
+        add(&mut kit, main);
+    }
     for pl in d.sorted_playlists() {
-        add(&mut kit, i64::from(pl.number));
+        add(&mut kit, ttn(pl.number));
     }
     for c in &rank.candidates {
         // Another cut of the film is under the page's other versions, not a bonus feature.
@@ -470,7 +485,7 @@ pub fn analyze(fs: Box<dyn DiscFs>, title: &str, second: Option<&Asker>) -> Resu
     }
     let r = d.analyze(&opt);
     let rank = rank_of(&r, &d, scrambled, note.as_deref());
-    let main = if r.candidates.is_empty() { -1 } else { rank.main };
+    let main = if r.candidates.is_empty() { None } else { rank.main };
     let runtime = r.candidate(r.main).map_or(0.0, |c| c.duration);
     let label = if d.label.trim().is_empty() { title.trim().to_owned() } else { d.label.trim().to_owned() };
     let mut info = DiscInfo {
@@ -526,7 +541,7 @@ pub fn session_prefs(s: &witty::host::Settings) -> witty_disc_session::Prefs {
     p.session()
 }
 
-/// Opens a disc: with its Java programs running when the `bdjEnabled` setting is on, else from its playlists.
+/// Opens a disc: with its Java programs running when the `bdj` setting is on, else from its playlists.
 /// Java runs in the module's `bdj` process, never in this one (see [`crate::java_link`]): this process puts the
 /// disc's program files in the data folder, and the session reaches Java over the link.
 pub fn session_opener() -> witty_disc_session::Opener {

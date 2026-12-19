@@ -7,8 +7,8 @@
 //! from its playlists, as it would have without Java.
 //!
 //! The numbers come from `/proc` on Linux and `ps` on macOS and the BSDs. On Windows they come from
-//! the system's own calls, as 0.9 did: starting `powershell` every second for each disc cost more
-//! than the watch it served. See docs/port-map/bdj.md.
+//! the system's own calls: starting `powershell` every second for each disc would cost more than
+//! the watch it serves.
 
 use std::time::Duration;
 

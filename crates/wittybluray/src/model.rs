@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! What the module says about a disc, in the shapes 0.9 used (`api/api.go`, `api/store.go`, and the kept
-//! ranking of the server's `library/discrank.go`).
+//! What the module says about a disc: its page, its ranking as kept, the film an administrator chose, and
+//! whether a libbluray can be asked.
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,6 +13,7 @@ pub const MAX_LABEL: usize = 200;
 
 /// Names given to a disc's playlists and chapters, keyed by playlist number and chapter number (as text, for JSON).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Labels {
     /// Playlist number to name.
     #[serde(default)]
@@ -72,6 +73,7 @@ impl Labels {
 
 /// A disc's page: the film, the other playlists worth watching, the menus to jump into.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Page {
     /// The film.
     pub main: Option<Title>,
@@ -81,9 +83,9 @@ pub struct Page {
     /// The menus a viewer can jump into.
     #[serde(default)]
     pub menus: Vec<Menu>,
-    /// How many playlists were left out as decoys or hidden; negative when not known.
-    #[serde(default)]
-    pub hidden: i64,
+    /// How many playlists were left out as decoys or hidden, when that is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden: Option<u32>,
 }
 
 /// One playlist of a Blu-ray.
@@ -91,7 +93,7 @@ pub struct Page {
 #[serde(rename_all = "camelCase")]
 pub struct Title {
     /// The playlist number.
-    pub ttn: i64,
+    pub ttn: u32,
     /// The name someone gave it; empty for none.
     #[serde(default)]
     pub label: String,
@@ -109,7 +111,7 @@ pub struct Title {
     pub subtitles: Vec<String>,
     /// How many camera angles.
     #[serde(default)]
-    pub angles: i64,
+    pub angles: u32,
     /// Whether it is wide-screen (a Blu-ray always is).
     #[serde(default)]
     pub wide: bool,
@@ -117,9 +119,10 @@ pub struct Title {
 
 /// One chapter of a playlist.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Chapter {
     /// Its number.
-    pub n: i64,
+    pub n: u32,
     /// Where it starts, in seconds.
     #[serde(default)]
     pub start: f64,
@@ -130,12 +133,13 @@ pub struct Chapter {
 
 /// One of the disc's menus.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Menu {
     /// `title`: the disc's top menu.
     pub kind: String,
     /// Always 0 on a Blu-ray (a DVD's title set).
     #[serde(default)]
-    pub vts: i64,
+    pub vts: u32,
     /// What to call it.
     #[serde(default)]
     pub label: String,
@@ -150,8 +154,9 @@ pub struct Rank {
     /// The module and version that gave it, such as `wittybluray 0.10.0`.
     #[serde(default)]
     pub engine: String,
-    /// The engine's pick, or -1 when it found nothing that could be the film.
-    pub main: i64,
+    /// The engine's pick; left out when it found nothing that could be the film.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main: Option<u32>,
     /// How sure it is, 0 to 1.
     #[serde(default)]
     pub confidence: f64,
@@ -167,27 +172,27 @@ pub struct Rank {
     /// What speaks against it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub against: Vec<String>,
-    /// The next best candidate, or -1.
-    #[serde(default)]
-    pub runner_up: i64,
+    /// The next best candidate, if there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runner_up: Option<u32>,
     /// Other cuts of the film.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub versions: Vec<Version>,
     /// A TV disc's episodes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub episodes: Vec<Episode>,
-    /// The playlist that plays every episode, or -1.
-    #[serde(default)]
-    pub play_all: i64,
+    /// The playlist that plays every episode, if there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub play_all: Option<u32>,
     /// The playlists that were weighed, best first, without decoys.
     #[serde(default)]
     pub candidates: Vec<Candidate>,
     /// How many playlists are decoys.
     #[serde(default)]
-    pub decoys: i64,
+    pub decoys: u32,
     /// How many candidates are not listed here.
     #[serde(default)]
-    pub hidden: i64,
+    pub hidden: u32,
     /// What the engine says about the disc as a whole.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
@@ -196,19 +201,19 @@ pub struct Rank {
     pub repairs: Vec<String>,
     /// How many such places there were in all.
     #[serde(default)]
-    pub repair_count: i64,
+    pub repair_count: u32,
     /// Where the copy's structures still disagree (the worst first, the first few).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub issues: Vec<Issue>,
     /// How many such places there were in all.
     #[serde(default)]
-    pub issue_count: i64,
+    pub issue_count: u32,
     /// How many unreadable sectors were read as blank.
     #[serde(default)]
-    pub padded_sectors: i64,
+    pub padded_sectors: u64,
     /// How many reads were tried again.
     #[serde(default)]
-    pub read_retries: i64,
+    pub read_retries: u64,
     /// The video is encrypted: the structure was still read, nothing plays.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub protected: bool,
@@ -227,10 +232,10 @@ pub struct Version {
     /// `edition`, or `angle`.
     pub kind: String,
     /// Its playlist.
-    pub ttn: i64,
+    pub ttn: u32,
     /// Its angle, when it is one.
     #[serde(default, skip_serializing_if = "is_zero")]
-    pub angle: i64,
+    pub angle: u32,
     /// How long.
     #[serde(default)]
     pub duration_sec: f64,
@@ -242,7 +247,7 @@ pub struct Version {
     pub main: bool,
 }
 
-fn is_zero(n: &i64) -> bool {
+fn is_zero(n: &u32) -> bool {
     *n == 0
 }
 
@@ -252,9 +257,9 @@ fn is_zero(n: &i64) -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct Episode {
     /// Its place in viewing order, from 1.
-    pub index: i64,
+    pub index: u32,
     /// Its playlist.
-    pub ttn: i64,
+    pub ttn: u32,
     /// How long.
     #[serde(default)]
     pub duration_sec: f64,
@@ -263,7 +268,7 @@ pub struct Episode {
     pub start_sec: f64,
     /// The play item it starts at, when it is a part.
     #[serde(default, skip_serializing_if = "is_zero")]
-    pub item: i64,
+    pub item: u32,
     /// Whether it is part of a longer playlist.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub part: bool,
@@ -274,13 +279,13 @@ pub struct Episode {
 #[serde(rename_all = "camelCase")]
 pub struct Candidate {
     /// The playlist.
-    pub ttn: i64,
+    pub ttn: u32,
     /// How long.
     #[serde(default)]
     pub duration_sec: f64,
     /// How many chapters.
     #[serde(default)]
-    pub chapters: i64,
+    pub chapters: u32,
     /// main, extra, part and so on.
     #[serde(default)]
     pub class: String,
@@ -297,19 +302,22 @@ pub struct Candidate {
 
 /// One place where a copy's structures disagree.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Issue {
     /// error, warn or info.
     pub severity: String,
     /// What kind of disagreement.
     pub kind: String,
-    /// The playlist it is about, or -1 when it is about no one playlist.
-    pub ttn: i64,
+    /// The playlist it is about; left out when it is about no one playlist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ttn: Option<u32>,
     /// In words.
     pub what: String,
 }
 
 /// How another reader (a libbluray) saw the same disc.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SecondOpinion {
     /// Who gave it.
     #[serde(default)]
@@ -317,25 +325,25 @@ pub struct SecondOpinion {
     /// Whether it agrees on the film.
     #[serde(default)]
     pub agrees: bool,
-    /// Its pick.
-    #[serde(default)]
-    pub main: i64,
+    /// Its pick, if it made one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main: Option<u32>,
     /// Where it differs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub differences: Vec<String>,
     /// How many more differences there are than those listed.
     #[serde(default, skip_serializing_if = "is_zero")]
-    pub more: i64,
+    pub more: u32,
     /// Why none was taken, when one was asked for.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
 }
 
-/// Whether a libbluray can be asked, as an administrator is told (the 0.9 host's answer, and
-/// `GET /libbluray`).
+/// Whether a libbluray can be asked, as an administrator is told (`GET /libbluray` and the analysis).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SecondState {
-    /// The setting `blurayLibbluray` is on.
+    /// The setting `libbluray` is on.
     pub enabled: bool,
     /// A libbluray can be asked: the permission was granted, one is installed, and it loaded.
     pub available: bool,
@@ -349,9 +357,10 @@ pub struct SecondState {
 
 /// The film an administrator chose.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Choice {
     /// The playlist.
-    pub ttn: i64,
+    pub ttn: u32,
     /// The account that chose.
     #[serde(default)]
     pub by: i64,
@@ -359,8 +368,8 @@ pub struct Choice {
     #[serde(default)]
     pub at: i64,
     /// The engine's pick when it was chosen, for going back to it.
-    #[serde(default)]
-    pub was: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub was: Option<u32>,
 }
 
 /// What the engine says of a disc. Which playlist is the film is the module's to decide from this and the choice.
@@ -375,8 +384,9 @@ pub struct DiscInfo {
     /// How long the engine's pick plays; 0 when not known.
     #[serde(default)]
     pub runtime_sec: f64,
-    /// The engine's pick, or -1.
-    pub engine_main: i64,
+    /// The engine's pick, if it made one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_main: Option<u32>,
     /// The ranking, when there is one.
     pub rank: Option<Rank>,
     /// Encrypted: the engine refuses it.
@@ -402,36 +412,36 @@ pub struct DiscInfo {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PageKit {
     /// The playlists a page may show, by number, with their chapters and streams.
-    pub titles: BTreeMap<i64, Title>,
+    pub titles: BTreeMap<u32, Title>,
     /// The playlists worth watching besides the film, in the engine's order.
-    pub listed: Vec<i64>,
+    pub listed: Vec<u32>,
     /// The playlists that can be made the film.
-    pub chooseable: BTreeSet<i64>,
+    pub chooseable: BTreeSet<u32>,
     /// The disc's menus.
     pub menus: Vec<Menu>,
-    /// The engine's pick, or -1.
-    pub engine_main: i64,
+    /// The engine's pick, if it made one.
+    pub engine_main: Option<u32>,
     /// How many playlists are left out.
-    pub hidden: i64,
+    pub hidden: u32,
 }
 
 impl PageKit {
     /// The page with `main` as the film: the film first (the engine's pick when `main` has no page of its own),
     /// the others worth watching longest first, and the disc's menus.
-    pub fn page(&self, main: i64) -> Page {
-        let film = self.titles.get(&main).or_else(|| self.titles.get(&self.engine_main)).cloned();
+    pub fn page(&self, main: Option<u32>) -> Page {
+        let film = main.and_then(|n| self.titles.get(&n)).or_else(|| self.engine_main.and_then(|n| self.titles.get(&n))).cloned();
         let at = film.as_ref().map(|t| t.ttn);
         let mut extras: Vec<Title> = self.listed.iter().filter(|n| Some(**n) != at).filter_map(|n| self.titles.get(n).cloned()).collect();
         extras.sort_by(|a, b| b.duration_sec.total_cmp(&a.duration_sec));
-        Page { main: film, extras, menus: self.menus.clone(), hidden: self.hidden }
+        Page { main: film, extras, menus: self.menus.clone(), hidden: Some(self.hidden) }
     }
 }
 
 impl DiscInfo {
     /// Lays the page out with `ttn` as the film, as an administrator chose.
-    pub fn with_main(mut self, ttn: i64) -> Self {
+    pub fn with_main(mut self, ttn: u32) -> Self {
         if let Some(k) = &self.kit {
-            self.page = Some(k.page(ttn));
+            self.page = Some(k.page(Some(ttn)));
         }
         self
     }
@@ -447,10 +457,12 @@ pub struct Analysis {
     pub ranked: bool,
     /// The ranking is still being worked out.
     pub pending: bool,
-    /// What Play plays.
-    pub main: i64,
-    /// The engine's own pick; -1 when there is none.
-    pub engine_main: i64,
+    /// What Play plays, if anything can be the film.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main: Option<u32>,
+    /// The engine's own pick, if it made one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_main: Option<u32>,
     /// The administrator's choice, or null.
     pub chosen: Option<Choice>,
     /// "admin" when an administrator chose, told to administrators only.

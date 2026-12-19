@@ -187,15 +187,14 @@ pub(crate) fn write_runtime(dir: &Path) -> Result<PathBuf> {
     Ok(p)
 }
 
-/// The options that keep the runtime small: BD-J was designed for players with very little memory,
-/// and a media server has other work to do.
+/// The runtime's options: the full JIT (menus respond as fast as the machine can), the serial collector (one
+/// disc's menus are one user's), memory limits a disc's menus fit in, and an exit, not a hang, past them.
 pub(crate) fn jvm_args(jar: &Path) -> Vec<String> {
     [
         "-XX:+IgnoreUnrecognizedVMOptions",
         "-Xmx192m",
         "-Xss512k",
         "-XX:+UseSerialGC",
-        "-XX:TieredStopAtLevel=1",
         "-XX:+ExitOnOutOfMemoryError",
         "-Xshare:auto",
         "-XX:MaxDirectMemorySize=32m",

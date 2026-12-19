@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! The fuzzers of the ranking, the static reading of programs and the class-file reader (Go
-//! heuristics_test.go `FuzzRankPlaylists` and `FuzzMovieObject`, fuzz_test.go
-//! `FuzzClassConstants`).
+//! The fuzzers of the ranking, the static reading of programs and the class-file reader.
 
 use std::sync::Arc;
 
@@ -20,8 +18,7 @@ use crate::synth::*;
 const N: usize = 2000;
 
 /// The ranking reads whatever a disc's playlists say, so no playlist may crash it or make it
-/// pick something unreadable. An input is `[seed][a's length, two bytes][a][b]`: Go's fuzzer
-/// took the three as separate arguments.
+/// pick something unreadable. An input is `[seed][a's length, two bytes][a][b]`.
 #[test]
 fn fuzz_rank_playlists() {
     let pack = |a: &[u8], b: &[u8], seed: u8| cat(&[&[seed], &be16(a.len()), a, b]);
@@ -65,8 +62,8 @@ fn fuzz_rank_playlists() {
         let opts = RankOptions { clip_sizes: Some([("00001".to_string(), i64::from(seed) - 1)].into()), ..Default::default() };
         let r = d.analyze(&opts);
         let _ = r.explain();
-        if r.main >= 0 {
-            assert!(d.playlists.contains_key(&r.main), "picked playlist {} that isn't there", r.main);
+        if r.main.is_some() {
+            assert!(r.main.is_some_and(|m| d.playlists.contains_key(&m)), "picked playlist {} that isn't there", crate::tests::Pl(r.main));
             let c = r.candidate(r.main).expect("the main candidate");
             assert!(c.distinct > 0.0, "picked an unreadable playlist: {c:?}");
         }

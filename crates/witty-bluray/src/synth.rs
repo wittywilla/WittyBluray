@@ -911,7 +911,7 @@ impl SynDisc {
         self
     }
 
-    // ---- the scenario builders (scenarios_test.go)
+    // ---- the scenario builders (tests::scenarios)
 
     /// Adds the reels of a film and returns their names in playing order.
     pub fn film(&mut self, reels: usize, reel_sec: f64, ev: Evidence) -> Vec<String> {
@@ -1138,13 +1138,13 @@ impl MemSource {
 impl Source for MemSource {
     fn read_file(&self, name: &str, max: i64) -> Result<Vec<u8>> {
         self.reads.fetch_add(1, Ordering::Relaxed);
-        let b = self.files.get(&name.to_uppercase()).ok_or_else(|| Error::other(format!("{name}: not on this disc")))?;
+        let b = self.files.get(&name.to_uppercase()).ok_or_else(|| Error::file(name, "not on this disc"))?;
         let n = usize::try_from(max).map_or(b.len(), |m| m.min(b.len()));
         Ok(b[..n].to_vec())
     }
 
     fn extents(&self, name: &str) -> Result<Vec<FileExtent>> {
-        self.streams.get(&name.to_uppercase()).map(|e| vec![e.clone()]).ok_or_else(|| Error::other(format!("{name}: not on this disc")))
+        self.streams.get(&name.to_uppercase()).map(|e| vec![e.clone()]).ok_or_else(|| Error::file(name, "not on this disc"))
     }
 
     fn list(&self, dir: &str) -> Result<Vec<String>> {
@@ -1164,7 +1164,7 @@ impl Source for MemSource {
     }
 
     fn open(&self, name: &str) -> Result<Arc<dyn Image>> {
-        Err(Error::other(format!("{name}: not on this disc")))
+        Err(Error::file(name, "not on this disc"))
     }
 
     fn describe(&self) -> String {
@@ -2379,17 +2379,18 @@ pub const ENV_SYNTH_OUT: &str = "WITTYBLURAY_SYNTH_OUT";
 
 /// One exported disc and its right answer.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SynthDisc {
     pub name: String,
     /// The disc, relative to the list: a folder holding BDMV, or an image file.
     pub path: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub image: bool,
+    /// The feature: every scenario has one.
     pub main: i32,
     /// The clips of the feature in the order they play.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub film: Vec<String>,
-    #[serde(rename = "featureSec")]
     pub feature_sec: f64,
     pub chapters: i32,
     /// The playlists of the film's cuts, longest first.
@@ -2398,9 +2399,9 @@ pub struct SynthDisc {
     /// The playlists of a TV disc's episodes in viewing order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub episodes: Vec<i32>,
-    /// -1 when none.
-    #[serde(rename = "playAll")]
-    pub play_all: i32,
+    /// The playlist that plays every episode, if there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub play_all: Option<i32>,
     /// Where each part of the play-all playlist starts.
     #[serde(rename = "playAllStartsSec", default, skip_serializing_if = "Vec::is_empty")]
     pub play_all_starts: Vec<f64>,
@@ -2532,13 +2533,17 @@ pub fn fuzz_seed_disc() -> (SynDisc, BTreeMap<String, Vec<u8>>) {
 /// Where a real libbluray is installed on the machines the tests run on, for tests only: the engine
 /// and the module never search, the host names the library. Linux and macOS look in the usual library
 /// folders; Windows looks along `PATH` (a vcpkg build is `bluray-4.dll`, others `libbluray-2.dll`).
+///
+/// `None` when there is none, so the tests that need one skip. With `WITTY_REQUIRE_LIBBLURAY` set (non-empty)
+/// it panics instead, naming the files and folders it looked in: set it on machines that have libbluray, so the
+/// comparison can't be skipped.
 pub fn installed_libbluray() -> Option<std::path::PathBuf> {
     let names: &[&str] = if cfg!(windows) {
         &["bluray-4.dll", "libbluray-2.dll", "libbluray.dll"]
     } else if cfg!(target_os = "macos") {
-        &["libbluray.2.dylib", "libbluray.4.dylib"]
+        &["libbluray.2.dylib", "libbluray.4.dylib", "libbluray.3.dylib"]
     } else {
-        &["libbluray.so.2"]
+        &["libbluray.so.3", "libbluray.so.2"]
     };
     let dirs: Vec<std::path::PathBuf> = if cfg!(windows) {
         std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect()
@@ -2547,7 +2552,11 @@ pub fn installed_libbluray() -> Option<std::path::PathBuf> {
     } else {
         ["/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/lib64", "/usr/lib", "/usr/local/lib"].map(Into::into).to_vec()
     };
-    dirs.iter().flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file())
+    let found = dirs.iter().flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file());
+    if found.is_none() && std::env::var_os("WITTY_REQUIRE_LIBBLURAY").is_some_and(|v| !v.is_empty()) {
+        panic!("WITTY_REQUIRE_LIBBLURAY is set, but no libbluray was found: looked for {names:?} in {dirs:?}");
+    }
+    found
 }
 
 /// Decryption libraries a libbluray could load from where `lib` is (its folder, and on Windows the folders

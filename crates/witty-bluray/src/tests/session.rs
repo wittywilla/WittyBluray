@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! Go `bdsession/encrypted_test.go` and `pointer_test.go`, and the session's own checks that Go had
-//! no test for: the disc's locks, the keys of a menu, the pictures drawn from it and the size
+//! The disc session: an encrypted disc's refusal, the pointer on a menu, the disc's locks, the keys of a menu, the pictures drawn from it and the size
 //! refusals before anything is drawn.
 
 use std::collections::BTreeMap;
@@ -67,7 +66,7 @@ fn scrambled_streams() {
 }
 
 /// An encrypted disc is refused at open, before the engine reads it, with the protected refusal; there
-/// is no session to ask anything of (Go's refused session answered each call with the refusal).
+/// is no session to ask anything of.
 #[test]
 fn refused_disc_session_closes_cleanly() {
     let dir = a_stream(&scrambled_unit(), 64);
@@ -188,13 +187,15 @@ fn menu_view_keys_and_art() {
     assert_eq!(v.in_effect, vec![0.5]);
     assert!(v.has_overlay && v.has_highlights && !v.popup);
     for (kind, n, f) in [("overlay", 0, 0), ("highlight", 2, 0), ("effect", 0, 0)] {
-        let png = s.art(v.art, kind, n, f).unwrap_or_else(|| panic!("{kind}"));
+        let png = s.art(v.art, kind, n, f, None).unwrap_or_else(|| panic!("{kind}"));
         assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n", "{kind}");
     }
     assert!(
-        s.art(v.art, "effect", 1, 0).is_none() && s.art(v.art, "highlight", 5, 0).is_none() && s.art(v.art, "highlight", 2, 257).is_none()
+        s.art(v.art, "effect", 1, 0, None).is_none()
+            && s.art(v.art, "highlight", 5, 0, None).is_none()
+            && s.art(v.art, "highlight", 2, 257, None).is_none()
     );
-    assert!(s.art(v.art + 1000, "overlay", 0, 0).is_none() && s.art(v.art, "nonsense", 0, 0).is_none());
+    assert!(s.art(v.art + 1000, "overlay", 0, 0, None).is_none() && s.art(v.art, "nonsense", 0, 0, None).is_none());
     // A key towards a button that isn't there changes nothing.
     s.current_for_test(p);
     assert_eq!(lit(&s), 2);
@@ -207,12 +208,43 @@ fn menu_view_keys_and_art() {
     let mut q = Presentation { serial: 2, ..Presentation::default() };
     s.core().menu_view(&mut q, &big, false, 0);
     let key = q.menu.unwrap().art;
-    assert!(s.art(key, "overlay", 0, 0).is_none(), "a menu wider than 3840 was drawn");
+    assert!(s.art(key, "overlay", 0, 0, None).is_none(), "a menu wider than 3840 was drawn");
     let mut uhd = test_menu();
     (uhd.width, uhd.height) = (3840, 2160);
     let mut q = Presentation { serial: 3, ..Presentation::default() };
     s.core().menu_view(&mut q, &Arc::new(uhd), false, 0);
-    assert_eq!(&s.art(q.menu.unwrap().art, "overlay", 0, 0).unwrap()[..4], b"\x89PNG");
+    assert_eq!(&s.art(q.menu.unwrap().art, "overlay", 0, 0, None).unwrap()[..4], b"\x89PNG");
+}
+
+/// The width and height a PNG says it is.
+fn png_size(png: &[u8]) -> (u32, u32) {
+    let be = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap());
+    (be(16), be(20))
+}
+
+/// A menu asked for at the viewer's size is drawn at that size; nothing (or nothing usable) asked for is the
+/// menu's own; a size past the largest frame is drawn at the largest, keeping its shape; and the pictures
+/// kept follow the last size asked for.
+#[test]
+fn menu_art_is_drawn_at_the_size_asked_for() {
+    let dir = film_disc(0);
+    let mut s = session_of(&dir, Prefs::default());
+    s.start(&Start::Disc);
+    let menu = Arc::new(test_menu());
+    let mut p = Presentation { serial: 1, ..Presentation::default() };
+    s.core().menu_view(&mut p, &menu, false, 0);
+    let art = p.menu.unwrap().art;
+    for (kind, n) in [("overlay", 0), ("highlight", 2), ("effect", 0)] {
+        assert_eq!(png_size(&s.art(art, kind, n, 0, None).unwrap()), (64, 48), "{kind} at its own size");
+        assert_eq!(png_size(&s.art(art, kind, n, 0, Some((640, 480))).unwrap()), (640, 480), "{kind} at the viewer's");
+        assert_eq!(png_size(&s.art(art, kind, n, 0, Some((0, 480))).unwrap()), (64, 48), "{kind} at a size of nothing");
+    }
+    assert_eq!(png_size(&s.art(art, "overlay", 0, 0, Some((7680, 4320))).unwrap()), (3840, 2160), "past the largest frame");
+    assert_eq!(png_size(&s.art(art, "overlay", 0, 0, Some((8000, 2000))).unwrap()), (3840, 960), "its shape kept");
+    // A viewer whose size changes gets the pictures redrawn, not the ones kept at the old size.
+    assert_eq!(png_size(&s.art(art, "highlight", 2, 0, Some((320, 240))).unwrap()), (320, 240));
+    assert_eq!(png_size(&s.art(art, "highlight", 2, 0, Some((128, 96))).unwrap()), (128, 96));
+    assert_eq!(png_size(&s.art(art, "highlight", 2, 0, None).unwrap()), (64, 48));
 }
 
 // ------------------------------------------------------------------ the Java seam
@@ -288,7 +320,7 @@ fn a_java_disc_says_so_and_plays_from_its_playlists() {
     assert_eq!(s.start(&Start::Disc).kind, "title");
 }
 
-/// Go's isHDR and the picture's height: HEVC with an HDR transfer or BT.2020 colours is HDR; the
+/// Whether a playlist is HDR, and the picture's height: HEVC with an HDR transfer or BT.2020 colours is HDR; the
 /// height comes from the playlist's video format.
 #[test]
 fn hdr_and_picture_height() {

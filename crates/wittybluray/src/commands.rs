@@ -26,9 +26,9 @@ pub fn done() -> CommandAnswer {
 }
 
 /// The playlist the person picked: a number, or a number as text.
-fn ttn(req: &CommandRequest) -> Option<i64> {
+fn ttn(req: &CommandRequest) -> Option<u32> {
     match req.params.get("ttn") {
-        Some(Value::Number(n)) => n.as_i64(),
+        Some(Value::Number(n)) => n.as_u64().and_then(|n| u32::try_from(n).ok()),
         Some(Value::String(s)) => s.trim().parse().ok(),
         _ => None,
     }
@@ -39,7 +39,7 @@ pub async fn run<S: Server, E: Engine>(s: &S, e: &E, name: &str, req: &CommandRe
     let id = req.item.as_deref().filter(|i| !i.is_empty()).ok_or_else(|| Problem::missing("item"))?;
     match name {
         "choose" => {
-            let Some(t) = ttn(req).filter(|t| *t >= 0) else {
+            let Some(t) = ttn(req) else {
                 return Ok(answer(json!({"errors": {"ttn": "Say which playlist."}})));
             };
             match routes::do_choose(s, e, id, ChooseBody { ttn: Some(t) }).await {

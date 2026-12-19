@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! Go `wittyblurayplayer/synth_test.go` and `session_test.go`: the engine's synthetic discs played
-//! through a session. The film the engine picks is the film the window gets, with its cuts and
-//! episodes to choose. Go wrote the discs out with the engine's own test and read them back; here
-//! the same scenarios are built in this process, written once for the whole test run and opened
-//! again from where they were written.
+//! The engine's synthetic discs played through a session. The film the engine picks is the film the
+//! window gets, with its cuts and episodes to choose. The scenarios are built in this process,
+//! written once for the whole test run and opened again from where they were written.
 
 use std::path::Path;
 use std::sync::OnceLock;
@@ -40,7 +38,7 @@ fn discs() -> &'static (TempDir, Vec<Exported>) {
                     name: sc.name.into(),
                     path: rel,
                     image: is_image,
-                    main: r.main,
+                    main: r.main.expect("every scenario has a feature"),
                     film: film.clone(),
                     play_all: r.play_all,
                     decoys: r.decoys.len() as i32,
@@ -48,7 +46,7 @@ fn discs() -> &'static (TempDir, Vec<Exported>) {
                     chapters: r.chapters.len() as i32,
                     ..Default::default()
                 };
-                if let Some(pl) = d.playlist(r.main) {
+                if let Some(pl) = r.main.and_then(|m| d.playlist(m)) {
                     e.feature_sec = d.playlist_duration(pl);
                 }
                 e.editions = r.editions.iter().map(|x| x.playlist).collect();
@@ -147,10 +145,10 @@ fn guide_and_feature_of_every_synthetic_disc() {
         let want = if d.episodes.is_empty() { d.play_all_starts.len() } else { d.episodes.len() };
         assert_eq!(g.episodes.len(), want, "{name}: episodes");
         assert!(
-            g.play_all.is_none() == (d.play_all < 0) && g.play_all.as_ref().is_none_or(|p| p.title == i64::from(d.play_all)),
+            g.play_all.as_ref().map(|p| p.title) == d.play_all.map(i64::from),
             "{name}: play all {:?}, want playlist {}",
             g.play_all,
-            d.play_all
+            crate::tests::Pl(d.play_all)
         );
 
         // The disc starts with something to watch: what its program plays, or the film when its
@@ -257,7 +255,7 @@ fn episodes_play() {
         );
     }
     let p = s.choose("playall").unwrap();
-    assert_eq!(p.title.unwrap().ttn, i64::from(d.play_all), "play all");
+    assert_eq!(Some(p.title.unwrap().ttn), d.play_all.map(i64::from), "play all");
 }
 
 /// A disc with only a play-all playlist: its parts start inside it, where the engine says the
@@ -285,7 +283,7 @@ fn parts_of_a_play_all_playlist() {
 }
 
 /// The calls a window makes, through the opener a module's routes and a player take: the guide and a
-/// choice. (Go's host plumbing, `Handle` with a method name and JSON, is in-process now.)
+/// choice.
 #[test]
 fn opener_answers_guide_and_choose() {
     let e = &discs().1[0];

@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! Go `fuzz_test.go`, the parts that need no disc. Each fuzzer runs its seeds plus mutated inputs
-//! from a small fixed-seed xorshift generator, and asserts no panic and the promised limits.
-//!
-//! Left for later: the index, playlist and clip cases of `FuzzParsers` (and the BD-J case), and
-//! `FuzzNav` / `TestNavProgramsCantRecurse` (need `Disc`/`Nav`). `fuzz_vm_run`, `fuzz_graphics`
-//! and `fuzz_transfer` are additions: they cover the VM and the stream decoders the Go fuzzers
-//! only reached through the parsers.
+//! The fuzzers that need no disc. Each fuzzer runs its seeds plus mutated inputs from a small
+//! fixed-seed xorshift generator, and asserts no panic and the promised limits. `fuzz_vm_run`,
+//! `fuzz_graphics` and `fuzz_transfer` reach the VM and the stream decoders directly, not only
+//! through the parsers.
 
 use crate::graphics::{ColorMatrix, Palette, decode_rle, parse_comp_object, parse_pds, parse_windows};
 use crate::ig::{Menu, load_menu};
@@ -117,8 +114,8 @@ fn fuzz_parsers() {
     }
 }
 
-/// Running a disc's programs must always come back, however they are written. (The Go `FuzzNav`
-/// runs them through the navigator; this runs the machine itself.)
+/// Running a disc's programs must always come back, however they are written. (`fuzz::nav` runs
+/// them through the navigator; this runs the machine itself.)
 #[test]
 fn fuzz_vm_run() {
     let seed = vec![

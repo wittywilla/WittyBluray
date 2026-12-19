@@ -36,10 +36,10 @@ fn udf_image() {
         assert!(!d.encrypted && !d.aacs_folder, "{name}: encrypted {}, AACS folder {}", d.encrypted, d.aacs_folder);
         let r = d.analyze(&RankOptions::default());
         assert!(
-            r.main == 800 && r.first_play == 800 && same_clips(d.main_playlist().map(|p| &**p), &film),
+            r.main == Some(800) && r.first_play == Some(800) && same_clips(d.main_playlist().map(|p| &**p), &film),
             "{name}: main {}, first play {}\n{}",
-            r.main,
-            r.first_play,
+            crate::tests::Pl(r.main),
+            crate::tests::Pl(r.first_play),
             r.explain()
         );
         let raw = std::fs::read(&img).expect("the image");
@@ -69,8 +69,8 @@ fn udf_image_of_ultra_hd_size() {
     if cfg!(windows) || std::env::var_os("WITTYBLURAY_SKIP_BIG").is_some() {
         return; // needs a file system with sparse files
     }
-    // (Go used seed 32; this generator's random numbers differ, and with six reels two of the
-    // forty permuted decoys repeated each other under it, which makes one a duplicate rather than a decoy.)
+    // (Seed 34: with six reels, other seeds can make two of the forty permuted decoys repeat each
+    // other, which makes one a duplicate rather than a decoy.)
     let mut s = new_syn(34);
     s.version = "0300".into();
     let film = s.film(6, 1150.0, Evidence { layout: true, ..Default::default() });
@@ -113,9 +113,9 @@ fn udf_image_of_ultra_hd_size() {
     let r = d.analyze(&RankOptions::default());
     let c = r.candidate(1).expect("candidate 1");
     assert!(
-        r.main == 1 && r.decoys.len() == 40 && r.uhd && r.hdr == "HDR10" && c.size == total,
+        r.main == Some(1) && r.decoys.len() == 40 && r.uhd && r.hdr == "HDR10" && c.size == total,
         "main {}, {} decoys, UHD {}, HDR {:?}, size {} of {total}\n{}",
-        r.main,
+        crate::tests::Pl(r.main),
         r.decoys.len(),
         r.uhd,
         r.hdr,

@@ -44,6 +44,7 @@ fn is_empty<T>(v: &[T]) -> bool {
 
 /// One place a movie object's commands lead.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NavTarget {
     /// The movie object the command is in.
     pub object: usize,
@@ -57,7 +58,7 @@ pub struct NavTarget {
     /// PLAY_PL_PI's play item or PLAY_PL_PM's mark; -1 otherwise or when unknown.
     pub arg: i32,
     /// The operand is a register, and `value` is a constant the program put there.
-    #[serde(default, rename = "fromRegister", skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub from_register: bool,
     /// How many values the register may hold at this command (each is listed as a target of its
     /// own); 0 or 1 for one.
@@ -148,8 +149,8 @@ impl AbsVal {
     }
 }
 
-/// 64 general registers. Pages are never changed once a state holds them, so states share them:
-/// copying a state copies 64 pointers, and writing a register copies one page.
+/// 64 general registers. States share pages: copying a state copies 64 pointers, and writing a register
+/// copies its page only while another state holds it.
 #[derive(Clone)]
 struct RegPage {
     /// Which registers of the page have been written.
@@ -184,18 +185,13 @@ impl AbsState {
         self.def
     }
 
-    /// The state with one register written; `self` is unchanged.
-    fn set(&self, reg: u32, v: AbsVal) -> AbsState {
-        let mut c = self.clone();
-        let slot = (reg >> 6 & 63) as usize;
-        let mut p = match &self.pages[slot] {
-            Some(old) => RegPage::clone(old),
-            None => RegPage { has: 0, v: [ABS_NONE; 64] },
-        };
+    /// The state with one register written. Its page is written in place unless another state holds it.
+    fn set(mut self, reg: u32, v: AbsVal) -> AbsState {
+        let page = self.pages[(reg >> 6 & 63) as usize].get_or_insert_with(|| Rc::new(RegPage { has: 0, v: [ABS_NONE; 64] }));
+        let p = Rc::make_mut(page);
         p.has |= 1 << (reg & 63);
         p.v[(reg & 63) as usize] = v;
-        c.pages[slot] = Some(Rc::new(p));
-        c
+        self
     }
 
     /// Merges `b` into `self`, says whether `self` changed, and how many pages it had to go
@@ -370,23 +366,31 @@ fn pick(i: u32, names: &[&str]) -> String {
 }
 
 /// The states a reading of one object has reached, and what is still to be read.
+///
+/// Only a join point (a command more than one command can lead to) keeps the state it was reached with, to merge
+/// the next one into and to tell when nothing changed. Any other command has one way in, so a newer state reaching
+/// it holds everything an older one did: it replaces it, and is handed on to the next command, not copied.
 struct Run<'a> {
     in_: Vec<Option<AbsState>>,
+    join: Vec<bool>,
+    reached: Vec<bool>,
     queued: Vec<bool>,
     heap: BinaryHeap<Reverse<usize>>,
     work: &'a mut i64,
 }
 
 impl Run<'_> {
-    fn flow(&mut self, pc: usize, st: &AbsState) {
+    fn flow(&mut self, pc: usize, st: AbsState) {
         if pc >= self.in_.len() {
             return;
         }
+        self.reached[pc] = true;
         match &mut self.in_[pc] {
-            slot @ None => *slot = Some(st.clone()),
+            slot @ None => *slot = Some(st),
+            slot if !self.join[pc] => *slot = Some(st),
             Some(cur) => {
                 // Merging a page compares and may copy 64 registers: far more than reading a command.
-                let (changed, pages) = cur.join(st);
+                let (changed, pages) = cur.join(&st);
                 *self.work -= 16 * pages;
                 if !changed {
                     return;
@@ -459,6 +463,37 @@ fn emit(
     vals
 }
 
+/// The commands more than one command may lead to: the first (the entry, and any jump back to it), the targets of
+/// GOTO, and the command after the one a comparison skips. A GOTO through a register may lead anywhere, so then
+/// every command is one.
+fn join_points(m: &MovieObject) -> Vec<bool> {
+    let n = m.commands.len();
+    let mut join = vec![false; n];
+    if let Some(first) = join.first_mut() {
+        *first = true;
+    }
+    for (pc, &c) in m.commands.iter().enumerate() {
+        let ins = decode(c);
+        match ins.group {
+            Group::Branch if ins.sub == 0 && ins.opt == 1 => {
+                if !ins.imm_dst {
+                    return vec![true; n];
+                }
+                if let Some(j) = join.get_mut(ins.dst as usize) {
+                    *j = true;
+                }
+            }
+            Group::Compare => {
+                if let Some(j) = join.get_mut(pc + 2) {
+                    *j = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    join
+}
+
 /// Reads one object from its first command with the given registers, to a fixed point or until
 /// the work runs out. Events come in command order.
 ///
@@ -472,11 +507,13 @@ fn abs_run(m: &MovieObject, index: usize, entry: &AbsState, work: &mut i64, pass
     let mut events: Vec<AbsEvent> = Vec::new();
     let mut unknown_goto = 0;
     let mut found: HashMap<(usize, i32), usize> = HashMap::new();
-    let mut run = Run { in_: vec![None; n], queued: vec![false; n], heap: BinaryHeap::new(), work };
-    run.flow(0, entry);
+    let mut run =
+        Run { in_: vec![None; n], join: join_points(m), reached: vec![false; n], queued: vec![false; n], heap: BinaryHeap::new(), work };
+    run.flow(0, entry.clone());
     while let Some(Reverse(pc)) = run.heap.pop() {
         run.queued[pc] = false;
-        let Some(st) = run.in_[pc].clone() else { continue };
+        let st = if run.join[pc] { run.in_[pc].clone() } else { run.in_[pc].take() };
+        let Some(st) = st else { continue };
         *run.work -= 1;
         if *run.work < 0 {
             break;
@@ -494,7 +531,7 @@ fn abs_run(m: &MovieObject, index: usize, entry: &AbsState, work: &mut i64, pass
                         }
                         for &v in to.vals() {
                             if (v as usize) < n {
-                                run.flow(v as usize, &st);
+                                run.flow(v as usize, st.clone());
                             }
                         }
                         continue;
@@ -511,9 +548,9 @@ fn abs_run(m: &MovieObject, index: usize, entry: &AbsState, work: &mut i64, pass
                         }
                         2 | 3 => {
                             emit(&mut events, &mut found, index, pc, op, &ins, &st);
-                            let mut after = st.clone();
+                            let mut after = st;
                             after.tainted = true; // what was called may have written anything
-                            run.flow(pc + 1, &after);
+                            run.flow(pc + 1, after);
                             continue;
                         }
                         4 => continue, // RESUME leaves the object
@@ -529,13 +566,9 @@ fn abs_run(m: &MovieObject, index: usize, entry: &AbsState, work: &mut i64, pass
                             quiet = quiet && p(v);
                         }
                     }
-                    if !st.tainted && !quiet {
-                        let mut after = st.clone();
-                        after.tainted = true;
-                        run.flow(pc + 1, &after);
-                    } else {
-                        run.flow(pc + 1, &st);
-                    }
+                    let mut after = st;
+                    after.tainted |= !quiet;
+                    run.flow(pc + 1, after);
                     continue;
                 }
                 _ => {}
@@ -557,36 +590,24 @@ fn abs_run(m: &MovieObject, index: usize, entry: &AbsState, work: &mut i64, pass
                         }
                     }
                 }
-                let undecided;
-                let base: &AbsState = if yes && no && !st.cond {
-                    let mut c = st.clone();
-                    c.cond = true;
-                    undecided = c;
-                    &undecided
-                } else {
-                    &st
-                };
-                // What an equality settles is known on the side it holds.
-                let reg = ins.dst;
-                let settle = !ins.imm_dst && reg < 4096 && ins.imm_src && yes && no;
-                let (set_t, set_f);
-                let t: &AbsState = if settle && ins.opt == 2 {
-                    set_t = base.set(reg, AbsVal::constant(ins.src));
-                    &set_t
-                } else {
-                    base
-                };
-                let f: &AbsState = if settle && ins.opt == 3 {
-                    set_f = base.set(reg, AbsVal::constant(ins.src));
-                    &set_f
-                } else {
-                    base
-                };
-                if yes {
+                let mut base = st;
+                if yes && no {
+                    base.cond = true;
+                    let (mut t, mut f) = (base.clone(), base);
+                    // What an equality settles is known on the side it holds.
+                    if !ins.imm_dst && ins.dst < 4096 && ins.imm_src {
+                        match ins.opt {
+                            2 => t = t.set(ins.dst, AbsVal::constant(ins.src)),
+                            3 => f = f.set(ins.dst, AbsVal::constant(ins.src)),
+                            _ => {}
+                        }
+                    }
                     run.flow(pc + 1, t);
-                }
-                if no {
                     run.flow(pc + 2, f);
+                } else if yes {
+                    run.flow(pc + 1, base);
+                } else if no {
+                    run.flow(pc + 2, base);
                 }
                 continue;
             }
@@ -599,15 +620,15 @@ fn abs_run(m: &MovieObject, index: usize, entry: &AbsState, work: &mut i64, pass
                         // SWAP writes both
                         next = next.set(ins.src, a);
                     }
-                    run.flow(pc + 1, &next);
+                    run.flow(pc + 1, next);
                     continue;
                 }
             }
             Group::Reserved => {}
         }
-        run.flow(pc + 1, &st);
+        run.flow(pc + 1, st);
     }
-    let in_ = run.in_;
+    let reached_pc = run.reached;
     events.sort_by_key(|e| e.t.pc);
     // Commands no path reached are listed too, marked dead.
     if *work >= 0 {
@@ -616,7 +637,7 @@ fn abs_run(m: &MovieObject, index: usize, entry: &AbsState, work: &mut i64, pass
             reached[e.t.pc] = true;
         }
         for pc in 0..n {
-            if in_[pc].is_some() || reached[pc] || events.len() >= MAX_ABS_TARGETS {
+            if reached_pc[pc] || reached[pc] || events.len() >= MAX_ABS_TARGETS {
                 continue;
             }
             let ins = decode(m.commands[pc]);
@@ -656,6 +677,7 @@ pub fn object_targets(m: &MovieObject, index: usize) -> Vec<NavTarget> {
 
 /// What an entry of the index leads to, read statically.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Reach {
     /// In the order found, each once.
     pub playlists: Vec<i32>,

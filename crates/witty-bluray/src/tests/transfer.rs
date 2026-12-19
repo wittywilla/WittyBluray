@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! Go `transfer_test.go`. The Go tests send through gob; these send through JSON, which exercises
-//! the same serde impls any other format would.
+//! Menus, sounds and effects sent between processes. These send through JSON, which exercises the
+//! same serde impls any other format would.
 
 use std::collections::HashMap;
 

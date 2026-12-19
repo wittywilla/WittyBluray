@@ -9,7 +9,7 @@ use crate::clpi::{MAX_EP_ENTRIES_PER_CLIP, parse_clip};
 use crate::heuristics::{Flag, RankOptions};
 use crate::index::{Index, IndexObject, ObjectKind, Title, parse_index};
 use crate::mobj::{Command, MovieObject, parse_movie_objects};
-use crate::mobj_static::object_targets;
+use crate::mobj_static::{MAX_ABS_WORK, ReachStart, object_targets};
 use crate::mpls::{Mark, PlayItem, Playlist, parse_playlist};
 use crate::nav::{Nav, NavOptions};
 use crate::open::Disc;
@@ -102,7 +102,12 @@ fn backup_fallback_and_repair() {
     assert!(same_clips(d.playlists.get(&800).map(|p| &**p), &film), "playlist 800 was not repaired");
     assert!(d.notes.join("\n").contains("Playlist 00800 contradicts"), "notes: {:?}", d.notes);
     let r = d.analyze(&RankOptions::default());
-    assert!(r.main == 800 && r.first_play == 800, "main {}, first play {}", r.main, r.first_play);
+    assert!(
+        r.main == Some(800) && r.first_play == Some(800),
+        "main {}, first play {}",
+        crate::tests::Pl(r.main),
+        crate::tests::Pl(r.first_play)
+    );
 
     // Both copies of a playlist damaged the same way: it stays, flagged.
     write(dir, "BACKUP/PLAYLIST/00800.mpls", &bad);
@@ -134,7 +139,7 @@ fn mismatched_index_and_movie_objects() {
         d.notes
     );
     let r = d.analyze(&RankOptions::default());
-    assert_eq!(r.first_play, 800, "first play {}", r.first_play);
+    assert_eq!(r.first_play, Some(800), "first play {}", crate::tests::Pl(r.first_play));
     // A backup that merely differs from a good first copy is only remarked on.
     let (s2, _) = small_disc(23);
     let tmp2 = s2.write_folder();
@@ -367,8 +372,7 @@ fn hostile_entry_point_map() {
 }
 
 /// Counts are the file's word: 10,000 objects of 100,000 commands each in a file of a few bytes
-/// must not make room for 12 GB of commands. (Go counted allocations; here the parse must fail
-/// quickly and cheaply.)
+/// must not make room for 12 GB of commands: the parse must fail quickly and cheaply.
 #[test]
 fn movie_object_counts_are_not_trusted() {
     let mut b = vec![0u8; 40];
@@ -502,18 +506,31 @@ fn abstract_reading_of_programs() {
     long.push(move_(0, 0));
     long.push(play(9));
     let d = disc(vec![mo(long)]);
-    let start = Instant::now();
-    let r = d.first_play_reach();
+    let mut budget = MAX_ABS_WORK;
+    let r = d.static_reach_within(&d.index.first_play, true, ReachStart::Zero, &mut budget);
     assert!(!r.incomplete && r.playlists == [9], "a long program: incomplete {}, playlists {:?}", r.incomplete, r.playlists);
-    // One made to cost as much as it can (a loop in which every register keeps taking new values)
-    // stops at the budget and says so.
+    // Read once, command by command: no command is read twice and no state merged past a few pages.
+    let spent = MAX_ABS_WORK - budget;
+    assert!(spent <= 124_100 + 16 * 64, "a long program cost {spent} units of work");
+    // A loop in which every register keeps taking new values reaches its fixed point (each register
+    // "anything" after a few rounds) well within the budget: only the loop's start merges states. It never
+    // leaves, so the PLAY_PL after it is never reached.
     let mut lp: Vec<Command> = (0..4096).map(|i| add(i, 1)).collect();
     lp.push(goto_pc(0));
     lp.push(play(9));
     let d = disc(vec![mo(lp)]);
-    assert!(d.first_play_reach().incomplete, "a program past the budget was read to the end");
-    let el = start.elapsed();
-    assert!(el < Duration::from_secs(10), "reading two large programs took {el:?}");
+    let mut budget = MAX_ABS_WORK;
+    let r = d.static_reach_within(&d.index.first_play, true, ReachStart::Zero, &mut budget);
+    assert!(!r.incomplete && r.playlists.is_empty(), "a register loop: incomplete {}, playlists {:?}", r.incomplete, r.playlists);
+    let spent = MAX_ABS_WORK - budget;
+    assert!(spent < MAX_ABS_WORK / 4, "a register loop cost {spent} units of work");
+    // Given less than that, the reading stops at the budget and says so.
+    let mut budget = spent / 2;
+    assert!(
+        d.static_reach_within(&d.index.first_play, true, ReachStart::Zero, &mut budget).incomplete,
+        "a program past the budget was read to the end"
+    );
+    assert!(budget <= 0, "the budget was spent: {budget} left");
 }
 
 /// A disc whose movie objects jump to one another in a long chain can't make the static reading nest

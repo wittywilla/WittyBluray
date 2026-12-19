@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! Go bluray_test.go: the command decoder, a run of a program, and the parsers against a real
+//! The command decoder, a run of a program, and the parsers against a real
 //! unencrypted disc when `WMS_TEST_BD` names one.
 
 use crate::bytes::ticks45;

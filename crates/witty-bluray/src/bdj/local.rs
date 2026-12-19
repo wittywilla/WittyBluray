@@ -19,13 +19,14 @@ use crate::vm::Registers;
 
 /// Whether this machine's Java can run a disc's programs (what a settings page shows).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct JavaProbe {
     /// The Java's version.
     pub version: String,
     /// Where it is.
     pub path: String,
     /// Java was found and tried, and failed: why.
-    #[serde(rename = "cantRun", default, skip_serializing_if = "String::is_empty")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub cant_run: String,
 }
 
@@ -132,7 +133,7 @@ impl JavaHost for LocalHost {
 
 /// Names a disc's storage: the same however the disc is reached and from one start to the next, and
 /// different for a different disc. Scores and bookmarks belong to the disc's program, so that is what
-/// it is worked out from. (Not the Go engine's names: the storage starts afresh.)
+/// it is worked out from.
 pub fn storage_key(d: &Disc) -> String {
     let mut h = Sha256::new();
     h.update(d.label.as_bytes());

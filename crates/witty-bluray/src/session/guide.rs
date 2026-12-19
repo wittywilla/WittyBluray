@@ -42,6 +42,7 @@ fn is_zero_i64(n: &i64) -> bool {
 
 /// The engine's reading of a disc, in a form for a window.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Guide {
     /// `bluray`.
     pub kind: String,
@@ -67,7 +68,7 @@ pub struct Guide {
     #[serde(default, skip_serializing_if = "is_empty")]
     pub episodes: Vec<Choice>,
     /// The playlist that plays the episodes one after another.
-    #[serde(rename = "playAll", default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub play_all: Option<Choice>,
     /// The playlists a viewer might want instead, best first. Decoys are left out.
     #[serde(default, skip_serializing_if = "is_empty")]
@@ -85,19 +86,20 @@ pub struct Guide {
     #[serde(default, skip_serializing_if = "is_empty")]
     pub repairs: Vec<String>,
     /// How many such places there are in all.
-    #[serde(rename = "repairCount", default, skip_serializing_if = "is_zero_i32")]
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub repair_count: i32,
     /// Part of the shape WittyDVD's player shares. This engine reads structure only and pads nothing,
     /// so it stays 0.
-    #[serde(rename = "paddedSectors", default, skip_serializing_if = "is_zero_i64")]
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
     pub padded_sectors: i64,
     /// Part of the shape WittyDVD's player shares; stays 0.
-    #[serde(rename = "readRetries", default, skip_serializing_if = "is_zero_i64")]
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
     pub read_retries: i64,
 }
 
 /// One thing a viewer can ask for by its id.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Choice {
     /// What `choose` takes.
     pub id: String,
@@ -120,7 +122,7 @@ pub struct Choice {
     #[serde(default, skip_serializing_if = "is_zero_i")]
     pub chapters: i64,
     /// Where it begins inside `title`: a part of a play-all playlist.
-    #[serde(rename = "startSec", default, skip_serializing_if = "is_zero_f")]
+    #[serde(default, skip_serializing_if = "is_zero_f")]
     pub start_sec: f64,
     /// The chapter it begins at.
     #[serde(default, skip_serializing_if = "is_zero_i")]
@@ -129,7 +131,7 @@ pub struct Choice {
     #[serde(default, skip_serializing_if = "is_zero_i")]
     pub angle: i64,
     /// Belongs to WittyDVD's versions; unused here.
-    #[serde(rename = "parentalLevel", default, skip_serializing_if = "is_zero_i")]
+    #[serde(default, skip_serializing_if = "is_zero_i")]
     pub parental_level: i64,
     /// The version that is the feature as picked.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -138,7 +140,7 @@ pub struct Choice {
     #[serde(default, skip_serializing_if = "is_blank")]
     pub source: String,
     /// It is one stream.
-    #[serde(rename = "oneStream", default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub one_stream: bool,
     /// The play item a part starts at.
     #[serde(skip)]
@@ -201,9 +203,7 @@ impl Core {
         if g.level.is_empty() {
             g.level = "low".into();
         }
-        if r.main >= 0
-            && let Some(main) = r.candidate(r.main)
-        {
+        if let Some(main) = r.candidate(r.main) {
             g.feature = Some(Choice {
                 id: "feature".into(),
                 kind: "feature".into(),
@@ -252,8 +252,9 @@ impl Core {
         }
         // Parts of a play-all playlist with no playlists for its episodes are the engine's guess at
         // where the episodes begin, and say so.
-        let whole = if r.play_all < 0 { r.main } else { r.play_all };
-        if r.episodes.is_empty() && whole >= 0 {
+        if let Some(whole) = r.play_all.or(r.main)
+            && r.episodes.is_empty()
+        {
             for p in &r.play_all_parts {
                 if g.episodes.len() >= MAX_EPISODES {
                     break;
@@ -271,9 +272,7 @@ impl Core {
                 });
             }
         }
-        if r.play_all >= 0
-            && let Some(c) = r.candidate(r.play_all)
-        {
+        if let Some(c) = r.candidate(r.play_all) {
             g.play_all = Some(Choice {
                 id: "playall".into(),
                 kind: "playAll".into(),
@@ -287,7 +286,7 @@ impl Core {
         }
         g.decoys = r.decoys.len() as i32;
         for c in &r.candidates {
-            if c.playlist_num == r.main {
+            if Some(c.playlist_num) == r.main {
                 continue;
             }
             if c.class == CLASS_DECOY || g.others.len() >= MAX_OTHERS {

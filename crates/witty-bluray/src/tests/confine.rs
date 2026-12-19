@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! Go `bdj/confine_linux_test.go`, and what else the namespaces promise: the process a disc's code runs in
+//! What the namespaces promise: the process a disc's code runs in
 //! has no network beyond a loopback of its own, no shared IPC, and only the server's own id mapped. Linux only; skipped (with a line saying so) where unprivileged user namespaces are
 //! refused, unless WITTY_REQUIRE_NAMESPACES is set, as on CI.
 

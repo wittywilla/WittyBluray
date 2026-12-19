@@ -2,8 +2,8 @@
 // Copyright (C) 2026 WittyWilla and contributors
 
 //! The cross-check with a libbluray the user has installed, on real files: a synthetic disc as a
-//! folder and as a UDF image, skipped on a machine without one. (Go `crosscheck_test.go`; its second test drove the helper process and
-//! now asks the same ranking questions of the engine directly.)
+//! folder and as a UDF image, skipped on a machine without one; and the ranking questions a caller
+//! asks of the engine, on the same disc.
 
 use crate::heuristics::{Flag, RankOptions};
 use crate::open::open;
@@ -36,7 +36,7 @@ fn cross_check_with_installed_libbluray() {
     for path in [dir.path().to_path_buf(), img] {
         let d = open(&path).expect("open");
         let (r, note) = libbluray::analyze(lib.as_ref(), &d, RankOptions::default());
-        assert_eq!(r.main, feature, "{path:?}: main {:05}, want {feature:05}", r.main);
+        assert_eq!(r.main, Some(feature), "{path:?}: main {:05}, want {feature:05}", crate::tests::Pl(r.main));
         // With the library: it must have been asked, on the folder and on the UDF image, and every
         // playlist it lists must agree with this engine on length, chapters, chapter times and angles.
         // It may pick the feature or keep playlists by its own rules ("main", "present").
@@ -49,13 +49,16 @@ fn cross_check_with_installed_libbluray() {
         }
         eprintln!(
             "{path:?}: libbluray {} picks {:05} (agrees: {}); confidence {:.2}",
-            cap.version, so.main, so.agrees_on_main, r.confidence
+            cap.version,
+            crate::tests::Pl(so.main),
+            so.agrees_on_main,
+            r.confidence
         );
     }
 }
 
-/// The helper's additive calls (Go: `capabilities`, `ranking` with and without a second opinion,
-/// `chapters`, a limit, `consistency`), asked in process.
+/// The engine's answers a caller builds on: the ranking with and without a second opinion, the
+/// chapters, a limit, and the consistency of the copy.
 #[test]
 fn helper_ranking_calls() {
     let (dir, feature) = synth_folder(42);
@@ -70,9 +73,9 @@ fn helper_ranking_calls() {
         }
         let r = d.analyze(&opt);
         assert!(
-            r.main == feature && !r.confidence_label.is_empty() && !r.why.is_empty(),
+            r.main == Some(feature) && !r.confidence_label.is_empty() && !r.why.is_empty(),
             "ranking: main {}, confidence {}, why {:?}",
-            r.main,
+            crate::tests::Pl(r.main),
             r.confidence_label,
             r.why
         );

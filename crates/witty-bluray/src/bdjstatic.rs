@@ -433,6 +433,8 @@ struct CpEntry {
     val: i32,
 }
 
+/// A class's constant pool has a 16-bit count, so no class names more strings than this. Its bytecode can push
+/// more numbers than its pool holds (bipush and sipush carry their own), so those get four times the room.
 const MAX_CLASS_STRINGS: usize = 1 << 16;
 const MAX_CLASS_INTS: usize = 1 << 18;
 

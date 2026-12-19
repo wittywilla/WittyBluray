@@ -9,8 +9,6 @@
 //! are immediate values or register numbers: a general-purpose register (0..4095) or, with the top
 //! bit set, a player status register (0..127).
 
-#![allow(clippy::collapsible_match)] // the guards read better inside the arms, as in the Go switch
-
 use std::cell::Cell;
 use std::fmt;
 use std::sync::Arc;

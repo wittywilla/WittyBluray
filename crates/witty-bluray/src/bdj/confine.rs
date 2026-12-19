@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! The second wall round a disc's code, outside Java (Go `bdj/confine_linux.go`). The first is the runtime's
+//! The second wall round a disc's code, outside Java. The first is the runtime's
 //! own list of what a disc may link and touch (`tests::attack::sandbox_holds`). If that ever had a hole, the
 //! process it got into still has no network to reach (a network namespace of its own, with only a loopback
 //! nobody brought up), no other process's System V shared memory or message queues (an IPC namespace), and
 //! runs as a user of its own namespace (only the server's own id mapped into it, groups dropped).
 //!
-//! It dies with the server without the death signal Go set (`Pdeathsig`): on Linux that fires when the
+//! It dies with the server without a parent-death signal (`PR_SET_PDEATHSIG`): on Linux that fires when the
 //! *thread* that started the child ends, and the module opens discs on worker threads that come and go, so
 //! it would kill Java at random. The runtime ends when its stdin closes, which happens when the server goes
 //! whichever way it goes, and closing a disc kills Java's whole process group.
 //!
 //! The namespaces need unprivileged user namespaces, which some containers and distributions refuse, so they
 //! are tried once before they are relied on. Where they are refused, Java runs as on macOS, FreeBSD and
-//! Windows, as 0.9 did: its own process group, a minimal environment, the memory, processor and crash limits
+//! Windows: its own process group, a minimal environment, the memory, processor and crash limits
 //! watched from outside, ending with its stdin, and the runtime's own checks. [`confined`] says which it was.
 //! The host's sandbox (designed, not built yet) would add Landlock, seccomp and limits for a module's children, but no network namespace, so this wall is required, not extra.
 //!

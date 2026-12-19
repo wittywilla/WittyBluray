@@ -30,6 +30,7 @@ pub struct DiscMeta {
     pub languages: Vec<String>,
 }
 
+/// The most read of one metadata file: a disc's name and thumbnail list are a few kilobytes.
 const MAX_META_BYTES: usize = 1 << 20;
 
 impl Disc {

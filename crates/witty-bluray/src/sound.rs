@@ -49,7 +49,7 @@ pub fn parse_sounds(b: &[u8]) -> Result<Sounds> {
         i += 1;
         p += 10;
     }
-    r.check().map_err(|e| Error::parse(format!("sound.bdmv: {e}")))?;
+    r.check().map_err(|e| Error::file("sound.bdmv", e.to_string()))?;
     Ok(s)
 }
 

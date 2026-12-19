@@ -213,6 +213,7 @@ impl Clip {
 /// Limits on what one clip information file may make the parser keep. A three-hour film has some
 /// twenty thousand entry points.
 pub(crate) const MAX_EP_ENTRIES_PER_CLIP: usize = 1 << 19;
+/// A clip has one STC sequence for each break in its clock, a handful at most; 32 ATC sequences of up to 255 each would be 8,160.
 pub(crate) const MAX_STC_PER_CLIP: usize = 1024;
 
 /// Parses one .clpi file. The header, the clip information and the time bases must be readable;

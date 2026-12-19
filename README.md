@@ -97,7 +97,7 @@ A Blu-ray's page in every WittyMediaServer app comes from this module's `screens
 | `crates/wittybluray` | The module and the command-line tool, one program: its routes, a disc's page, the store, settings, the disc check and `cli.rs` |
 | `bdj/` | The Java side of the Java menus: `java/` is the source, `runtime.jar` is built from it and embedded in the engine, `testdata/` holds test JARs |
 | `witty.json`, `api.json`, `settings.json`, `screens.json` | The manifest, the routes, the settings and the page's sections |
-| `docs/` | `RUST-PORT.md` (the port, its decisions and gaps), `port-map/` (each part, name by name and test by test), `PLAYLIST-HEURISTICS.md`, `description.md` |
+| `docs/` | `RUST-PORT.md` (the design: decisions, budgets and gaps), `PLAYLIST-HEURISTICS.md`, `description.md` |
 
 ## Building and testing
 
@@ -162,7 +162,7 @@ Either loads it at run time and compares its playlists, lengths, chapters and an
 
 `witty_bluray::open` opens an image or folder (`open_fs` any `witty_disc_fs::DiscFs`), and `witty_bluray::Nav` is the navigator: `start`, `press_button`, `playlist_ended` and the rest return a `Step` saying what to do next. Check `Disc::encrypted` first. `Disc::main_playlist()` is the feature. `Disc::analyze`, `rank_playlists`, `episodes` and `explain` give the whole ranking, with the same shape as WittyDVD's. `Playlist::chapters` gives a playlist's chapters on its playing time and `Disc::consistency` where the copy's structures disagree. `witty_bluray::session::open` gives a disc session on WittyDisc's contract.
 
-The port, its decisions and its gaps, with a map of each part, are in [docs/RUST-PORT.md](docs/RUST-PORT.md).
+The decisions, budgets and gaps are in [docs/RUST-PORT.md](docs/RUST-PORT.md).
 
 ## Licence
 

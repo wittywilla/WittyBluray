@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! The memory the engine may use on the worst disc there is: about 2,000 playlists (what Go's
-//! benchmarks measured). Low-end machines are a first concern, so the bytes are counted, not
+//! The memory the engine may use on the worst disc there is: about 2,000 playlists, more than any
+//! retail disc carries. Low-end machines are a first concern, so the bytes are counted, not
 //! guessed: this test binary's allocator is wrapped by `cap`, which keeps the peak and the total.
 //! It is a binary of its own so that no other test's allocations are counted.
 
@@ -31,7 +31,7 @@ fn stress_disc_memory_is_bounded() {
     let before_now = ALLOC.allocated();
     let d = open_source(Box::new(src)).expect("open");
     let r = d.analyze(&RankOptions::default());
-    assert_eq!(r.main, feature, "main {:05}, want {feature:05}", r.main);
+    assert_eq!(r.main, Some(feature), "main {:?}, want {feature:05}", r.main);
     let total = ALLOC.total_allocated() - before_total;
     let peak = ALLOC.max_allocated().saturating_sub(before_now);
     eprintln!("stress disc: peak {} KiB above the disc's own files, {} KiB allocated in all", peak >> 10, total >> 10);

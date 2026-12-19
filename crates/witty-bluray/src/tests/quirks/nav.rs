@@ -1,4 +1,4 @@
-//! Go `quirks_test.go`, the navigator: resume, button jumps, loops, playlist modes, streams.
+//! The navigator's quirks: resume, button jumps, loops, playlist modes, streams.
 
 use crate::mobj::{Command, MovieObject};
 use crate::mpls::Mark;

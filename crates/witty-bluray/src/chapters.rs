@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 /// One chapter of a playlist, in playing order.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Chapter {
     /// 1-based.
     pub number: i32,
@@ -22,7 +23,6 @@ pub struct Chapter {
     pub clip: String,
     /// The start in the clip's own time base (45 kHz), as the mark gives it, moved inside the
     /// play item if the mark lay outside.
-    #[serde(rename = "clipTime")]
     pub clip_time: u32,
     /// The start in seconds of the playlist's playing time.
     #[serde(rename = "startSec")]

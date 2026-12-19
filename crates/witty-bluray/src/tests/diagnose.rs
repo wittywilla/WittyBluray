@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! The disc check. The Go package `diagnose` had no tests of its own; these hold what it reported, on synthetic discs.
+//! The disc check: what it reports, on synthetic discs.
 
 use std::sync::Arc;
 use std::time::Duration;

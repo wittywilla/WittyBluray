@@ -1,4 +1,4 @@
-//! Go `fuzz_test.go`, the navigator: `TestNavProgramsCantRecurse` and `FuzzNav`.
+//! The navigator's fuzzers: programs that call themselves, and programs of any shape.
 
 use crate::index::{Index, IndexObject, ObjectKind, Title};
 use crate::mobj::{Command, MovieObject};
@@ -64,7 +64,7 @@ fn cmds_of(b: &[u8]) -> Vec<Command> {
 }
 
 /// Running a disc's programs must always come back, however they are written. The last byte of
-/// an input is Go's `script` argument.
+/// an input picks the script of presses and ends that drives it.
 #[test]
 fn fuzz_nav() {
     let a = vec![0x21, 0x81, 0, 0, 0, 0, 0xff, 0xff, 0, 0, 0, 0, 0x20, 0x81, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];

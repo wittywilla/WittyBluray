@@ -151,6 +151,9 @@ pub struct Nav {
     depth: usize,
 }
 
+/// How deep a title's program may jump into another title's before something plays. Real discs go one or two
+/// deep (first play, then a menu or the film); each level is a stack frame, so a loop must stop well short of
+/// the stack's end.
 const MAX_PROGRAM_DEPTH: usize = 16;
 
 impl Clone for Nav {

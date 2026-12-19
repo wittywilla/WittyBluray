@@ -277,6 +277,7 @@ fn is_blank(s: &str) -> bool {
 
 /// One playlist as the engine scored it.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Candidate {
     /// The playlist's number.
     #[serde(rename = "playlist")]
@@ -323,7 +324,7 @@ pub struct Candidate {
     #[serde(default, skip_serializing_if = "is_blank")]
     pub video: String,
     /// The PG streams' languages.
-    #[serde(rename = "subtitleLanguages", default, skip_serializing_if = "is_empty")]
+    #[serde(default, skip_serializing_if = "is_empty")]
     pub subtitle_languages: Vec<String>,
     /// How well the play items follow on from each other, from -1 (every join goes back) to 1
     /// (every join continues in time): the evidence that tells a film from a shuffled copy of it.
@@ -333,7 +334,6 @@ pub struct Candidate {
     /// one another): the lowest playlist number in the group.
     pub cluster: i32,
     /// How many are in the group; 1 for a playlist like no other.
-    #[serde(rename = "clusterSize")]
     pub cluster_size: i32,
 
     #[serde(skip)]
@@ -342,6 +342,7 @@ pub struct Candidate {
 
 /// One signal's contribution to a candidate's score.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Evidence {
     /// distinct, continuity, backJumps, firstPlay, shuffled, ...
     pub signal: String,
@@ -372,6 +373,7 @@ impl Candidate {
 
 /// One episode of a TV disc, in viewing order.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Episode {
     /// 1-based viewing order.
     pub index: i32,
@@ -385,28 +387,30 @@ pub struct Episode {
 }
 
 /// The engine's full answer for a disc. Playlist numbers start at 0 (00000.mpls is a real
-/// playlist), so "none" is -1.
+/// playlist); one that isn't there is `None`, and left out of JSON.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Ranking {
     /// The pick first, then best first.
     pub candidates: Vec<Candidate>,
-    /// -1 when no playlist can be the feature.
-    pub main: i32,
-    /// -1 when none.
-    #[serde(rename = "playAll")]
-    pub play_all: i32,
+    /// The feature; `None` when no playlist can be it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main: Option<i32>,
+    /// The playlist that plays every episode, if there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub play_all: Option<i32>,
     /// The episodes of a TV disc, in viewing order.
     #[serde(default, skip_serializing_if = "is_empty")]
     pub episodes: Vec<Episode>,
     /// The decoys' numbers.
     #[serde(default, skip_serializing_if = "is_empty")]
     pub decoys: Vec<i32>,
-    /// The long playlist first play reaches; -1 none.
-    #[serde(rename = "firstPlay")]
-    pub first_play: i32,
-    /// The long playlist title 1 reaches; -1 none.
-    #[serde(rename = "titleOne")]
-    pub title_one: i32,
+    /// The long playlist first play reaches, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_play: Option<i32>,
+    /// The long playlist title 1 reaches, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_one: Option<i32>,
     /// The disc's first play or title 1 is a Java program, which this engine doesn't run; the
     /// ranking falls back to structure, helped by a static reading of the program's constants.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -417,7 +421,6 @@ pub struct Ranking {
     /// How sure the pick is, from 0 to 1.
     pub confidence: f64,
     /// The same as "high", "medium" or "low".
-    #[serde(rename = "confidenceLabel")]
     pub confidence_label: String,
     /// The reasons for the pick and for the confidence in short sentences, the weightiest first:
     /// what a server shows as "why this playlist".
@@ -435,7 +438,7 @@ pub struct Ranking {
     /// Splits a play-all playlist where its episodes begin. With per-episode playlists these are
     /// the `episodes` mapped onto it; without, they are a guess from play items of even length,
     /// and `episodes` stays empty.
-    #[serde(rename = "playAllParts", default, skip_serializing_if = "is_empty")]
+    #[serde(default, skip_serializing_if = "is_empty")]
     pub play_all_parts: Vec<Part>,
     /// The main playlist's chapters, mapped onto its playing time.
     #[serde(default, skip_serializing_if = "is_empty")]
@@ -450,7 +453,7 @@ pub struct Ranking {
     #[serde(default, skip_serializing_if = "is_blank")]
     pub hdr: String,
     /// The copy has no disc program at all.
-    #[serde(rename = "movieOnly", default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub movie_only: bool,
     /// How the disc's own program was read for this ranking.
     pub program: ProgramReading,
@@ -460,7 +463,7 @@ pub struct Ranking {
     pub inconsistencies: BTreeMap<String, i32>,
     /// The comparison with another reader of the disc (libbluray, when the user has it installed
     /// and the caller passed its answer in). `None` when there was none.
-    #[serde(rename = "secondOpinion", default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub second_opinion: Option<SecondOpinionReport>,
 }
 
@@ -468,12 +471,12 @@ impl Default for Ranking {
     fn default() -> Self {
         Self {
             candidates: Vec::new(),
-            main: -1,
-            play_all: -1,
+            main: None,
+            play_all: None,
             episodes: Vec::new(),
             decoys: Vec::new(),
-            first_play: -1,
-            title_one: -1,
+            first_play: None,
+            title_one: None,
             bdj: false,
             warnings: Vec::new(),
             confidence: 0.0,
@@ -496,6 +499,7 @@ impl Default for Ranking {
 
 /// What the static reading of the disc's program gave.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProgramReading {
     /// "hdmv" (movie objects were read), "bdj" (first play or title 1 is Java), "none" (a copy
     /// without a program).
@@ -510,15 +514,16 @@ pub struct ProgramReading {
     #[serde(default, skip_serializing_if = "is_false")]
     pub incomplete: bool,
     /// How many Java class files were read for constants.
-    #[serde(rename = "bdjClasses", default, skip_serializing_if = "is_zero")]
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub bdj_classes: i32,
     /// How many of the disc's playlists they name.
-    #[serde(rename = "bdjNamed", default, skip_serializing_if = "is_zero")]
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub bdj_named: i32,
 }
 
 /// One cut of a film with several.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Edition {
     /// Its playlist.
     pub playlist: i32,
@@ -539,12 +544,13 @@ pub struct Edition {
     #[serde(default, skip_serializing_if = "is_false")]
     pub main: bool,
     /// The disc's program is seen to play it.
-    #[serde(rename = "byProgram", default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub by_program: bool,
 }
 
 /// A group of playlists that play the same set of segments.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Cluster {
     /// The member that stands for the group: the one in the most natural order.
     pub kept: i32,
@@ -564,14 +570,13 @@ pub struct Cluster {
 
 /// One stretch of a play-all playlist.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Part {
     /// 1-based.
     pub index: i32,
     /// The first play item, inclusive.
-    #[serde(rename = "firstItem")]
     pub first_item: i32,
     /// The last play item, inclusive.
-    #[serde(rename = "lastItem")]
     pub last_item: i32,
     /// Where it starts, in seconds of playing time.
     #[serde(rename = "startSec")]
@@ -579,24 +584,28 @@ pub struct Part {
     /// Its playing time in seconds.
     #[serde(rename = "durationSec")]
     pub duration: f64,
-    /// The per-episode playlist this part matches, or -1.
-    pub episode: i32,
+    /// The per-episode playlist this part matches, if one does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub episode: Option<i32>,
 }
 
 /// Another reader's account of the disc, to compare with. The libbluray module fills one in from
 /// a user-installed libbluray.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SecondOpinion {
     /// "libbluray 1.3.4".
     pub source: String,
-    /// The playlist it would play as the feature; -1 none.
-    pub main: i32,
+    /// The playlist it would play as the feature, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main: Option<i32>,
     /// The playlists as it sees them.
     pub titles: Vec<SecondOpinionTitle>,
 }
 
 /// One playlist as the other reader sees it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SecondOpinionTitle {
     /// Its number.
     pub playlist: i32,
@@ -608,19 +617,20 @@ pub struct SecondOpinionTitle {
     /// Its angles.
     pub angles: i32,
     /// In seconds of playing time, when the reader gives them.
-    #[serde(rename = "chapterStarts", default, skip_serializing_if = "is_empty")]
+    #[serde(default, skip_serializing_if = "is_empty")]
     pub chapter_starts: Vec<f64>,
 }
 
 /// How the second opinion compares.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SecondOpinionReport {
     /// The other reader.
     pub source: String,
-    /// Its pick.
-    pub main: i32,
+    /// Its pick, if it made one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main: Option<i32>,
     /// It picks the same playlist, or one that plays the same segments in the same order.
-    #[serde(rename = "agreesOnMain")]
     pub agrees_on_main: bool,
     /// The first fifty differences.
     #[serde(default, skip_serializing_if = "is_empty")]
@@ -632,9 +642,11 @@ pub struct SecondOpinionReport {
 
 /// One difference between this engine and a second opinion.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Disagreement {
-    /// -1 for the disc as a whole.
-    pub playlist: i32,
+    /// The playlist it is about; `None` for the disc as a whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playlist: Option<i32>,
     /// main, present, duration, chapters, chapterTimes, angles.
     pub field: String,
     /// What this engine says.
@@ -647,9 +659,10 @@ pub struct Disagreement {
 }
 
 impl Ranking {
-    /// The scored playlist by number.
-    pub fn candidate(&self, playlist: i32) -> Option<&Candidate> {
-        self.candidates.iter().find(|c| c.playlist_num == playlist)
+    /// The scored playlist by number; `None` for no playlist.
+    pub fn candidate(&self, playlist: impl Into<Option<i32>>) -> Option<&Candidate> {
+        let n = playlist.into()?;
+        self.candidates.iter().find(|c| c.playlist_num == n)
     }
 }
 
@@ -789,6 +802,8 @@ pub(crate) const FEATURETTE_SEC: f64 = 45.0 * 60.0;
 pub(crate) const MIN_EPISODE_SEC: f64 = 8.0 * 60.0;
 pub(crate) const MAX_EPISODE_SEC: f64 = 75.0 * 60.0;
 pub(crate) const EPISODE_TOLERANT: f64 = 0.15;
+/// The most playlists a BD-J object may name and still point at the feature: one that names every playlist on
+/// the disc says nothing about which is the film.
 const MAX_BDJ_LISTED: usize = 10;
 
 /// One stretch of a clip. The clip is its place in the sorted list of the clip names the
@@ -881,11 +896,11 @@ pub(crate) struct Rk<'a> {
 }
 
 impl Rk<'_> {
-    pub(crate) fn get(&self, num: i32) -> Option<&Feat> {
-        self.by_num.get(&num).map(|&i| &self.feats[i])
+    pub(crate) fn get(&self, num: impl Into<Option<i32>>) -> Option<&Feat> {
+        self.by_num.get(&num.into()?).map(|&i| &self.feats[i])
     }
 
-    pub(crate) fn cand(&self, num: i32) -> Option<&Candidate> {
+    pub(crate) fn cand(&self, num: impl Into<Option<i32>>) -> Option<&Candidate> {
         self.get(num).map(|f| &f.c)
     }
 }
@@ -1612,7 +1627,7 @@ use std::cmp::Reverse;
 
 /// Walks the playlists a static reach plays, in order, and returns the first long readable one
 /// with those passed before it.
-fn reach_target(reach: &Reach, rk: &Rk, min_dur: f64) -> (i32, Vec<i32>) {
+fn reach_target(reach: &Reach, rk: &Rk, min_dur: f64) -> (Option<i32>, Vec<i32>) {
     let mut intros = Vec::new();
     for &n in &reach.playlists {
         let Some(f) = rk.get(n) else { continue };
@@ -1620,11 +1635,11 @@ fn reach_target(reach: &Reach, rk: &Rk, min_dur: f64) -> (i32, Vec<i32>) {
             continue;
         }
         if f.c.distinct >= min_dur {
-            return (n, intros);
+            return (Some(n), intros);
         }
         intros.push(n);
     }
-    (-1, intros)
+    (None, intros)
 }
 
 /// How many playlists one title's program may lead to and still count as pointing at them. A
@@ -1660,7 +1675,7 @@ fn program_signals(d: &Disc, r: &mut Ranking, rk: &mut Rk, w: &Weights, opt: &Ra
         r.program.certain = reach.certain.clone();
         let (fp, intros) = reach_target(&reach, rk, min_dur);
         r.first_play = fp;
-        if let Some(&i) = rk.by_num.get(&fp) {
+        if let Some((fp, &i)) = fp.and_then(|n| Some((n, rk.by_num.get(&n)?))) {
             let how = if reach.certain.contains(&fp) { "whatever the player's state" } else { "one of the ways through the program" };
             let f = &mut rk.feats[i];
             f.c.note(
@@ -1692,7 +1707,7 @@ fn program_signals(d: &Disc, r: &mut Ranking, rk: &mut Rk, w: &Weights, opt: &Ra
         if reach.playlists.len() <= MAX_TITLE_CHOICE {
             let (t1, _) = reach_target(&reach, rk, min_dur);
             r.title_one = t1;
-            if let Some(&i) = rk.by_num.get(&t1) {
+            if let Some(&i) = t1.and_then(|n| rk.by_num.get(&n)) {
                 let f = &mut rk.feats[i];
                 if f.c.flags.has(Flag::FIRST_PLAY) {
                     f.c.note("titleOne", 0.0, Flag::TITLE_ONE, "title 1 leads to it as well".to_string());
@@ -1972,10 +1987,7 @@ impl Disc {
     /// whose clips follow on from each other, and the one with even chapters gain. A disc with no
     /// video at all (a music disc) picks by sound. The answer is worked out once per opened disc.
     pub fn main_playlist(&self) -> Option<&Arc<Playlist>> {
-        let m = self.main.get_or_init(|| {
-            let r = self.analyze(&RankOptions::default());
-            (r.main >= 0).then_some(r.main)
-        });
+        let m = self.main.get_or_init(|| self.analyze(&RankOptions::default()).main);
         m.and_then(|n| self.playlists.get(&n))
     }
 
@@ -2058,11 +2070,11 @@ impl Disc {
         let top = rk.order[0];
         if tiers[top] < 9 {
             rk.feats[top].c.flags |= Flag::MAIN;
-            r.main = rk.feats[top].c.playlist_num;
+            let main = rk.feats[top].c.playlist_num;
+            r.main = Some(main);
             if tiers[top] == 8 {
                 r.warnings.push(format!(
-                    "No playlist reads as a whole: playlist {:05} was picked as the one with the most video that does read, and parts of it will not play.",
-                    r.main
+                    "No playlist reads as a whole: playlist {main:05} was picked as the one with the most video that does read, and parts of it will not play."
                 ));
             }
         }
@@ -2070,9 +2082,7 @@ impl Disc {
         detect_editions(&mut r, &mut rk);
         classify(&mut r, &mut rk);
         split_play_all(&mut r, &rk);
-        if r.main >= 0
-            && let Some(m) = rk.get(r.main)
-        {
+        if let Some(m) = rk.get(r.main) {
             r.chapters = m.pl.chapters().unwrap_or_default();
             r.stereo3d = m.c.flags.has(Flag::STEREO_3D);
             r.uhd = m.c.flags.has(Flag::UHD);

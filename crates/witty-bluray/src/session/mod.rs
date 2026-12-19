@@ -17,7 +17,7 @@ pub(crate) mod png;
 mod subs;
 mod title;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -179,6 +179,8 @@ pub(crate) struct Core {
     art_seq: i64,
     menu_cache: HashMap<String, Option<Arc<Menu>>>,
     sub_pics: HashMap<String, Nrgba>,
+    /// The subtitle pictures in the order they were kept: the oldest go first when there are too many.
+    sub_order: VecDeque<String>,
     text_cues: HashMap<String, Vec<TextCue>>,
     /// Seconds into the playlist: continue here after a stream change.
     seek_to: f64,
@@ -213,6 +215,7 @@ impl Core {
             art_seq: 0,
             menu_cache: HashMap::new(),
             sub_pics: HashMap::new(),
+            sub_order: VecDeque::new(),
             text_cues: HashMap::new(),
             seek_to: 0.0,
             start_at: None,
@@ -234,7 +237,7 @@ impl Core {
     /// The playlist the ranking picked as the feature, or none.
     fn main_playlist(&self) -> Option<Arc<Playlist>> {
         let r = self.rank();
-        if r.main >= 0 { self.disc.playlist(r.main).cloned() } else { None }
+        r.main.and_then(|n| self.disc.playlist(n).cloned())
     }
 
     /// The engine's ranking of this disc, worked out once for the session. No second opinion from
@@ -682,8 +685,8 @@ impl Session for Core {
         Ok(self.locate_laid(laid, sec)?)
     }
 
-    fn art(&mut self, art: i64, kind: &str, n: i64, f: i64) -> Option<Vec<u8>> {
-        self.menu_art(art, kind, n, f)
+    fn art(&mut self, art: i64, kind: &str, n: i64, f: i64, size: Option<(u32, u32)>) -> Option<Vec<u8>> {
+        self.menu_art(art, kind, n, f, size)
     }
 
     fn sound(&mut self, id: i64) -> Option<Vec<u8>> {
@@ -711,7 +714,7 @@ impl Session for Core {
 
 impl Core {
     fn main_number(&self) -> Option<i32> {
-        Some(self.rank().main)
+        self.rank().main
     }
 
     fn info_of(disc: &Disc, main: Option<i32>) -> Info {
@@ -827,8 +830,8 @@ impl Session for BluraySession {
     fn locate(&mut self, sec: f64) -> Result<Location, BoxError> {
         self.lock().locate(sec)
     }
-    fn art(&mut self, art: i64, kind: &str, n: i64, f: i64) -> Option<Vec<u8>> {
-        self.lock().art(art, kind, n, f)
+    fn art(&mut self, art: i64, kind: &str, n: i64, f: i64, size: Option<(u32, u32)>) -> Option<Vec<u8>> {
+        self.lock().art(art, kind, n, f, size)
     }
     fn sound(&mut self, id: i64) -> Option<Vec<u8>> {
         self.lock().sound(id)

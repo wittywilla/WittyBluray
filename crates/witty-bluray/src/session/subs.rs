@@ -4,6 +4,8 @@
 //! Subtitles kept outside the stream a player decodes: picture subtitles with their pictures as PNG,
 //! and text subtitles with their words and style.
 
+use std::collections::{HashMap, VecDeque};
+
 use witty_disc_session::SubEvent;
 
 use super::Core;
@@ -12,7 +14,7 @@ use crate::graphics::Rgba;
 use crate::mpls::{Playlist, Stream, SubPlayItem};
 use crate::{Error, Result};
 
-/// How many subtitle pictures are kept for a player to ask for; past this they are dropped.
+/// How many subtitle pictures are kept for a player to ask for; past this the oldest go, one for each new one.
 const MAX_SUB_PICS: usize = 3000;
 
 /// Finds the sub play item that goes with a main-path item.
@@ -73,10 +75,7 @@ impl Core {
                     continue;
                 }
                 let id = format!("{clip}-{:x}-{}-{k}", st.pid, sub.start);
-                if self.sub_pics.len() >= MAX_SUB_PICS {
-                    self.sub_pics.clear();
-                }
-                self.sub_pics.insert(id.clone(), sub.image.clone());
+                keep(&mut self.sub_pics, &mut self.sub_order, id.clone(), sub.image.clone(), MAX_SUB_PICS);
                 out.push(SubEvent {
                     start,
                     end: stop,
@@ -130,5 +129,36 @@ impl Core {
             });
         }
         out
+    }
+}
+
+/// Keeps a subtitle picture for the player; past `max` the oldest kept goes, so the pictures of what is playing
+/// now are always there.
+fn keep<P>(pics: &mut HashMap<String, P>, order: &mut VecDeque<String>, id: String, pic: P, max: usize) {
+    if pics.insert(id.clone(), pic).is_none() {
+        order.push_back(id);
+    }
+    while pics.len() > max {
+        let Some(old) = order.pop_front() else { break };
+        pics.remove(&old);
+    }
+}
+
+#[cfg(test)]
+mod keep_tests {
+    use super::*;
+
+    /// Past the limit the oldest pictures go, one at a time: the newest are all still there.
+    #[test]
+    fn the_oldest_subtitle_pictures_go_first() {
+        let (mut pics, mut order) = (HashMap::new(), VecDeque::new());
+        for n in 0..MAX_SUB_PICS + 10 {
+            keep(&mut pics, &mut order, format!("p{n}"), n, MAX_SUB_PICS);
+        }
+        assert_eq!((pics.len(), order.len()), (MAX_SUB_PICS, MAX_SUB_PICS));
+        assert!(!pics.contains_key("p0") && !pics.contains_key("p9"), "the oldest went");
+        assert!(pics.contains_key("p10") && pics.contains_key(&format!("p{}", MAX_SUB_PICS + 9)), "the newest stayed");
+        keep(&mut pics, &mut order, "p10".into(), 0, MAX_SUB_PICS);
+        assert_eq!(order.len(), MAX_SUB_PICS, "a picture kept again isn't counted twice");
     }
 }

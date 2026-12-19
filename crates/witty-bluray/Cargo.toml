@@ -22,6 +22,8 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 png = { version = "0.18", default-features = false }
+# Menus drawn at the size the viewer sees them.
+fast_image_resize = "6.2"
 libloading = { version = "0.9", optional = true }
 miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 
