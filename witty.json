@@ -74,7 +74,7 @@
         "library.write"
       ],
       "limits": {
-        "memory": "96MB",
+        "memory": "256MB",
         "cpu": 1
       }
     },

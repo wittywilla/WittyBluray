@@ -67,13 +67,15 @@ pub trait Engine: Send + Sync {
     fn second_found(&self, fresh: bool) -> impl Future<Output = SecondState> + Send;
 }
 
-/// How many analyses are kept in memory: the same few discs are looked at in runs, and a page is not small.
-const KEPT: usize = 8;
+/// How many analyses are kept in memory: the discs people are looking at, so their pages open at once.
+const KEPT: usize = 32;
 
 static ANALYSES: LazyLock<Cache<DiscInfo>> = LazyLock::new(|| Cache::new(KEPT));
 
-/// One disc is read at a time: a slow machine is never asked to open many discs at once.
-static ANALYSING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Discs read at once: one a core, up to four, so a library's first visits don't wait in a line.
+static ANALYSING: LazyLock<tokio::sync::Semaphore> = LazyLock::new(|| {
+    tokio::sync::Semaphore::new(std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 4))
+});
 
 /// A disc whose ranking failed isn't asked about again for a while: every visit to its page would otherwise read
 /// it again. A new version of the module, or an administrator's "Rank again", asks at once.
@@ -158,7 +160,7 @@ impl Real<'_> {
                 return Ok(from_kept(kept));
             }
         }
-        let _one = ANALYSING.lock().await;
+        let _one = ANALYSING.acquire().await.map_err(|e| refused(e.to_string()))?;
         if !again && let Some(i) = ANALYSES.get(&k) {
             return Ok(strip(i, want));
         }

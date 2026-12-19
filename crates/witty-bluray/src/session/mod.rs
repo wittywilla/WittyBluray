@@ -17,7 +17,7 @@ pub(crate) mod png;
 mod subs;
 mod title;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -179,6 +179,8 @@ pub(crate) struct Core {
     art_seq: i64,
     menu_cache: HashMap<String, Option<Arc<Menu>>>,
     sub_pics: HashMap<String, Nrgba>,
+    /// The subtitle pictures in the order they were kept: the oldest go first when there are too many.
+    sub_order: VecDeque<String>,
     text_cues: HashMap<String, Vec<TextCue>>,
     /// Seconds into the playlist: continue here after a stream change.
     seek_to: f64,
@@ -213,6 +215,7 @@ impl Core {
             art_seq: 0,
             menu_cache: HashMap::new(),
             sub_pics: HashMap::new(),
+            sub_order: VecDeque::new(),
             text_cues: HashMap::new(),
             seek_to: 0.0,
             start_at: None,

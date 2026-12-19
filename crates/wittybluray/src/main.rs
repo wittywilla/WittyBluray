@@ -51,7 +51,8 @@ async fn uninstall(cx: Cx, u: Uninstall) -> Result<(), Problem> {
     if u.remove_data { store::forget_all(&CxServer(&cx)).await } else { Ok(()) }
 }
 
-// One thread is enough for work that is mostly waiting, and it keeps the module small.
+// The runtime only waits on the host and the other processes: reading a disc runs on blocking threads, so one
+// runtime thread never holds work up, and with nothing to do it sleeps (the idle check counts its wakeups).
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::process::ExitCode {
     // With a command of its own the program is a tool for a person; with none, it is the module a host started.

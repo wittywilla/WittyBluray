@@ -9,7 +9,7 @@ use crate::clpi::{MAX_EP_ENTRIES_PER_CLIP, parse_clip};
 use crate::heuristics::{Flag, RankOptions};
 use crate::index::{Index, IndexObject, ObjectKind, Title, parse_index};
 use crate::mobj::{Command, MovieObject, parse_movie_objects};
-use crate::mobj_static::object_targets;
+use crate::mobj_static::{MAX_ABS_WORK, ReachStart, object_targets};
 use crate::mpls::{Mark, PlayItem, Playlist, parse_playlist};
 use crate::nav::{Nav, NavOptions};
 use crate::open::Disc;
@@ -502,18 +502,21 @@ fn abstract_reading_of_programs() {
     long.push(move_(0, 0));
     long.push(play(9));
     let d = disc(vec![mo(long)]);
-    let start = Instant::now();
-    let r = d.first_play_reach();
+    let mut budget = MAX_ABS_WORK;
+    let r = d.static_reach_within(&d.index.first_play, true, ReachStart::Zero, &mut budget);
     assert!(!r.incomplete && r.playlists == [9], "a long program: incomplete {}, playlists {:?}", r.incomplete, r.playlists);
+    // Read once, command by command: no command is read twice and no state merged past a few pages.
+    let spent = MAX_ABS_WORK - budget;
+    assert!(spent <= 124_100 + 16 * 64, "a long program cost {spent} units of work");
     // One made to cost as much as it can (a loop in which every register keeps taking new values)
     // stops at the budget and says so.
     let mut lp: Vec<Command> = (0..4096).map(|i| add(i, 1)).collect();
     lp.push(goto_pc(0));
     lp.push(play(9));
     let d = disc(vec![mo(lp)]);
-    assert!(d.first_play_reach().incomplete, "a program past the budget was read to the end");
-    let el = start.elapsed();
-    assert!(el < Duration::from_secs(10), "reading two large programs took {el:?}");
+    let mut budget = MAX_ABS_WORK;
+    assert!(d.static_reach_within(&d.index.first_play, true, ReachStart::Zero, &mut budget).incomplete, "a program past the budget was read to the end");
+    assert!(budget <= 0, "the budget was spent: {budget} left");
 }
 
 /// A disc whose movie objects jump to one another in a long chain can't make the static reading nest
