@@ -34,7 +34,7 @@ lto = true
 codegen-units = 1
 strip = true
 
-# Dependencies optimised in dev and test builds: the hostile-disc tests hold every call to 2 s (as the Go tests did),
+# Dependencies optimised in dev and test builds: the hostile-disc tests hold every call to 2 s (a viewer waits on each),
 # and an unoptimised PNG encoder of a full frame takes longer than that on a slow runner.
 [profile.dev.package."*"]
 opt-level = 2
