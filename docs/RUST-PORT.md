@@ -78,7 +78,7 @@ A 5xx from the host is returned as an error. The tests are `tests::describe_sets
 
 ## The shared feature disc.playback
 
-The module offers WittyDisc's `disc.playback` 1.1.0 (what WittyTV's disc channels and previews call): `main.rs` wraps the module with `witty_disc_routes::playback::playback`, `witty.json` carries its `provides` and `features.provide`, and `build.rs` writes `disc.playback.json` (ignored by git). Test: `tests::manifest_offers_disc_playback`; the calls are WittyDisc's (`tests/http.rs::another_module_lists_a_discs_titles_and_streams_one_through_disc_playback`).
+The module offers WittyDisc's `disc.playback` 1.2.0 (what WittyTV's disc channels and previews call: titles with their scenes' ends and pictures, and a title's stream from a chapter or a second, to a second, or as a cheap preview at most 360 lines tall, which goes to the host's transcode as `maxHeight`): `main.rs` wraps the module with `witty_disc_routes::playback::playback`, `witty.json` carries its `provides` and `features.provide`, and `build.rs` writes `disc.playback.json` (ignored by git). Test: `tests::manifest_offers_disc_playback`; the calls are WittyDisc's (`tests/http.rs::another_module_lists_a_discs_titles_and_streams_one_through_disc_playback`).
 
 ## Gaps
 

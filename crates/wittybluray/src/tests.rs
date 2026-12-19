@@ -691,9 +691,11 @@ fn chapter_names_and_the_host_requests() {
         low_power: true,
         start: 12.5,
         angle: 2,
+        max_height: 360,
         ..Default::default()
     };
     let b = engine_glue::transcode_body("7", &media, &opts);
+    assert_eq!(b["maxHeight"].as_i64(), Some(360), "a preview's height goes to the host");
     assert_eq!((b["item"].as_str(), b["profile"].as_str(), b["start"].as_f64()), (Some("7"), Some("video-hls"), Some(12.5)));
     assert_eq!(b["media"]["extents"], json!([[0, 0, 6144], [0, -1, 0]]), "the extents went as they are");
     assert_eq!((b["aspect"].as_str(), b["lowPower"].as_bool(), b["angle"].as_i64()), (Some("16:9"), Some(true), Some(2)));
@@ -706,7 +708,7 @@ fn chapter_names_and_the_host_requests() {
     assert_eq!(t.media.as_ref().map(|m| m.extents.len()), Some(2));
     // Nothing set: only what is needed.
     let plain = engine_glue::transcode_body("7", &media, &witty_disc_routes::StreamOptions::default());
-    assert!(plain.get("start").is_none() && plain.get("audio").is_none() && plain.get("lowPower").is_none());
+    assert!(plain.get("start").is_none() && plain.get("audio").is_none() && plain.get("lowPower").is_none() && plain.get("maxHeight").is_none());
     let st = engine_glue::still_body("7", &media, 30.0, "thumbs/7/p00800-g1-30000.jpg");
     assert_eq!(st["still"], true);
     assert_eq!(st["output"], json!({"format": "jpeg", "to": "data:thumbs/7/p00800-g1-30000.jpg"}));
