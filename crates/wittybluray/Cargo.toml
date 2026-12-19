@@ -14,7 +14,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["fs", "macros", "rt", "sync"] }
 # The same revision witty-disc-routes is built on, so the routes and `Cx` are one type.
-witty = { git = "https://github.com/wittywilla/WittyModule", rev = "6c277c9" }
+witty = { git = "https://github.com/wittywilla/WittyModule", rev = "3c0665c" }
 # The engine, with the loader of a libbluray the owner installed (the `libbluray` process, and `rank
 # --libbluray`).
 witty-bluray = { path = "../witty-bluray", features = ["libbluray"] }
@@ -28,9 +28,9 @@ witty-disc-session.workspace = true
 witty-disc-routes.workspace = true
 
 [dev-dependencies]
-witty-host = { git = "https://github.com/wittywilla/WittyModule", rev = "6c277c9" }
-witty-manifest = { git = "https://github.com/wittywilla/WittyModule", rev = "6c277c9" }
-witty-hostkit = { git = "https://github.com/wittywilla/WittyModule", rev = "6c277c9" }
+witty-host = { git = "https://github.com/wittywilla/WittyModule", rev = "3c0665c" }
+witty-manifest = { git = "https://github.com/wittywilla/WittyModule", rev = "3c0665c" }
+witty-hostkit = { git = "https://github.com/wittywilla/WittyModule", rev = "3c0665c" }
 tempfile = "3"
 witty-bluray = { path = "../witty-bluray", features = ["synth"] }
 

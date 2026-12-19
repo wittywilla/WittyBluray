@@ -32,7 +32,11 @@ static HOST: OnceLock<(HostClient, tokio::runtime::Handle)> = OnceLock::new();
 /// Keeps the main process's client of the host for [`SocketLink`] and the libbluray link. Called once, as the process starts.
 pub fn remember_host(cx: &Cx) {
     let _ = HOST.set((cx.host_as_module().clone(), tokio::runtime::Handle::current()));
+    let _ = RUNTIME_THREAD.set(std::thread::current().id());
 }
+
+/// The thread of the main process's runtime (it has one): [`SocketLink`] waits, so it refuses to run there.
+static RUNTIME_THREAD: OnceLock<std::thread::ThreadId> = OnceLock::new();
 
 /// The main process's client of the host and its runtime, once it has started: for the engine's threads,
 /// which ask the other processes outside any request.
@@ -61,20 +65,10 @@ impl LinkOut for Sending {
     }
 }
 
-/// Opens a socket, asking again a few times when a process the host has only just started can't be
-/// reached yet (WM3005, 503).
+/// Opens the link's socket.
 async fn open(host: &HostClient, query: &[(String, String)]) -> Result<Socket, Problem> {
     let q: Vec<(&str, &str)> = query.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    let mut tries = 0;
-    loop {
-        match host.socket(LINK_OPERATION, &[], &q).await {
-            Err(p) if p.code == "WM3005" && p.status == 503 && tries < 5 => {
-                tries += 1;
-                tokio::time::sleep(Duration::from_millis(200 * tries)).await;
-            }
-            r => return r,
-        }
-    }
+    host.socket(LINK_OPERATION, &[], &q).await
 }
 
 /// Carries a socket both ways until either side ends it: what comes in goes to `inbox` (on a thread
@@ -119,6 +113,10 @@ pub struct SocketLink;
 
 impl LinkOpener for SocketLink {
     fn open(&self, query: Vec<(String, String)>, inbox: Box<dyn Fn(LinkMsg) + Send + Sync>) -> Result<Arc<dyn LinkOut>, String> {
+        // It waits for the socket, so it must never run on the one thread of the runtime that opens it.
+        if RUNTIME_THREAD.get() == Some(&std::thread::current().id()) {
+            return Err("the link was opened on the main process's runtime thread; open it from a blocking thread".to_string());
+        }
         let Some((host, rt)) = HOST.get().cloned() else {
             return Err("the module's main process hasn't started".to_string());
         };

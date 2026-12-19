@@ -401,10 +401,9 @@
   ],
   "commands": [
     {
-      "op": "wittybluray.choose",
+      "op": "wittybluray:choose",
       "label": "Make it the film",
       "description": "An administrator makes params.ttn (a playlist) the disc's film (item), for everyone, instead of the engine's pick.",
-      "body": "{\"ttn\":\"{ttn}\"}",
       "params": [
         {
           "name": "ttn",
@@ -412,28 +411,22 @@
           "label": "Playlist",
           "required": true
         }
-      ],
-      "call": "chooseFilm"
+      ]
     },
     {
-      "op": "wittybluray.clearChoice",
+      "op": "wittybluray:clearChoice",
       "label": "Use the engine's pick",
-      "description": "Forgets the film an administrator chose for the disc (item): the engine's pick plays again.",
-      "call": "clearChoice"
+      "description": "Forgets the film an administrator chose for the disc (item): the engine's pick plays again."
     },
     {
-      "op": "wittybluray.rank",
+      "op": "wittybluray:rank",
       "label": "Rank again",
-      "description": "An administrator has the engine work out which playlist of the disc (item) is the film again.",
-      "body": "{\"secondOpinion\":false}",
-      "call": "rankDisc"
+      "description": "An administrator has the engine work out which playlist of the disc (item) is the film again."
     },
     {
-      "op": "wittybluray.compare",
+      "op": "wittybluray:compare",
       "label": "Compare with libbluray",
-      "description": "An administrator has a libbluray installed on the server compare its reading of the disc (item); the server's setting has to allow it.",
-      "body": "{\"secondOpinion\":true}",
-      "call": "rankDisc"
+      "description": "An administrator has a libbluray installed on the server compare its reading of the disc (item); the server's setting has to allow it."
     }
   ]
 }

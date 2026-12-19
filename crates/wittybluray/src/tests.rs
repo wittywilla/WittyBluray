@@ -6,6 +6,7 @@
 //! of 0.9 each have their twin here (docs/port-map/module.md).
 
 use crate::{
+    commands,
     disckey::{self, Cache},
     engine_glue::{self, Engine, Want},
     host::{Server, Who},
@@ -325,6 +326,29 @@ async fn analysis_and_choice() {
     assert_eq!(serde_json::to_value(&v).unwrap()["chosen"], Value::Null);
     let _ = routes::do_rank(&admin, &Fixed, "7", RankBody::default()).await.unwrap();
     assert_eq!(routes::do_rank(&viewer, &Fixed, "7", RankBody::default()).await.unwrap_err().status, 403);
+    // The page's commands answer with an Answer: done, or the field's message.
+    let cmd = |params: Value| witty::module::CommandRequest {
+        screen: "item".into(),
+        item: Some("7".into()),
+        params: serde_json::from_value(params).unwrap(),
+        ..Default::default()
+    };
+    let refresh = json!({"refresh": true});
+    let a = commands::run(&admin, &Fixed, "choose", &cmd(json!({"ttn": 1}))).await.unwrap();
+    assert_eq!(serde_json::to_value(&a).unwrap(), refresh);
+    let a = commands::run(&admin, &Fixed, "choose", &cmd(json!({"ttn": "9"}))).await.unwrap();
+    assert_eq!(serde_json::to_value(&a).unwrap()["errors"]["ttn"], "This disc has no such playlist.");
+    let a = commands::run(&admin, &Fixed, "choose", &cmd(json!({}))).await.unwrap();
+    assert!(serde_json::to_value(&a).unwrap()["errors"]["ttn"].is_string(), "no playlist said");
+    for name in ["clearChoice", "rank", "compare"] {
+        let a = commands::run(&admin, &Fixed, name, &cmd(json!({}))).await.unwrap();
+        assert_eq!(serde_json::to_value(&a).unwrap(), refresh, "{name}");
+    }
+    assert_eq!(commands::run(&viewer, &Fixed, "rank", &cmd(json!({}))).await.unwrap_err().status, 403, "a viewer ranked");
+    let none = commands::run(&admin, &Fixed, "nothing", &cmd(json!({}))).await.unwrap_err();
+    assert_eq!((none.status, none.code.as_str()), (404, "WM4001"));
+    let no_item = witty::module::CommandRequest { item: None, ..cmd(json!({})) };
+    assert_eq!(commands::run(&admin, &Fixed, "rank", &no_item).await.unwrap_err().status, 400);
     // No such playlist, or none said.
     assert_eq!(routes::do_choose(&admin, &Fixed, "7", ChooseBody { ttn: Some(9) }).await.unwrap_err().status, 400);
     assert_eq!(routes::do_choose(&admin, &Fixed, "7", ChooseBody { ttn: Some(-1) }).await.unwrap_err().status, 400);
@@ -737,11 +761,11 @@ fn sources_rows() {
     let why = rows_of(&info, &none, None, ADMIN, "wittybluray.why");
     assert!(why.len() >= 3 && why[0]["title"] == "Playlist 00002 is the film", "why: {why:?}");
     let op = |r: &Value| r["action"]["op"].as_str().unwrap_or("").to_owned();
-    assert!(why.iter().any(|r| op(r) == "wittybluray.choose" && r["action"]["params"]["ttn"] == 1), "no choose: {why:?}");
-    assert!(why.iter().any(|r| op(r) == "wittybluray.rank"), "no rank: {why:?}");
+    assert!(why.iter().any(|r| op(r) == "wittybluray:choose" && r["action"]["params"]["ttn"] == 1), "no choose: {why:?}");
+    assert!(why.iter().any(|r| op(r) == "wittybluray:rank"), "no rank: {why:?}");
     assert!(why.iter().all(|r| r["action"]["item"].is_null() || r["action"]["item"] == "7"));
     // With the setting off there is no compare action; a row says why.
-    assert!(!why.iter().any(|r| op(r) == "wittybluray.compare"), "{why:?}");
+    assert!(!why.iter().any(|r| op(r) == "wittybluray:compare"), "{why:?}");
     let not = why.iter().find(|r| r["id"] == "compare").expect("a row that says why");
     assert_eq!((not["title"].as_str(), not["subtitle"].as_str()), (Some("No comparison with libbluray"), Some(OFF)));
     for r in rows_of(&info, &none, None, VIEWER, "wittybluray.why") {
@@ -759,7 +783,7 @@ fn sources_rows() {
     let c = Choice { ttn: 1, by: 1, ..Default::default() };
     let why = rows_of(&info, &none, Some(&c), ADMIN, "wittybluray.why");
     assert_eq!(why[0]["title"], "Playlist 00001 was chosen as the film");
-    assert!(why.iter().any(|r| op(r) == "wittybluray.clearChoice"), "{why:?}");
+    assert!(why.iter().any(|r| op(r) == "wittybluray:clearChoice"), "{why:?}");
     // Paging.
     let req = SourceRequest { limit: Some(1), ..Default::default() };
     let r = Rows { source: "wittybluray.why", item: "7", info: &info, labels: &none, choice: None, who: ADMIN, req: &req, disc_query: "" };
@@ -777,7 +801,7 @@ fn the_compare_row_is_there_when_a_libbluray_can_be_asked() {
     let compare = why.iter().find(|r| r["id"] == "compare").expect("a compare row");
     assert_eq!(compare["title"], "Compare with libbluray");
     assert_eq!(compare["subtitle"], "libbluray 1.3 · on this server");
-    assert_eq!(compare["action"]["op"], "wittybluray.compare");
+    assert_eq!(compare["action"]["op"], "wittybluray:compare");
     let viewer = rows_of(&info, &Labels::default(), None, VIEWER, "wittybluray.why");
     assert!(!viewer.iter().any(|r| r["id"] == "compare"));
     let why_not = |info: &DiscInfo| {
@@ -865,7 +889,7 @@ fn an_encrypted_disc_gets_a_plain_refusal() {
     // Nothing to choose among an encrypted disc's playlists, and nothing to play.
     for r in rows_of(&info, &none, None, ADMIN, "wittybluray.why") {
         assert!(r["route"].is_null(), "{r}");
-        assert!(r["action"]["op"] != "wittybluray.choose", "{r}");
+        assert!(r["action"]["op"] != "wittybluray:choose", "{r}");
     }
 }
 

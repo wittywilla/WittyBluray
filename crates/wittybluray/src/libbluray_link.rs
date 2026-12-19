@@ -105,19 +105,9 @@ fn failed(code: Code, why: impl Into<String>) -> Said {
 
 // ---- the main process's side
 
-/// Opens the link, asking again a few times when a process the host has only just started can't be
-/// reached yet (WM3005, 503).
+/// Opens the link's socket.
 async fn open(host: &HostClient) -> Result<Socket, Problem> {
-    let mut tries = 0;
-    loop {
-        match host.socket(LINK_OPERATION, &[], &[]).await {
-            Err(p) if p.code == "WM3005" && p.status == 503 && tries < 5 => {
-                tries += 1;
-                tokio::time::sleep(Duration::from_millis(200 * tries)).await;
-            }
-            r => return r,
-        }
-    }
+    host.socket(LINK_OPERATION, &[], &[]).await
 }
 
 /// What is known of the library: whether one can be asked, its version, or why not, and when that was

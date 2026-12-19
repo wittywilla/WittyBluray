@@ -18,6 +18,8 @@ use crate::libbluray;
 #[cfg(feature = "libbluray")]
 fn installed_libbluray() -> Option<std::sync::Arc<dyn libbluray::Lib>> {
     let path = crate::synth::installed_libbluray()?;
+    let near = crate::synth::decryption_libraries_near(&path);
+    assert!(near.is_empty(), "the libbluray tested against must have no decryption library it could load: {near:?}");
     Some(libbluray::load_path(path.to_str()?).unwrap_or_else(|e| panic!("{path:?} is installed but doesn't load: {e}")))
 }
 
@@ -38,6 +40,8 @@ fn cross_check_with_installed_libbluray() {
         // With the library: it must have been asked, on the folder and on the UDF image, and every
         // playlist it lists must agree with this engine on length, chapters, chapter times and angles.
         // It may pick the feature or keep playlists by its own rules ("main", "present").
+        let loaded = crate::synth::decryption_libraries_loaded();
+        assert!(loaded.is_empty(), "a decryption library was loaded: {loaded:?}");
         let so = r.second_opinion.as_ref().unwrap_or_else(|| panic!("{path:?}: libbluray {} was not asked: {note}", cap.version));
         assert!(note.is_empty(), "{path:?}: libbluray {} was not asked: {note}", cap.version);
         for x in &so.disagreements {

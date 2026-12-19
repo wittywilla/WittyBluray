@@ -6,7 +6,6 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
 use axum::http::Request;
@@ -20,26 +19,21 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// Opens (no body) or saves a disc's settings as the dialog does; a process only just started may be
-/// unreachable for a moment (WM3005).
+/// Opens (no body) or saves a disc's settings as the dialog does.
 async fn dialog(h: &WittyHost, who: &Person, item: &str, body: Option<Value>) -> (u16, String) {
-    for tries in 0..6 {
-        let r = Request::builder()
-            .method(if body.is_some() { "PUT" } else { "GET" })
-            .uri(format!("/views/disc-settings/{item}"))
-            .header("content-type", "application/json")
-            .body(body.as_ref().map_or_else(Body::empty, |b| Body::from(b.to_string())))
-            .unwrap();
-        match h.request(Some(who), r).await {
-            Err(p) if p.code == "WM3005" && tries < 5 => tokio::time::sleep(Duration::from_millis(200 * (tries + 1))).await,
-            Err(p) => return (p.status, format!("{} {}", p.code, p.detail)),
-            Ok(a) => {
-                let status = a.status().as_u16();
-                return (status, String::from_utf8_lossy(&to_bytes(a.into_body(), usize::MAX).await.unwrap()).into_owned());
-            }
+    let r = Request::builder()
+        .method(if body.is_some() { "PUT" } else { "GET" })
+        .uri(format!("/views/disc-settings/{item}"))
+        .header("content-type", "application/json")
+        .body(body.as_ref().map_or_else(Body::empty, |b| Body::from(b.to_string())))
+        .unwrap();
+    match h.request(Some(who), r).await {
+        Err(p) => (p.status, format!("{} {}", p.code, p.detail)),
+        Ok(a) => {
+            let status = a.status().as_u16();
+            (status, String::from_utf8_lossy(&to_bytes(a.into_body(), usize::MAX).await.unwrap()).into_owned())
         }
     }
-    unreachable!()
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -62,24 +62,20 @@ async fn start_with(settings: Value, more: impl FnOnce(Options) -> Options) -> W
     h
 }
 
-/// Calls a route as an app would; a process only just started may be unreachable for a moment (WM3005).
+/// Calls a route as an app would.
 async fn call(h: &WittyHost, who: &Person, method: &str, path: &str, body: Option<Value>) -> (u16, Vec<u8>) {
-    for tries in 0..6 {
-        let mut r = Request::builder().method(method).uri(path);
-        if body.is_some() {
-            r = r.header("content-type", "application/json");
-        }
-        let r = r.body(body.as_ref().map_or_else(Body::empty, |b| Body::from(b.to_string()))).unwrap();
-        match h.request(Some(who), r).await {
-            Err(p) if p.code == "WM3005" && tries < 5 => tokio::time::sleep(Duration::from_millis(200 * (tries + 1))).await,
-            Err(p) => return (p.status, format!("{} {}", p.code, p.detail).into_bytes()),
-            Ok(a) => {
-                let status = a.status().as_u16();
-                return (status, to_bytes(a.into_body(), usize::MAX).await.unwrap().to_vec());
-            }
+    let mut r = Request::builder().method(method).uri(path);
+    if body.is_some() {
+        r = r.header("content-type", "application/json");
+    }
+    let r = r.body(body.as_ref().map_or_else(Body::empty, |b| Body::from(b.to_string()))).unwrap();
+    match h.request(Some(who), r).await {
+        Err(p) => (p.status, format!("{} {}", p.code, p.detail).into_bytes()),
+        Ok(a) => {
+            let status = a.status().as_u16();
+            (status, to_bytes(a.into_body(), usize::MAX).await.unwrap().to_vec())
         }
     }
-    unreachable!()
 }
 
 async fn json_of(h: &WittyHost, who: &Person, method: &str, path: &str, body: Option<Value>) -> Value {

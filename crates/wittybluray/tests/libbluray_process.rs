@@ -9,7 +9,6 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
 use axum::http::Request;
@@ -54,24 +53,20 @@ fn not_a_library(dir: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 
-/// Calls a route as an app would; a process only just started may be unreachable for a moment (WM3005).
+/// Calls a route as an app would.
 async fn call(h: &WittyHost, who: &Person, method: &str, path: &str, body: Option<Value>) -> (u16, Vec<u8>) {
-    for tries in 0..6 {
-        let mut r = Request::builder().method(method).uri(path);
-        if body.is_some() {
-            r = r.header("content-type", "application/json");
-        }
-        let r = r.body(body.as_ref().map_or_else(Body::empty, |b| Body::from(b.to_string()))).unwrap();
-        match h.request(Some(who), r).await {
-            Err(p) if p.code == "WM3005" && tries < 5 => tokio::time::sleep(Duration::from_millis(200 * (tries + 1))).await,
-            Err(p) => return (p.status, format!("{} {}", p.code, p.detail).into_bytes()),
-            Ok(a) => {
-                let status = a.status().as_u16();
-                return (status, to_bytes(a.into_body(), usize::MAX).await.unwrap().to_vec());
-            }
+    let mut r = Request::builder().method(method).uri(path);
+    if body.is_some() {
+        r = r.header("content-type", "application/json");
+    }
+    let r = r.body(body.as_ref().map_or_else(Body::empty, |b| Body::from(b.to_string()))).unwrap();
+    match h.request(Some(who), r).await {
+        Err(p) => (p.status, format!("{} {}", p.code, p.detail).into_bytes()),
+        Ok(a) => {
+            let status = a.status().as_u16();
+            (status, to_bytes(a.into_body(), usize::MAX).await.unwrap().to_vec())
         }
     }
-    unreachable!()
 }
 
 async fn json_of(h: &WittyHost, who: &Person, method: &str, path: &str, body: Option<Value>) -> Value {
@@ -214,7 +209,10 @@ async fn the_main_process_goes_on_when_the_libbluray_process_crashes() {
 
 /// The libbluray installed on this machine, if any (Linux 1.3.4 and a Windows vcpkg build on the build PC).
 fn installed() -> Option<String> {
-    witty_bluray::synth::installed_libbluray().map(|p| p.to_string_lossy().into_owned())
+    let lib = witty_bluray::synth::installed_libbluray()?;
+    let near = witty_bluray::synth::decryption_libraries_near(&lib);
+    assert!(near.is_empty(), "the libbluray tested against must have no decryption library it could load: {near:?}");
+    Some(lib.to_string_lossy().into_owned())
 }
 
 /// With a real libbluray: the process loads exactly the library the host names, reads the copy of the disc's

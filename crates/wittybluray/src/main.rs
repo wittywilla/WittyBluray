@@ -8,6 +8,7 @@
 
 mod check;
 mod cli;
+mod commands;
 mod disckey;
 mod engine_glue;
 mod host;
@@ -98,6 +99,10 @@ async fn main() -> std::process::ExitCode {
     for name in sources::NAMES {
         module =
             module.source(name, move |cx, req| async move { sources::answer(&CxServer(&cx), &engine_glue::Real(&cx), name, &req).await });
+    }
+    for name in commands::NAMES {
+        module =
+            module.command(name, move |cx, req| async move { commands::run(&CxServer(&cx), &engine_glue::Real(&cx), name, &req).await });
     }
     // The shared feature disc.playback: another module (TV channels, previews) plays a disc's titles without its menus.
     module = witty_disc_routes::playback::playback(module, &engine_glue::disc_config());

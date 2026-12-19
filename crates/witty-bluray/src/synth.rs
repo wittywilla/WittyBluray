@@ -2549,3 +2549,32 @@ pub fn installed_libbluray() -> Option<std::path::PathBuf> {
     };
     dirs.iter().flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file())
 }
+
+/// Decryption libraries a libbluray could load from where `lib` is (its folder, and on Windows the folders
+/// along `PATH`). The libbluray tests run against must have none: libbluray only loads them for an
+/// encrypted disc, which the tests never use, so their absence is checked rather than assumed.
+pub fn decryption_libraries_near(lib: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut dirs: Vec<std::path::PathBuf> = lib.parent().map(|d| vec![d.to_path_buf()]).unwrap_or_default();
+    if cfg!(windows) {
+        dirs.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
+    }
+    let looks = |n: &str| ["aacs", "bdplus", "dvdcss"].iter().any(|k| n.to_ascii_lowercase().contains(k));
+    dirs.iter()
+        .filter_map(|d| std::fs::read_dir(d).ok())
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.file_name().and_then(|n| n.to_str()).is_some_and(looks))
+        .collect()
+}
+
+/// On Linux, the decryption libraries mapped into this process (none may be).
+pub fn decryption_libraries_loaded() -> Vec<String> {
+    std::fs::read_to_string("/proc/self/maps")
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.split_whitespace().nth(5))
+        .filter(|p| ["aacs", "bdplus", "dvdcss"].iter().any(|k| p.to_ascii_lowercase().contains(k)))
+        .map(str::to_owned)
+        .collect()
+}
