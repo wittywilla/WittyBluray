@@ -1194,6 +1194,49 @@ mod disc_check {
         assert!(seen.lock().unwrap().windows(2).all(|w| w[0] <= w[1]), "progress only goes forward");
     }
 
+    /// A disc its host knows by no name is named by the check, with the name in the disc's own metadata; a
+    /// disc the host already names (a folder's name) gets no other name from the check.
+    #[test]
+    fn a_check_names_a_disc_from_its_metadata() {
+        let (mut s, _) = synth::small_disc(5);
+        let xml = r#"<?xml version="1.0" encoding="utf-8"?>
+<disclib xmlns="urn:BDA:bdmv;disclib"><di:discinfo xmlns:di="urn:BDA:bdmv;discinfo">
+<di:title><di:name>Sample Disc</di:name><di:numSets>1</di:numSets></di:title></di:discinfo></disclib>"#;
+        s.extra.insert("BDMV/META/DL/bdmt_eng.xml".into(), xml.as_bytes().to_vec());
+        let dir = s.write_folder();
+        // The disc as the host serves an item's files, from an item with no title.
+        let mut paths = Vec::new();
+        let mut todo = vec![dir.path().to_path_buf()];
+        while let Some(d) = todo.pop() {
+            for e in std::fs::read_dir(&d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    todo.push(p);
+                } else {
+                    paths.push(p);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        let mut bytes = Vec::new();
+        for p in &paths {
+            let rel = p.strip_prefix(dir.path()).unwrap().to_string_lossy().replace('\\', "/");
+            let b = std::fs::read(p).unwrap();
+            files.push(ItemFile { index: files.len() as i64, name: rel.clone(), size: b.len() as i64, mime: None, path: format!("Disc/{rel}") });
+            bytes.push(b);
+        }
+        let item = Item { id: "7".into(), files, ..Default::default() };
+        let make = |i: i64, size: u64| -> Arc<dyn Image> { Arc::new(Reader::new(Mem(bytes[i as usize].clone(), Arc::default()), size)) };
+        let fs: Arc<dyn witty_disc_fs::DiscFs> = Arc::from(open_with(&item, make).unwrap());
+        assert_eq!(fs.label(), "", "an item with no title gave the disc a name");
+        let a = check_fs(fs, &DiscOptions::default(), None, |_, _| {});
+        assert!(a.ok, "{a:?}");
+        assert_eq!(a.label, "Sample Disc", "the check did not name the disc from its metadata");
+        let folder: Arc<dyn witty_disc_fs::DiscFs> = Arc::from(witty_disc_fs::open_path(dir.path()).unwrap());
+        let named = check_fs(folder, &DiscOptions::default(), None, |_, _| {});
+        assert_eq!(named.label, "", "a disc its host names was named again");
+    }
+
     /// Asked for, the check reads every sector last, with the shared scan and the Blu-ray stream framing.
     #[test]
     fn a_check_compares_with_libbluray_when_it_has_its_reading() {
