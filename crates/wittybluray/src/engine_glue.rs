@@ -73,9 +73,10 @@ const KEPT: usize = 32;
 
 static ANALYSES: LazyLock<Cache<DiscInfo>> = LazyLock::new(|| Cache::new(KEPT));
 
-/// Discs read at once: one a core, up to four, so a library's first visits don't wait in a line.
+/// Discs read at once: two when there are two cores, so a library's first visits don't wait in a line. Each
+/// reading may hold up to 56 MiB (tests/memory_budget.rs), and two fit the 128 MB main declares.
 static ANALYSING: LazyLock<tokio::sync::Semaphore> =
-    LazyLock::new(|| tokio::sync::Semaphore::new(std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 4)));
+    LazyLock::new(|| tokio::sync::Semaphore::new(std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 2)));
 
 /// A disc whose ranking failed isn't asked about again for a while: every visit to its page would otherwise read
 /// it again. A new version of the module, or an administrator's "Rank again", asks at once.
