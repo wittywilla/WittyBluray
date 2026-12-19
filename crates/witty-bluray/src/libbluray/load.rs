@@ -46,6 +46,19 @@ struct CChapter {
     clip_ref: u32,
 }
 
+/// `BLURAY_TITLE_CHAPTER` from libbluray 1.5.0 on: the same fields and the chapter's name after them, so
+/// the records are longer and the array has to be walked with this layout.
+#[repr(C)]
+struct CChapterNamed {
+    chapter: CChapter,
+    name: *const c_char,
+}
+
+/// Whether a libbluray of this version lays its chapters out as [`CChapterNamed`].
+pub(super) fn names_chapters(version: (i32, i32, i32)) -> bool {
+    version >= (1, 5, 0)
+}
+
 type VersionFn = unsafe extern "C" fn(*mut c_int, *mut c_int, *mut c_int);
 type InitFn = unsafe extern "C" fn() -> *mut c_void;
 type OpenFn = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> c_int;
@@ -66,6 +79,8 @@ struct Real {
     info: InfoFn,
     free: FreeFn,
     close: CloseFn,
+    /// The library's chapter records carry a name (1.5.0 and later): see [`CChapterNamed`].
+    named: bool,
     /// The C runtime's `_putenv_s`, where libbluray's environment is not the program's.
     #[cfg(windows)]
     putenv: Option<(Library, unsafe extern "C" fn(*const c_char, *const c_char) -> c_int)>,
@@ -111,10 +126,15 @@ impl TitleRec for Rec<'_> {
         if t.chapters.is_null() || n == 0 || n > MAX_CHAPTERS as usize || n > t.chapter_count as usize {
             return Vec::new();
         }
-        // SAFETY: the library says `chapters` holds `chapter_count` records, `n` is no more than
-        // that and no more than `MAX_CHAPTERS`, and the array is the library's until the title is
-        // freed; the values are copied out here, before then.
-        unsafe { std::slice::from_raw_parts(t.chapters, n) }.iter().map(|c| c.start).collect()
+        // SAFETY: the library says `chapters` holds `chapter_count` records of the layout its version
+        // uses, `n` is no more than that and no more than `MAX_CHAPTERS`, and the array is the
+        // library's until the title is freed; the values are copied out here, before then.
+        if self.owner.named {
+            let named = t.chapters.cast::<CChapterNamed>();
+            unsafe { std::slice::from_raw_parts(named, n) }.iter().map(|c| c.chapter.start).collect()
+        } else {
+            unsafe { std::slice::from_raw_parts(t.chapters, n) }.iter().map(|c| c.start).collect()
+        }
     }
 }
 
@@ -218,8 +238,8 @@ unsafe fn sym<T: Copy>(lib: &Library, name: &'static str) -> Result<T, String> {
 
 fn bind(path: &str, lib: Library) -> Result<Real, String> {
     // SAFETY: each type is the signature libbluray's public header declares for that function.
-    unsafe {
-        Ok(Real {
+    let mut real = unsafe {
+        Real {
             path: path.to_string(),
             version: sym(&lib, "bd_get_version\0")?,
             init: sym(&lib, "bd_init\0")?,
@@ -229,11 +249,14 @@ fn bind(path: &str, lib: Library) -> Result<Real, String> {
             info: sym(&lib, "bd_get_title_info\0")?,
             free: sym(&lib, "bd_free_title_info\0")?,
             close: sym(&lib, "bd_close\0")?,
+            named: false,
             #[cfg(windows)]
             putenv: c_putenv(),
             _lib: lib,
-        })
-    }
+        }
+    };
+    real.named = names_chapters(real.version());
+    Ok(real)
 }
 
 /// The universal C runtime's `_putenv_s`, when it can be had: libbluray reads its environment, not
@@ -258,5 +281,21 @@ pub(super) fn load(path: &str) -> Result<Arc<dyn Lib>, String> {
     match bind(path, lib) {
         Ok(r) => Ok(Arc::new(r)),
         Err(e) => Err(format!("{path}: {e}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// libbluray 1.5.0 added a name to each chapter record: read with the old layout, a newer library's
+    /// chapters come out at the wrong places (every start after the first is another field).
+    #[test]
+    fn chapter_records_follow_the_library_version() {
+        assert!(!names_chapters((1, 3, 4)) && !names_chapters((1, 4, 9)));
+        assert!(names_chapters((1, 5, 0)) && names_chapters((1, 5, 2)) && names_chapters((2, 0, 0)));
+        let pointer = std::mem::size_of::<*const c_char>();
+        assert_eq!(std::mem::size_of::<CChapterNamed>(), std::mem::size_of::<CChapter>() + pointer);
+        assert_eq!(std::mem::offset_of!(CChapterNamed, chapter), 0, "the old fields come first");
     }
 }
