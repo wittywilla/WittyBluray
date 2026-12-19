@@ -1222,7 +1222,13 @@ mod disc_check {
         for p in &paths {
             let rel = p.strip_prefix(dir.path()).unwrap().to_string_lossy().replace('\\', "/");
             let b = std::fs::read(p).unwrap();
-            files.push(ItemFile { index: files.len() as i64, name: rel.clone(), size: b.len() as i64, mime: None, path: format!("Disc/{rel}") });
+            files.push(ItemFile {
+                index: files.len() as i64,
+                name: rel.clone(),
+                size: b.len() as i64,
+                mime: None,
+                path: format!("Disc/{rel}"),
+            });
             bytes.push(b);
         }
         let item = Item { id: "7".into(), files, ..Default::default() };
