@@ -708,7 +708,9 @@ fn chapter_names_and_the_host_requests() {
     assert_eq!(t.media.as_ref().map(|m| m.extents.len()), Some(2));
     // Nothing set: only what is needed.
     let plain = engine_glue::transcode_body("7", &media, &witty_disc_routes::StreamOptions::default());
-    assert!(plain.get("start").is_none() && plain.get("audio").is_none() && plain.get("lowPower").is_none() && plain.get("maxHeight").is_none());
+    assert!(
+        plain.get("start").is_none() && plain.get("audio").is_none() && plain.get("lowPower").is_none() && plain.get("maxHeight").is_none()
+    );
     let st = engine_glue::still_body("7", &media, 30.0, "thumbs/7/p00800-g1-30000.jpg");
     assert_eq!(st["still"], true);
     assert_eq!(st["output"], json!({"format": "jpeg", "to": "data:thumbs/7/p00800-g1-30000.jpg"}));
