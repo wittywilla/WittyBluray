@@ -69,8 +69,8 @@ fn udf_image_of_ultra_hd_size() {
     if cfg!(windows) || std::env::var_os("WITTYBLURAY_SKIP_BIG").is_some() {
         return; // needs a file system with sparse files
     }
-    // (Go used seed 32; this generator's random numbers differ, and with six reels two of the
-    // forty permuted decoys repeated each other under it, which makes one a duplicate rather than a decoy.)
+    // (Seed 34: with six reels, other seeds can make two of the forty permuted decoys repeat each
+    // other, which makes one a duplicate rather than a decoy.)
     let mut s = new_syn(34);
     s.version = "0300".into();
     let film = s.film(6, 1150.0, Evidence { layout: true, ..Default::default() });

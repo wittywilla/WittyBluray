@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! A disc's code that tries to take the machine over (Go `bdj/hostile_test.go`): the process ends when
+//! A disc's code that tries to take the machine over: the process ends when
 //! it passes a limit, and what only wastes the disc's own time leaves the host answering.
 
 use std::time::{Duration, Instant};

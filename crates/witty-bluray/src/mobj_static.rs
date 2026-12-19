@@ -506,7 +506,8 @@ fn abs_run(m: &MovieObject, index: usize, entry: &AbsState, work: &mut i64, pass
     let mut events: Vec<AbsEvent> = Vec::new();
     let mut unknown_goto = 0;
     let mut found: HashMap<(usize, i32), usize> = HashMap::new();
-    let mut run = Run { in_: vec![None; n], join: join_points(m), reached: vec![false; n], queued: vec![false; n], heap: BinaryHeap::new(), work };
+    let mut run =
+        Run { in_: vec![None; n], join: join_points(m), reached: vec![false; n], queued: vec![false; n], heap: BinaryHeap::new(), work };
     run.flow(0, entry.clone());
     while let Some(Reverse(pc)) = run.heap.pop() {
         run.queued[pc] = false;

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! Go `quirks_test.go`: the VM, sound, text subtitle, menu and subtitle-window tests that need no
-//! disc. Helpers `be16`, `be32` and `cat` are copied from the Go file's synthetic builders.
+//! The VM, sound, text subtitle, menu and subtitle-window quirks that need no disc. `be16`, `be32`
+//! and `cat` build the bytes.
 
 use crate::graphics::{ColorMatrix, CompObject, Object, Palette, Window, matrix_for, y_cr_cb_a};
 use crate::ig::Menu;

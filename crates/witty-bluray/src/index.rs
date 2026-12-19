@@ -127,7 +127,7 @@ pub fn parse_index(b: &[u8]) -> Result<Index> {
     let n = usize::from(r.u16(o));
     o += 2;
     if n > 1000 {
-        return Err(Error::parse(format!("index.bdmv: {n} titles is more than a disc can have")));
+        return Err(Error::file("index.bdmv", format!("{n} titles is more than a disc can have")));
     }
     let mut i = 0;
     while i < n && !r.failed() {
@@ -137,7 +137,7 @@ pub fn parse_index(b: &[u8]) -> Result<Index> {
         ix.titles.push(Title { number: i32::try_from(i + 1).unwrap_or(i32::MAX), access, object });
         i += 1;
     }
-    r.check().map_err(|e| Error::parse(format!("index.bdmv: {e}")))?;
+    r.check().map_err(|e| Error::file("index.bdmv", e.to_string()))?;
     Ok(ix)
 }
 

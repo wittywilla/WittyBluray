@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! The ported tests, one module per Go test file.
+//! The engine's tests, one module per part.
 
 mod attack;
 mod bdj;

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 WittyWilla and contributors
 
 //! A disc's code is untrusted: every way out it tries must fail, and that is checked from outside the
-//! sandbox as well as from inside it (Go `bdj/attack_test.go`).
+//! sandbox as well as from inside it.
 
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;

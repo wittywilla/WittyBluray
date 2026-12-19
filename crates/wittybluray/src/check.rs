@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! The disc check as the module runs it (Go: `diagnose/job.go` and `handler.go`). The check itself is the engine's
+//! The disc check as the module runs it. The check itself is the engine's
 //! (`witty_bluray::diagnose`). Here it is offered two ways:
 //!
 //! - `POST /discs/{item}/check` (`checkDisc`, administrators): checks one disc and answers every finding. The body

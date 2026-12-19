@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! The rows of a Blu-ray's sections on its page (port of `api/sources.go`): Feature Presentation, Scenes,
+//! The rows of a Blu-ray's sections on its page: Feature Presentation, Scenes,
 //! Episodes, Other versions, Bonus material, Disc menus, Why this playlist, Diagnosis, and the refusal of an
 //! encrypted disc. The apps draw them; every row is a plain map the host checks (an `id`, a `kind` the source
 //! yields, a `title`).

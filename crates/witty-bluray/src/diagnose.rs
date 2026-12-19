@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! The disc check (Go: package `diagnose`, `check.go`, `common.go`, `crawlshared.go`, `job.go`, `libbluray.go`):
-//! what an administrator is told about a Blu-ray. It opens the disc, says whether the video is encrypted, lists
+//! The disc check: what an administrator is told about a Blu-ray. It opens the disc, says whether the video is encrypted, lists
 //! what the disc holds, how the main feature was chosen, where the playlists, clip information and stream files
 //! disagree, what a BD-J disc's Java programs need, and can press every button of every menu to find the ones
 //! that lead nowhere. It writes down counts and numbers, never disc content, so a report is safe to send with a
 //! bug report. Nothing is decrypted and no Java is run.
 //!
-//! The check reports through a [`Job`]: the module's check gives it progress and a way to stop it. The Go
-//! package also answered the old server's `diagnose` and `where` calls over a helper process; here they are
-//! [`check`] and [`CheckOutcome::where_fn`] (docs/port-map/diagnose.md).
+//! The check reports through a [`Job`]: the module's check gives it progress and a way to stop it. [`check`]
+//! gives the report, and [`CheckOutcome::where_fn`] says what a place in a file is used for.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -244,7 +242,7 @@ impl Default for DiscOptions {
 pub type WhereFn = Box<dyn Fn(&str, i64) -> String + Send + Sync>;
 
 /// What is known afterwards: whether a damage scan should expect scrambled video, and what a place in a file is
-/// used for (Go's `Result`).
+/// used for.
 pub struct CheckOutcome {
     /// The disc's video is encrypted.
     pub scrambled: bool,
@@ -320,19 +318,15 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
 }
 
-/// A duration as Go's `Duration.String` writes the ones a crawl has (`10m0s`, `45s`).
-fn go_duration(d: Duration) -> String {
-    let s = d.as_secs();
-    if s >= 60 { format!("{}m{}s", s / 60, s % 60) } else { format!("{s}s") }
-}
-
-/// Takes the path out of an error, leaving what went wrong.
-fn plain_err(e: &dyn std::fmt::Display) -> String {
-    let s = e.to_string();
-    // A file error from the disc names the file first: "name: what went wrong".
-    match s.rsplit_once(": ") {
-        Some((head, tail)) if !head.contains(' ') && head.contains(['/', '.']) => tail.to_string(),
-        _ => s,
+/// A duration in words, to the second: `10 minutes`, `1 minute 30 seconds`, `45 seconds`.
+fn duration_words(d: Duration) -> String {
+    let (m, s) = (d.as_secs() / 60, d.as_secs() % 60);
+    let minutes = plural(usize::try_from(m).unwrap_or(usize::MAX), "minute", "minutes");
+    let seconds = plural(usize::try_from(s).unwrap_or(0), "second", "seconds");
+    match (m, s) {
+        (0, _) => seconds,
+        (_, 0) => minutes,
+        _ => format!("{minutes} {seconds}"),
     }
 }
 
@@ -384,7 +378,7 @@ pub fn check(job: &dyn Job, fs: Arc<dyn DiscFs>, o: &DiscOptions) -> CheckOutcom
         return CheckOutcome { scrambled: false, where_fn: none() };
     }
     let Some(d) = opened else {
-        let said = err.map(|e| plain_err(&e)).unwrap_or_default();
+        let said = err.map(|e| e.cause()).unwrap_or_default();
         job.add(
             Finding::new(
                 Severity::Problem,
@@ -892,7 +886,7 @@ fn bdj_report(job: &dyn Job, d: &Disc, o: &DiscOptions) {
         };
         match missing_classes(&b) {
             Err(e) => {
-                unread.push(format!("{jar}.jar: {}", plain_err(&e)));
+                unread.push(format!("{jar}.jar: {}", e.cause()));
                 continue;
             }
             Ok((m, n)) => {
@@ -1108,8 +1102,11 @@ fn report_crawl(
     }
     let all = unvisited == 0 && !out_of_time;
     if !all {
-        let why =
-            if out_of_time { format!("the time limit of {}", go_duration(budget)) } else { format!("the limit of {MAX_SCREENS} screens") };
+        let why = if out_of_time {
+            format!("the time limit of {}", duration_words(budget))
+        } else {
+            format!("the limit of {MAX_SCREENS} screens")
+        };
         job.add(
             Finding::new(
                 Severity::Info,
@@ -1274,7 +1271,7 @@ impl Crawler<'_> {
         self.job.rest(start.elapsed());
         let entry: MenuEntry = match loaded {
             Ok(m) => Ok(Arc::new(IgMenu::of(&m))),
-            Err(e) => Err(e.to_string()),
+            Err(e) => Err(e.cause()),
         };
         self.menus.insert(key, entry.clone());
         entry.map(Some)
@@ -1310,7 +1307,7 @@ impl Crawler<'_> {
             if let Err(e) = &m
                 && !long
             {
-                return Settled { bad: format!("its menu can't be read: {}", plain_err(e)), step: Some(st), ..Settled::default() };
+                return Settled { bad: format!("its menu can't be read: {e}"), step: Some(st), ..Settled::default() };
             }
             // A film's pop-up menu is a menu like any other: its buttons get pressed too.
             if let Ok(Some(m)) = m

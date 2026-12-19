@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! Go heuristics_test.go: the ranking of the fixture discs, its API, and the static reading of
+//! The ranking of the fixture discs, its API, and the static reading of
 //! programs. (Its two fuzzers are in `fuzz/rank.rs`.)
 
 use std::collections::BTreeMap;
@@ -155,7 +155,6 @@ fn ranking_api() {
 
 #[test]
 fn rank_no_disc() {
-    // (Go also ranked a nil *Disc; a Rust reference is never nil.)
     let d = Disc::default();
     let r = d.analyze(&RankOptions::default());
     assert!(r.main == -1 && r.candidates.is_empty(), "{r:?}");

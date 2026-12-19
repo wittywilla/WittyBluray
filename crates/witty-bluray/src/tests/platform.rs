@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! The calls real discs make, as they arrive after the sandbox has rewritten the class (Go
-//! `bdj/platform_test.go`).
+//! The calls real discs make, as they arrive after the sandbox has rewritten the class.
 
 use std::time::{Duration, Instant};
 

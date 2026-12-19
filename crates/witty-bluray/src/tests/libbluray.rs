@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! The libbluray second opinion (Go `libbluray/libbluray_test.go`). The tests hand a fake library
+//! The libbluray second opinion. The tests hand a fake library
 //! to the same seam the loader fills: a `Lib` that hands back title records as libbluray's are, so
 //! the code that reads the library's answers is the code under test.
 
@@ -322,7 +322,7 @@ fn encrypted_discs_never_reach_the_library() {
         assert!(std::fs::read_dir(out.path()).unwrap().next().is_none(), "{name}: something was written");
         assert!(f.calls.lock().unwrap().is_empty(), "{name}: the library was called: {}", f.calls());
     }
-    // Go also tried a missing (nil) disc; a Rust function takes a `&Disc`, so there is none.
+    // An empty disc is allowed: there is nothing on it to refuse.
     assert!(matches!(libbluray::allowed(&Disc::default()), Ok(())));
     // A folder with an AACS, BD+ or certificate folder beside its BDMV is never opened either.
     for refused in ["AACS", "BDSVM", "CERTIFICATE", "aacs"] {

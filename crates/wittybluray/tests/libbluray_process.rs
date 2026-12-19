@@ -99,7 +99,7 @@ fn nothing_left(h: &WittyHost) {
 async fn the_status_says_the_permission_is_needed_when_it_is_refused() {
     let tmp = tempfile::tempdir().unwrap();
     let lib = not_a_library(tmp.path());
-    let h = start(json!({"blurayLibbluray": true}), |mut o| {
+    let h = start(json!({"libbluray": true}), |mut o| {
         o.refuse = vec!["libraries".into()];
         o.library("libbluray", Some(&lib))
     })
@@ -119,7 +119,7 @@ async fn the_status_says_the_permission_is_needed_when_it_is_refused() {
 /// The permission granted, but no libbluray on the machine: the status says so.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_status_says_libbluray_is_not_installed() {
-    let h = start(json!({"blurayLibbluray": true}), |o| o.library("libbluray", None)).await;
+    let h = start(json!({"libbluray": true}), |o| o.library("libbluray", None)).await;
     let st = json_of(&h, &admin(), "GET", "/libbluray", None).await;
     assert!(st["enabled"] == true && st["available"] == false, "{st}");
     assert!(st["reason"].as_str().unwrap_or_default().contains("libbluray not installed"), "{st}");
@@ -135,7 +135,7 @@ async fn the_status_says_libbluray_is_not_installed() {
 async fn a_library_that_cant_be_loaded_is_said() {
     let tmp = tempfile::tempdir().unwrap();
     let lib = not_a_library(tmp.path());
-    let h = start(json!({"blurayLibbluray": true}), |o| o.library("libbluray", Some(&lib))).await;
+    let h = start(json!({"libbluray": true}), |o| o.library("libbluray", Some(&lib))).await;
     let st = json_of(&h, &admin(), "GET", "/libbluray", None).await;
     assert_eq!(st["available"], false, "{st}");
     assert!(st["reason"].as_str().unwrap_or_default().contains("couldn't be loaded"), "{st}");
@@ -156,7 +156,7 @@ async fn a_library_that_cant_be_loaded_is_said() {
 async fn an_encrypted_disc_is_refused_before_the_process_starts() {
     let tmp = tempfile::tempdir().unwrap();
     let lib = not_a_library(tmp.path());
-    let h = start(json!({"blurayLibbluray": true}), |o| o.library("libbluray", Some(&lib))).await;
+    let h = start(json!({"libbluray": true}), |o| o.library("libbluray", Some(&lib))).await;
     let a = json_of(&h, &admin(), "POST", "/discs/bd-enc/analysis", Some(json!({"secondOpinion": true}))).await;
     assert_eq!(a["protected"], true, "{a}");
     let note = a["rank"]["secondOpinion"]["note"].as_str().unwrap_or_default();
@@ -187,7 +187,7 @@ async fn with_the_setting_off_libbluray_is_not_asked() {
 async fn the_main_process_goes_on_when_the_libbluray_process_crashes() {
     let tmp = tempfile::tempdir().unwrap();
     let lib = not_a_library(tmp.path());
-    let h = start(json!({"blurayLibbluray": true}), |o| o.library("libbluray", Some(&lib))).await;
+    let h = start(json!({"libbluray": true}), |o| o.library("libbluray", Some(&lib))).await;
     let so = compare(&h, "bd-1").await;
     assert!(so["note"].as_str().unwrap_or_default().contains("couldn't be loaded"), "{so}");
     assert_eq!(h.processes()["libbluray"].state(), State::Running, "it stays up a while after answering");
@@ -224,7 +224,7 @@ async fn a_real_libbluray_reads_the_disc_as_wittybluray_does() {
         eprintln!("skipped: no libbluray installed on this machine");
         return;
     };
-    let h = start(json!({"blurayLibbluray": true}), |o| o.library("libbluray", Some(&lib))).await;
+    let h = start(json!({"libbluray": true}), |o| o.library("libbluray", Some(&lib))).await;
     let st = json_of(&h, &admin(), "GET", "/libbluray", None).await;
     assert!(st["available"] == true && !st["version"].as_str().unwrap_or_default().is_empty(), "{st}");
     let version = st["version"].as_str().unwrap().to_owned();

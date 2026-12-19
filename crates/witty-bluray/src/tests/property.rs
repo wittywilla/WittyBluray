@@ -111,8 +111,8 @@ fn open_and_rank(src: MemSource, feature: i32) {
 }
 
 /// A disc with thousands of playlists must open and rank quickly: small machines run this. The
-/// time must grow with the number of playlists, not with its square. (Go also measured the heap
-/// it kept; Rust has no allocator counter without a custom allocator, so that part is left.)
+/// time must grow with the number of playlists, not with its square. (The memory is held by
+/// `tests/memory_budget.rs`, a binary of its own with a counting allocator.)
 #[test]
 fn large_disc_is_bounded() {
     let time_of = |n: usize| {
@@ -128,7 +128,7 @@ fn large_disc_is_bounded() {
     };
     let (t2, t8) = (time_of(2000), time_of(8000));
     eprintln!("2,000 playlists: opened and ranked in {t2:?}; 8,000 playlists: {t8:?}");
-    // Debug builds are far slower than Go's optimised ones, so only the growth is held tight.
+    // Debug builds are far slower than release ones, so only the growth is held tight.
     assert!(t2.as_secs() <= 30, "2,000 playlists took {t2:?}");
     // Four times the playlists: four times the work if linear, sixteen if every playlist were
     // compared with every other.

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! What the module says about a disc, in the shapes 0.9 used (`api/api.go`, `api/store.go`, and the kept
-//! ranking of the server's `library/discrank.go`).
+//! What the module says about a disc: its page, its ranking as kept, the film an administrator chose, and
+//! whether a libbluray can be asked.
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -331,11 +331,10 @@ pub struct SecondOpinion {
     pub note: String,
 }
 
-/// Whether a libbluray can be asked, as an administrator is told (the 0.9 host's answer, and
-/// `GET /libbluray`).
+/// Whether a libbluray can be asked, as an administrator is told (`GET /libbluray` and the analysis).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SecondState {
-    /// The setting `blurayLibbluray` is on.
+    /// The setting `libbluray` is on.
     pub enabled: bool,
     /// A libbluray can be asked: the permission was granted, one is installed, and it loaded.
     pub available: bool,

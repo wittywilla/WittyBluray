@@ -3,7 +3,7 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
-    "bdjEnabled": {
+    "bdj": {
       "type": "boolean",
       "title": "Java menus (BD-J)",
       "description": "Run the Java programs some Blu-rays use for their menus. Needs Java 8 or newer on the server, which isn't shipped. Off: those discs play from their playlists.",
@@ -81,7 +81,7 @@
       "description": "Cheaper picture handling for discs, for a small computer: faster to start, a little less sharp.",
       "default": false
     },
-    "blurayLibbluray": {
+    "libbluray": {
       "type": "boolean",
       "title": "Ask libbluray for a second opinion",
       "description": "Compare WittyBluray's reading of a Blu-ray's titles with a libbluray installed on the server, when an administrator asks. Needs libbluray on the server, which isn't shipped, and the libbluray permission. Encrypted discs are never compared.",

@@ -5,14 +5,13 @@
 //! names for a disc's playlists and chapters (`disc.<item>.names`, shared with WittyDisc's disc-names view and
 //! the player's chapter names), the film an administrator chose
 //! (`choice/<item>`), and each disc's ranking (`rank/<item>`), so it isn't worked out again until the disc or
-//! the engine changes. In 0.9 the names were a database in the module's data folder and the choice and the
-//! ranking columns of the server's item; all three are the module's own now.
+//! the engine changes.
 
 use crate::{
     host::Server,
     model::{Choice, Labels, Rank},
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use witty::Problem;
 use witty_disc_routes::{names_key, settings_key};
@@ -28,9 +27,21 @@ pub fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+/// What is kept under a key, read as `T`. A value that can't be read is said on the error output, which the host
+/// keeps in the module's log, and is taken as nothing: it is written again the next time it changes.
+async fn read<S: Server, T: DeserializeOwned>(s: &S, key: &str) -> Result<Option<T>, Problem> {
+    Ok(s.stored(key).await?.and_then(|v| match serde_json::from_value(v) {
+        Ok(t) => Some(t),
+        Err(e) => {
+            eprintln!("wittybluray: what is kept under {key} can't be read, so it is left out: {e}");
+            None
+        }
+    }))
+}
+
 /// A disc's names (never missing: a disc with none has empty maps).
 pub async fn labels<S: Server>(s: &S, item: &str) -> Result<Labels, Problem> {
-    Ok(s.stored(&names_key(item)).await?.and_then(|v| serde_json::from_value::<Labels>(v).ok()).unwrap_or_default().clean())
+    Ok(read::<_, Labels>(s, &names_key(item)).await?.unwrap_or_default().clean())
 }
 
 /// Replaces a disc's names with the cleaned ones; with none left the disc is forgotten.
@@ -47,7 +58,7 @@ pub async fn set_labels<S: Server>(s: &S, item: &str, l: &Labels) -> Result<Labe
 
 /// The film an administrator chose for a disc, if one did.
 pub async fn choice<S: Server>(s: &S, item: &str) -> Result<Option<Choice>, Problem> {
-    Ok(s.stored(&format!("{CHOICE}{item}")).await?.and_then(|v| serde_json::from_value(v).ok()))
+    read(s, &format!("{CHOICE}{item}")).await
 }
 
 /// Makes a title the disc's film.
@@ -81,7 +92,7 @@ pub struct Kept {
 
 /// The ranking kept for a disc, if there is one that is this engine's and this disc's.
 pub async fn kept<S: Server>(s: &S, item: &str, engine: &str, disc: &str) -> Result<Option<Kept>, Problem> {
-    let k = s.stored(&format!("{RANK}{item}")).await?.and_then(|v| serde_json::from_value::<Kept>(v).ok());
+    let k: Option<Kept> = read(s, &format!("{RANK}{item}")).await?;
     Ok(k.filter(|k| k.engine == engine && k.disc == disc && k.rank.engine == engine))
 }
 

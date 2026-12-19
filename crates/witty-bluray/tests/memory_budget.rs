@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! The memory the engine may use on the worst disc there is: about 2,000 playlists (what Go's
-//! benchmarks measured). Low-end machines are a first concern, so the bytes are counted, not
+//! The memory the engine may use on the worst disc there is: about 2,000 playlists, more than any
+//! retail disc carries. Low-end machines are a first concern, so the bytes are counted, not
 //! guessed: this test binary's allocator is wrapped by `cap`, which keeps the peak and the total.
 //! It is a binary of its own so that no other test's allocations are counted.
 

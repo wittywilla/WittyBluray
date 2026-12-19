@@ -1244,7 +1244,7 @@
       },
       "RankRequest": {
         "type": "object",
-        "description": "Whether a libbluray's second opinion is asked for (\"Compare with libbluray\"): only when the setting blurayLibbluray is on. The ranking's secondOpinion says what it said, or why it said nothing.",
+        "description": "Whether a libbluray's second opinion is asked for (\"Compare with libbluray\"): only when the setting libbluray is on. The ranking's secondOpinion says what it said, or why it said nothing.",
         "properties": {
           "secondOpinion": {
             "type": "boolean",
@@ -2446,7 +2446,7 @@
         "properties": {
           "enabled": {
             "type": "boolean",
-            "description": "The setting blurayLibbluray."
+            "description": "The setting libbluray."
           },
           "available": {
             "type": "boolean",

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 WittyWilla and contributors
 
 //! Where the module meets the disc engine (`witty-bluray`): the disc's item read through the host, the engine's
-//! ranking turned into what the page and sources show (the shape the 0.9 server kept, `library/discrank.go`),
+//! ranking turned into what the page and sources show (`model::Rank`),
 //! the opener, the transcode of a playlist and the picture of a chapter. The routes call the engine through the
 //! [`Engine`] trait, so they are tested with a stand-in as well as with the real thing.
 //!
@@ -60,7 +60,7 @@ pub trait Engine: Send + Sync {
     fn disc(&self, item: &Item, want: Want) -> impl Future<Output = Result<DiscInfo, Problem>> + Send;
     /// Has the ranking worked out again, for an administrator. `second` asks for a libbluray's second opinion.
     fn rank_again(&self, item: &Item, second: bool) -> impl Future<Output = Result<DiscInfo, Problem>> + Send;
-    /// Whether the setting `blurayLibbluray` is on.
+    /// Whether the setting `libbluray` is on.
     fn second_enabled(&self) -> impl Future<Output = bool> + Send;
     /// Whether a libbluray can be asked, its version, or why not (the setting aside): what the `libbluray`
     /// process said lately, asked again when `fresh` or when nothing recent is known.
@@ -73,9 +73,8 @@ const KEPT: usize = 32;
 static ANALYSES: LazyLock<Cache<DiscInfo>> = LazyLock::new(|| Cache::new(KEPT));
 
 /// Discs read at once: one a core, up to four, so a library's first visits don't wait in a line.
-static ANALYSING: LazyLock<tokio::sync::Semaphore> = LazyLock::new(|| {
-    tokio::sync::Semaphore::new(std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 4))
-});
+static ANALYSING: LazyLock<tokio::sync::Semaphore> =
+    LazyLock::new(|| tokio::sync::Semaphore::new(std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 4)));
 
 /// A disc whose ranking failed isn't asked about again for a while: every visit to its page would otherwise read
 /// it again. A new version of the module, or an administrator's "Rank again", asks at once.
@@ -121,10 +120,13 @@ pub struct Real<'a>(pub &'a Cx);
 pub fn key(item: &Item) -> String {
     let files: Vec<(i64, &str, i64)> =
         item.files.iter().map(|f| (f.index, if f.path.is_empty() { f.name.as_str() } else { f.path.as_str() }, f.size)).collect();
-    disckey::of_item(&item.id, &files, &format!("{:?}", item.added), ENGINE)
+    // When it was added, in milliseconds since 1970: a number, so the key is the same whatever prints dates.
+    let added = item.added.map(|t| t.as_millisecond().to_string()).unwrap_or_default();
+    disckey::of_item(&item.id, &files, &added, ENGINE)
 }
 
-/// A short name for a key, as a kept ranking holds it (64-bit FNV-1a, in hex).
+/// A short name for a key, as a kept ranking holds it: 64-bit FNV-1a, in hex. A kept digest must come out the
+/// same in every build and on every machine, which std's `Hasher`s don't promise, so the hash is written out.
 pub fn digest(key: &str) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in key.bytes() {
@@ -241,7 +243,7 @@ fn first_texts(list: &[String], n: usize) -> Vec<String> {
     list.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).take(n).map(str::to_owned).collect()
 }
 
-/// Puts a disc's ranking in the kept form (`library.BlurayRank`), with what a libbluray's second opinion said;
+/// Puts a disc's ranking in the kept form ([`Rank`]), with what a libbluray's second opinion said;
 /// `note` says why there is none when one was asked for and none was had.
 pub fn rank_of(r: &Ranking, d: &Disc, scrambled: bool, note: Option<&str>) -> Rank {
     let mut why = first_texts(&r.why, RANK_REASONS + 1).into_iter();
@@ -528,7 +530,7 @@ pub fn session_prefs(s: &witty::host::Settings) -> witty_disc_session::Prefs {
     p.session()
 }
 
-/// Opens a disc: with its Java programs running when the `bdjEnabled` setting is on, else from its playlists.
+/// Opens a disc: with its Java programs running when the `bdj` setting is on, else from its playlists.
 /// Java runs in the module's `bdj` process, never in this one (see [`crate::java_link`]): this process puts the
 /// disc's program files in the data folder, and the session reaches Java over the link.
 pub fn session_opener() -> witty_disc_session::Opener {

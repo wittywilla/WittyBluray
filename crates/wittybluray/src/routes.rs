@@ -169,7 +169,7 @@ fn unreadable_is_an_answer(r: Result<DiscInfo, Problem>) -> Result<DiscInfo, Pro
 #[serde(rename_all = "camelCase")]
 pub struct RankBody {
     /// Ask the libbluray the owner installed to compare ("Compare with libbluray"): only when the setting
-    /// `blurayLibbluray` is on. The ranking's second opinion says what it said, or why it said nothing.
+    /// `libbluray` is on. The ranking's second opinion says what it said, or why it said nothing.
     #[serde(default)]
     pub second_opinion: bool,
 }
@@ -249,7 +249,7 @@ pub async fn do_labels<S: Server>(s: &S, id: &str, body: Labels) -> Result<Json<
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BdjStatus {
-    /// The `bdjEnabled` setting is on.
+    /// The `bdj` setting is on.
     pub enabled: bool,
     /// A Java was found (by the `javaPath` setting, or on the machine).
     pub configured: bool,

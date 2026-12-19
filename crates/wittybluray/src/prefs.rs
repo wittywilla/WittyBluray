@@ -7,6 +7,7 @@
 //! Quality, maximum height, audio codec and the picture's shape are the host's transcoder's, and how a viewer
 //! likes to start a disc is the app's, not the module's.
 
+use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use witty::host::Settings;
@@ -32,7 +33,7 @@ pub struct Prefs {
     pub java_path: String,
     /// Cheaper picture handling.
     pub low_power: bool,
-    /// Ask a libbluray the owner installed for a second opinion (`blurayLibbluray`).
+    /// Ask a libbluray the owner installed for a second opinion (`libbluray`).
     pub libbluray: bool,
 }
 
@@ -62,6 +63,60 @@ pub fn region_register(letter: &str) -> i64 {
     }
 }
 
+/// The longest language code kept, in characters (`maxLength` of the three languages in `settings.json`).
+pub const MAX_LANGUAGE: usize = 8;
+
+/// The longest Java path kept, in characters (`maxLength` of `javaPath` in `settings.json`).
+pub const MAX_JAVA_PATH: usize = 1024;
+
+/// The settings as `settings.json` names them, before they are checked. A person's own map holds only the
+/// languages.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Stored {
+    region: String,
+    age: i64,
+    country: String,
+    menu_language: Option<String>,
+    audio_language: Option<String>,
+    subtitle_language: Option<String>,
+    bdj: bool,
+    java_path: String,
+    low_power: bool,
+    libbluray: bool,
+}
+
+impl Stored {
+    /// Reads one map of settings. The host checks them against `settings.json` before it gives them, so a map
+    /// that still can't be read is said on the error output and taken as nothing set.
+    fn read(m: &BTreeMap<String, Value>) -> Self {
+        let v = Value::Object(m.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
+        serde_json::from_value(v).unwrap_or_else(|e| {
+            eprintln!("wittybluray: the settings can't be read, so the defaults are used: {e}");
+            Stored::default()
+        })
+    }
+
+    /// The settings in range, with the default for what is not; a person's own languages beat the module's.
+    fn validate(self, person: Stored) -> Prefs {
+        let text = |s: &str, max: usize| s.trim().chars().take(max).collect::<String>();
+        let language = |own: Option<String>, module: Option<String>| own.or(module).map(|s| text(&s, MAX_LANGUAGE)).unwrap_or_default();
+        let country = self.country.trim();
+        Prefs {
+            region: region_register(&self.region),
+            age: if (0..=254).contains(&self.age) { self.age } else { 0 },
+            country: if country.len() == 2 && country.is_ascii() { country.to_uppercase() } else { String::new() },
+            menu_language: language(person.menu_language, self.menu_language),
+            audio_language: language(person.audio_language, self.audio_language),
+            subtitle_language: language(person.subtitle_language, self.subtitle_language),
+            bdj: self.bdj,
+            java_path: text(&self.java_path, MAX_JAVA_PATH),
+            low_power: self.low_power,
+            libbluray: self.libbluray,
+        }
+    }
+}
+
 impl Prefs {
     /// Reads the settings the host gives, keeping what is in range and the default for the rest. A person's own
     /// choices (the languages) come from `person`, else from the module's values.
@@ -71,22 +126,7 @@ impl Prefs {
 
     /// As [`Prefs::from_settings`], from the two maps.
     pub fn from_values(v: &BTreeMap<String, Value>, person: &BTreeMap<String, Value>) -> Self {
-        let text = |k: &str, max: usize| {
-            person.get(k).or_else(|| v.get(k)).and_then(Value::as_str).map(|s| s.trim().chars().take(max).collect::<String>())
-        };
-        let country = v.get("country").and_then(Value::as_str).map(str::trim).filter(|c| c.len() == 2 && c.is_ascii());
-        Self {
-            region: v.get("region").and_then(Value::as_str).map_or(1, region_register),
-            age: v.get("age").and_then(Value::as_i64).filter(|n| (0..=254).contains(n)).unwrap_or(0),
-            country: country.map_or_else(String::new, str::to_uppercase),
-            menu_language: text("menuLanguage", 12).unwrap_or_default(),
-            audio_language: text("audioLanguage", 12).unwrap_or_default(),
-            subtitle_language: text("subtitleLanguage", 12).unwrap_or_default(),
-            bdj: v.get("bdjEnabled").and_then(Value::as_bool).unwrap_or(false),
-            java_path: v.get("javaPath").and_then(Value::as_str).map(|s| s.trim().chars().take(1024).collect()).unwrap_or_default(),
-            low_power: v.get("lowPower").and_then(Value::as_bool).unwrap_or(false),
-            libbluray: v.get("blurayLibbluray").and_then(Value::as_bool).unwrap_or(false),
-        }
+        Stored::read(v).validate(Stored::read(person))
     }
 
     /// As a session's preferences.

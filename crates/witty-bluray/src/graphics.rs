@@ -7,8 +7,8 @@
 //!
 //! The loaders take a stream reader instead of a disc: a closure `FnOnce(&mut dyn FnMut(&[u8], u64)
 //! -> bool) -> Result<()>` that calls its argument with each PES payload of the stream and its
-//! 90 kHz time and stops when the argument says `false`. That is the Go engine's
-//! `Disc.ReadPID(clip, pid, from, to, fn)` with the clip, pid and range already bound.
+//! 90 kHz time and stops when the argument says `false`: a read of one stream of one clip, with the
+//! clip, pid and range already bound, so a decoder can be fed from a disc or from a test's bytes.
 
 use std::collections::HashMap;
 use std::ops::{Index, IndexMut};

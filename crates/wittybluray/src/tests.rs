@@ -2,8 +2,7 @@
 // Copyright (C) 2026 WittyWilla and contributors
 
 //! The module's routes and store with a stand-in for the host that answers as the Host API does, and a
-//! stand-in for the engine; and the engine itself on the synthetic discs of `witty_bluray::synth`. The Go tests
-//! of 0.9 each have their twin here (docs/port-map/module.md).
+//! stand-in for the engine; and the engine itself on the synthetic discs of `witty_bluray::synth`.
 
 use crate::{
     commands,
@@ -632,7 +631,7 @@ fn settings_are_read_in_range() {
             ("region", json!("B")),
             ("age", json!(300)),
             ("country", json!("de")),
-            ("bdjEnabled", json!(true)),
+            ("bdj", json!(true)),
             ("javaPath", json!("  /opt/java ")),
             ("lowPower", json!(true)),
         ]),
@@ -648,7 +647,7 @@ fn settings_are_read_in_range() {
     let p = Prefs::from_values(&vals(&[("audioLanguage", json!("en"))]), &vals(&[("subtitleLanguage", json!("nl"))]));
     assert_eq!((p.audio_language.as_str(), p.subtitle_language.as_str()), ("en", "nl"));
     let long = "x".repeat(40);
-    assert_eq!(Prefs::from_values(&vals(&[("menuLanguage", json!(long))]), &none).menu_language.len(), 12);
+    assert_eq!(Prefs::from_values(&vals(&[("menuLanguage", json!(long))]), &none).menu_language.len(), crate::prefs::MAX_LANGUAGE);
 }
 
 #[test]
@@ -726,7 +725,7 @@ fn chapter_names_and_the_host_requests() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The rows of the sections (api/sources.go), the same inputs as the 0.9 tests
+// The rows of the sections (sections.rs)
 // ---------------------------------------------------------------------------------------------
 
 fn rows_of(info: &DiscInfo, labels: &Labels, choice: Option<&Choice>, who: Who, source: &str) -> Vec<Value> {
@@ -1520,7 +1519,7 @@ fn other_versions_rows_only_when_there_are_several() {
     assert!(rows.iter().all(|r| r["playRoute"] == r["route"]), "{rows:?}");
 }
 
-/// DSC-016, DSC-017, DSC-019 to DSC-022 (the Blu-ray half): the module's settings, with 0.9's defaults: region A,
+/// DSC-016, DSC-017, DSC-019 to DSC-022 (the Blu-ray half): the module's settings and their defaults: region A,
 /// no age or country limit, the disc's own languages, low power off, Java menus off and Java found by itself.
 #[test]
 fn settings_file_has_the_blu_ray_settings_and_defaults() {
@@ -1535,7 +1534,7 @@ fn settings_file_has_the_blu_ray_settings_and_defaults() {
         ("subtitleLanguage", json!("")),
         ("menuLanguage", json!("")),
         ("lowPower", json!(false)),
-        ("bdjEnabled", json!(false)),
+        ("bdj", json!(false)),
         ("javaPath", json!("")),
     ] {
         assert_eq!(p[k]["default"], d, "{k}");
@@ -1543,7 +1542,11 @@ fn settings_file_has_the_blu_ray_settings_and_defaults() {
     let regions: Vec<&str> = p["region"]["oneOf"].as_array().unwrap().iter().filter_map(|o| o["const"].as_str()).collect();
     assert_eq!(regions, ["A", "B", "C"]);
     assert_eq!(p["country"]["maxLength"], 2);
-    // With nothing set, the session is 0.9's: region A (register 1), no Java.
+    for k in ["audioLanguage", "subtitleLanguage", "menuLanguage"] {
+        assert_eq!(p[k]["maxLength"], crate::prefs::MAX_LANGUAGE, "{k}");
+    }
+    assert_eq!(p["javaPath"]["maxLength"], crate::prefs::MAX_JAVA_PATH);
+    // With nothing set, the session has region A (register 1) and no Java.
     let none = BTreeMap::new();
     let s = Prefs::from_values(&none, &none).session();
     assert_eq!((s.bluray_region, s.bluray_age, s.bdj), (1, 0, false));

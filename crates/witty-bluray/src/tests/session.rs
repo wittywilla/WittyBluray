@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! Go `bdsession/encrypted_test.go` and `pointer_test.go`, and the session's own checks that Go had
-//! no test for: the disc's locks, the keys of a menu, the pictures drawn from it and the size
+//! The disc session: an encrypted disc's refusal, the pointer on a menu, the disc's locks, the keys of a menu, the pictures drawn from it and the size
 //! refusals before anything is drawn.
 
 use std::collections::BTreeMap;
@@ -67,7 +66,7 @@ fn scrambled_streams() {
 }
 
 /// An encrypted disc is refused at open, before the engine reads it, with the protected refusal; there
-/// is no session to ask anything of (Go's refused session answered each call with the refusal).
+/// is no session to ask anything of.
 #[test]
 fn refused_disc_session_closes_cleanly() {
     let dir = a_stream(&scrambled_unit(), 64);
@@ -288,7 +287,7 @@ fn a_java_disc_says_so_and_plays_from_its_playlists() {
     assert_eq!(s.start(&Start::Disc).kind, "title");
 }
 
-/// Go's isHDR and the picture's height: HEVC with an HDR transfer or BT.2020 colours is HDR; the
+/// Whether a playlist is HDR, and the picture's height: HEVC with an HDR transfer or BT.2020 colours is HDR; the
 /// height comes from the playlist's video format.
 #[test]
 fn hdr_and_picture_height() {

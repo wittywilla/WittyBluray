@@ -911,7 +911,7 @@ impl SynDisc {
         self
     }
 
-    // ---- the scenario builders (scenarios_test.go)
+    // ---- the scenario builders (tests::scenarios)
 
     /// Adds the reels of a film and returns their names in playing order.
     pub fn film(&mut self, reels: usize, reel_sec: f64, ev: Evidence) -> Vec<String> {
@@ -1138,13 +1138,13 @@ impl MemSource {
 impl Source for MemSource {
     fn read_file(&self, name: &str, max: i64) -> Result<Vec<u8>> {
         self.reads.fetch_add(1, Ordering::Relaxed);
-        let b = self.files.get(&name.to_uppercase()).ok_or_else(|| Error::other(format!("{name}: not on this disc")))?;
+        let b = self.files.get(&name.to_uppercase()).ok_or_else(|| Error::file(name, "not on this disc"))?;
         let n = usize::try_from(max).map_or(b.len(), |m| m.min(b.len()));
         Ok(b[..n].to_vec())
     }
 
     fn extents(&self, name: &str) -> Result<Vec<FileExtent>> {
-        self.streams.get(&name.to_uppercase()).map(|e| vec![e.clone()]).ok_or_else(|| Error::other(format!("{name}: not on this disc")))
+        self.streams.get(&name.to_uppercase()).map(|e| vec![e.clone()]).ok_or_else(|| Error::file(name, "not on this disc"))
     }
 
     fn list(&self, dir: &str) -> Result<Vec<String>> {
@@ -1164,7 +1164,7 @@ impl Source for MemSource {
     }
 
     fn open(&self, name: &str) -> Result<Arc<dyn Image>> {
-        Err(Error::other(format!("{name}: not on this disc")))
+        Err(Error::file(name, "not on this disc"))
     }
 
     fn describe(&self) -> String {

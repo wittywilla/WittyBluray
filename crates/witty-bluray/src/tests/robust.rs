@@ -367,8 +367,7 @@ fn hostile_entry_point_map() {
 }
 
 /// Counts are the file's word: 10,000 objects of 100,000 commands each in a file of a few bytes
-/// must not make room for 12 GB of commands. (Go counted allocations; here the parse must fail
-/// quickly and cheaply.)
+/// must not make room for 12 GB of commands: the parse must fail quickly and cheaply.
 #[test]
 fn movie_object_counts_are_not_trusted() {
     let mut b = vec![0u8; 40];
@@ -515,7 +514,10 @@ fn abstract_reading_of_programs() {
     lp.push(play(9));
     let d = disc(vec![mo(lp)]);
     let mut budget = MAX_ABS_WORK;
-    assert!(d.static_reach_within(&d.index.first_play, true, ReachStart::Zero, &mut budget).incomplete, "a program past the budget was read to the end");
+    assert!(
+        d.static_reach_within(&d.index.first_play, true, ReachStart::Zero, &mut budget).incomplete,
+        "a program past the budget was read to the end"
+    );
     assert!(budget <= 0, "the budget was spent: {budget} left");
 }
 

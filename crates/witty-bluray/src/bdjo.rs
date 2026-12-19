@@ -91,17 +91,13 @@ impl BDJObject {
     }
 }
 
-/// What Go's `Sscanf("%d")` takes from a short string: leading spaces, a sign, digits.
-fn scan_int(s: &str) -> Option<i32> {
-    let t = s.trim_start_matches(' ');
-    let (neg, t) = match t.as_bytes().first() {
-        Some(b'-') => (true, &t[1..]),
-        Some(b'+') => (false, &t[1..]),
-        _ => (false, t),
-    };
-    let digits: String = t.chars().take_while(char::is_ascii_digit).collect();
-    let v: i32 = digits.parse().ok()?;
-    Some(if neg { -v } else { v })
+/// A playlist an object names: five digits, spaces around them allowed. Anything else names no playlist.
+pub(crate) fn playlist_number(s: &str) -> Option<i32> {
+    let t = s.trim();
+    if t.is_empty() || !t.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    t.parse().ok()
 }
 
 /// Parses one .bdjo file.
@@ -142,7 +138,7 @@ pub fn parse_bdj_object(name: &str, b: &[u8]) -> Result<BDJObject> {
     p += 8;
     i = 0;
     while i < n && !r.failed() {
-        if let Some(num) = scan_int(&r.str(p, 5)) {
+        if let Some(num) = playlist_number(&r.str(p, 5)) {
             o.playlists.push(num);
         }
         p += 6;
@@ -167,7 +163,7 @@ pub fn parse_bdj_object(name: &str, b: &[u8]) -> Result<BDJObject> {
     if !s.is_empty() {
         o.file_access = s.split(';').map(str::to_string).collect();
     }
-    r.check().map_err(|e| Error::parse(format!("{name}.bdjo: {e}")))?;
+    r.check().map_err(|e| Error::file(format!("{name}.bdjo"), e.to_string()))?;
     Ok(o)
 }
 

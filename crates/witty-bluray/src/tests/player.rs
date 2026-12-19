@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! Go `wittyblurayplayer/synth_test.go` and `session_test.go`: the engine's synthetic discs played
-//! through a session. The film the engine picks is the film the window gets, with its cuts and
-//! episodes to choose. Go wrote the discs out with the engine's own test and read them back; here
-//! the same scenarios are built in this process, written once for the whole test run and opened
-//! again from where they were written.
+//! The engine's synthetic discs played through a session. The film the engine picks is the film the
+//! window gets, with its cuts and episodes to choose. The scenarios are built in this process,
+//! written once for the whole test run and opened again from where they were written.
 
 use std::path::Path;
 use std::sync::OnceLock;
@@ -285,7 +283,7 @@ fn parts_of_a_play_all_playlist() {
 }
 
 /// The calls a window makes, through the opener a module's routes and a player take: the guide and a
-/// choice. (Go's host plumbing, `Handle` with a method name and JSON, is in-process now.)
+/// choice.
 #[test]
 fn opener_answers_guide_and_choose() {
     let e = &discs().1[0];

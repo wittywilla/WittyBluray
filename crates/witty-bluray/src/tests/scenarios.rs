@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! Go scenarios_test.go: each pattern commercial discs use to hide or vary the feature, built by
+//! Each pattern commercial discs use to hide or vary the feature, built by
 //! the synthetic generator and ranked blind: the engine sees only what the files say.
 
 use crate::bytes::ticks45;
@@ -504,7 +504,7 @@ fn check_everything(_: &Disc, r: &Ranking, _: &[String]) {
     );
 }
 
-/// Every scenario, in the order of the Go table.
+/// Every scenario.
 pub(crate) fn scenarios() -> Vec<Scenario> {
     let sc = |name, build, check| Scenario { name, build, check };
     vec![

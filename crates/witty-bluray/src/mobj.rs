@@ -42,7 +42,7 @@ pub fn parse_movie_objects(b: &[u8]) -> Result<Vec<MovieObject>, Error> {
     let n = usize::from(r.u16(o + 8));
     o += 10;
     if n > 10000 {
-        return Err(Error::parse(format!("MovieObject.bdmv: {n} objects is more than a disc can have")));
+        return Err(Error::file("MovieObject.bdmv", format!("{n} objects is more than a disc can have")));
     }
     let mut out = Vec::with_capacity(n.min(b.len() / 4));
     let mut i = 0;
@@ -51,7 +51,7 @@ pub fn parse_movie_objects(b: &[u8]) -> Result<Vec<MovieObject>, Error> {
         let nc = usize::from(r.u16(o + 2));
         o += 4;
         if nc > 100_000 {
-            return Err(Error::parse(format!("MovieObject.bdmv: object {i} has {nc} commands")));
+            return Err(Error::file("MovieObject.bdmv", format!("object {i} has {nc} commands")));
         }
         // The count is the file's word for it: room is only made for the commands the file is long
         // enough to hold.
@@ -71,6 +71,6 @@ pub fn parse_movie_objects(b: &[u8]) -> Result<Vec<MovieObject>, Error> {
         out.push(m);
         i += 1;
     }
-    r.check().map_err(|e| Error::parse(format!("MovieObject.bdmv: {e}")))?;
+    r.check().map_err(|e| Error::file("MovieObject.bdmv", e.to_string()))?;
     Ok(out)
 }

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! Go `limits_test.go`. The Go menu test builds a disc folder and calls `Disc.LoadMenu`; here the
-//! same ICS segment goes to `load_menu` through a stream reader, which is all the disc did
-//! (the transport-stream and PES layers are the other port's).
+//! The limits a menu and its pictures are held to. An ICS segment goes to `load_menu` through a
+//! stream reader, which is all a disc would do (the transport-stream and PES layers have tests of
+//! their own).
 
 use std::collections::HashMap;
 

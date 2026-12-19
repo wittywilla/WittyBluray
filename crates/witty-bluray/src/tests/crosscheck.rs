@@ -2,8 +2,8 @@
 // Copyright (C) 2026 WittyWilla and contributors
 
 //! The cross-check with a libbluray the user has installed, on real files: a synthetic disc as a
-//! folder and as a UDF image, skipped on a machine without one. (Go `crosscheck_test.go`; its second test drove the helper process and
-//! now asks the same ranking questions of the engine directly.)
+//! folder and as a UDF image, skipped on a machine without one; and the ranking questions a caller
+//! asks of the engine, on the same disc.
 
 use crate::heuristics::{Flag, RankOptions};
 use crate::open::open;
@@ -54,8 +54,8 @@ fn cross_check_with_installed_libbluray() {
     }
 }
 
-/// The helper's additive calls (Go: `capabilities`, `ranking` with and without a second opinion,
-/// `chapters`, a limit, `consistency`), asked in process.
+/// The engine's answers a caller builds on: the ranking with and without a second opinion, the
+/// chapters, a limit, and the consistency of the copy.
 #[test]
 fn helper_ranking_calls() {
     let (dir, feature) = synth_folder(42);

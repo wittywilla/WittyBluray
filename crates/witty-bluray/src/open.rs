@@ -74,7 +74,7 @@ pub trait Source: Send + Sync {
 }
 
 fn not_on_disc(name: &str) -> Error {
-    Error::other(format!("{name}: not on this disc"))
+    Error::file(name, "not on this disc")
 }
 
 /// A `Source` over a `witty_disc_fs::DiscFs`.
@@ -126,7 +126,7 @@ impl Source for FsSource {
                 // A part of the file the disc doesn't record (WittyDisc gives it no place on the
                 // image, offset -1) can't be streamed from the image as it lies.
                 if x.offset < 0 {
-                    return Err(Error::other(format!("{name}: part of it isn't recorded on the disc")));
+                    return Err(Error::file(name, "part of it isn't recorded on the disc"));
                 }
                 out.push(FileExtent { path: self.describe.clone(), offset: x.offset, length: x.length });
             }
@@ -138,7 +138,7 @@ impl Source for FsSource {
             let mut out = Vec::with_capacity(place.extents.len());
             for x in &place.extents {
                 if x.offset < 0 || x.zero {
-                    return Err(Error::other(format!("{name}: part of it isn't recorded on the disc")));
+                    return Err(Error::file(name, "part of it isn't recorded on the disc"));
                 }
                 out.push(FileExtent { path: place.source.clone(), offset: x.offset, length: x.length });
             }
@@ -865,7 +865,7 @@ impl Disc {
     pub fn clip_extents(&self, name: &str) -> Result<Vec<FileExtent>> {
         Self::check_clip_name(name)?;
         let src = self.src()?;
-        let mut last = Error::other(format!("{name}: not on this disc"));
+        let mut last = Error::file(name, "not on this disc");
         for ext in self.layout.streams {
             match src.extents(&format!("{}/STREAM/{name}{ext}", self.layout.root)) {
                 Ok(out) => return Ok(out),
@@ -880,7 +880,7 @@ impl Disc {
     pub fn clip_place(&self, name: &str) -> Result<witty_disc_fs::Place> {
         Self::check_clip_name(name)?;
         let src = self.src()?;
-        let mut last = Error::other(format!("{name}: not on this disc"));
+        let mut last = Error::file(name, "not on this disc");
         for ext in self.layout.streams {
             match src.place(&format!("{}/STREAM/{name}{ext}", self.layout.root)) {
                 Ok(out) => return Ok(out),
@@ -894,7 +894,7 @@ impl Disc {
     pub fn clip_image(&self, name: &str) -> Result<Arc<dyn Image>> {
         Self::check_clip_name(name)?;
         let src = self.src()?;
-        let mut last = Error::other(format!("{name}: not on this disc"));
+        let mut last = Error::file(name, "not on this disc");
         for ext in self.layout.streams {
             match src.open(&format!("{}/STREAM/{name}{ext}", self.layout.root)) {
                 Ok(out) => return Ok(out),

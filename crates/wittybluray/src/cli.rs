@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! The program's own commands, for a person at a terminal: `wittybluray info <disc>` and so on (Go: `cli/` and
-//! `cmd/wittybluray`). Without one the program is the module, started by a host. A command reads nothing but the
+//! The program's own commands, for a person at a terminal: `wittybluray info <disc>` and so on.
+//! Without one the program is the module, started by a host. A command reads nothing but the
 //! disc, and what it prints holds no video or artwork, so it is safe to attach to a bug report. Encrypted discs are
 //! refused: nothing here decrypts anything.
 //!
@@ -96,17 +96,9 @@ macro_rules! warn {
     ($c:expr, $($a:tt)*) => {{ let _ = writeln!($c.err, $($a)*); }};
 }
 
-/// Reads a number as `Sscanf("%d")` does: leading spaces, a sign and digits, and 0 when there is none.
-fn scan_int(s: &str) -> i64 {
-    let t = s.trim_start();
-    let (neg, t) = match t.as_bytes().first() {
-        Some(b'-') => (true, &t[1..]),
-        Some(b'+') => (false, &t[1..]),
-        _ => (false, t),
-    };
-    let digits: String = t.chars().take_while(char::is_ascii_digit).collect();
-    let v = digits.parse::<i64>().unwrap_or(if digits.is_empty() { 0 } else { i64::MAX });
-    if neg { -v } else { v }
+/// A number a command was given, or what is wrong with it.
+fn number(a: &str) -> Result<i64, String> {
+    a.trim().parse().map_err(|_| format!("not a number: {a:?}"))
 }
 
 /// Seconds as hours, minutes and seconds, rounded to the second.
@@ -115,43 +107,10 @@ fn hms(sec: f64) -> String {
     format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
 }
 
-/// A string in double quotes with what needs it escaped, as Go's `%q` writes it.
-fn quoted(s: &str) -> String {
-    let mut o = String::from("\"");
-    for ch in s.chars() {
-        match ch {
-            '"' => o.push_str("\\\""),
-            '\\' => o.push_str("\\\\"),
-            '\x07' => o.push_str("\\a"),
-            '\x08' => o.push_str("\\b"),
-            '\x0c' => o.push_str("\\f"),
-            '\n' => o.push_str("\\n"),
-            '\r' => o.push_str("\\r"),
-            '\t' => o.push_str("\\t"),
-            '\x0b' => o.push_str("\\v"),
-            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
-                let _ = write!(o, "\\x{:02x}", c as u32);
-            }
-            c if c.is_control() => {
-                let _ = write!(o, "\\u{:04x}", c as u32);
-            }
-            c => o.push(c),
-        }
-    }
-    o.push('"');
-    o
-}
-
-/// A list as Go's `%v` writes it: `[a b c]`.
-fn list<T: std::fmt::Display>(v: &[T]) -> String {
-    let parts: Vec<String> = v.iter().map(ToString::to_string).collect();
-    format!("[{}]", parts.join(" "))
-}
-
 fn obj_name(o: &IndexObject) -> String {
     match o.kind {
         ObjectKind::Hdmv => format!("HDMV object {} ({})", o.movie_object, if o.interactive { "interactive" } else { "movie" }),
-        ObjectKind::Bdj => format!("BD-J {}", quoted(&o.bdj_name)),
+        ObjectKind::Bdj => format!("BD-J {:?}", o.bdj_name),
         ObjectKind::None => "none".to_string(),
     }
 }
@@ -195,16 +154,31 @@ impl Cli<'_> {
                     warn!(self, "usage: bluray menu <image-or-folder> <playlist>");
                     return 2;
                 };
-                self.menu(d, scan_int(a))
+                match number(a) {
+                    Ok(n) => self.menu(d, n),
+                    Err(e) => {
+                        warn!(self, "{e}");
+                        2
+                    }
+                }
             }
-            "walk" => {
-                let presses: Vec<i64> = rest.iter().map(|a| scan_int(a)).collect();
-                self.walk(d, &presses)
-            }
+            "walk" => match rest.iter().map(|a| number(a)).collect::<Result<Vec<_>, _>>() {
+                Ok(presses) => self.walk(d, &presses),
+                Err(e) => {
+                    warn!(self, "{e}");
+                    2
+                }
+            },
             "bdj" => {
                 // bluray bdj <disc> [seconds] [picture.png] [key...]: without seconds, nothing runs. "-" names
                 // no picture, for pressing keys without saving one.
-                let secs = rest.first().map_or(0, |a| scan_int(a));
+                let secs = match rest.first().map_or(Ok(0), |a| number(a)) {
+                    Ok(n) => n,
+                    Err(e) => {
+                        warn!(self, "{e}");
+                        return 2;
+                    }
+                };
                 let out = rest.get(1).filter(|a| a.as_str() != "-").cloned().unwrap_or_default();
                 let keys: Vec<String> = rest.iter().skip(2).cloned().collect();
                 self.bdj_info(d, secs, &out, &keys)
@@ -221,7 +195,13 @@ impl Cli<'_> {
                     warn!(self, "usage: bluray playlist <image-or-folder> <number>");
                     return 2;
                 };
-                let n = i32::try_from(scan_int(a)).unwrap_or(i32::MAX);
+                let n = match number(a) {
+                    Ok(n) => i32::try_from(n).unwrap_or(i32::MAX),
+                    Err(e) => {
+                        warn!(self, "{e}");
+                        return 2;
+                    }
+                };
                 let Some(pl) = d.playlist(n).cloned() else {
                     warn!(self, "no such playlist");
                     return 1;
@@ -241,8 +221,8 @@ impl Cli<'_> {
         let source = d.source.as_ref().map(|s| s.describe()).unwrap_or_default();
         say!(
             self,
-            "label={} source={} index={} video-format={} frame-rate={}",
-            quoted(&d.label),
+            "label={:?} source={} index={} video-format={} frame-rate={}",
+            d.label,
             source,
             ix.version,
             ix.video_format,
@@ -378,26 +358,26 @@ impl Cli<'_> {
         let (r, note, cap) = second_opinion(d, lib);
         if as_json {
             #[derive(serde::Serialize)]
+            #[serde(rename_all = "camelCase")]
             struct Out<'a> {
                 ranking: &'a witty_bluray::Ranking,
-                consistency: Option<&'a [witty_bluray::Inconsistency]>,
-                #[serde(rename = "fromBackup", skip_serializing_if = "<[String]>::is_empty")]
+                #[serde(skip_serializing_if = "<[witty_bluray::Inconsistency]>::is_empty")]
+                consistency: &'a [witty_bluray::Inconsistency],
+                #[serde(skip_serializing_if = "<[String]>::is_empty")]
                 from_backup: &'a [String],
                 #[serde(skip_serializing_if = "<[String]>::is_empty")]
                 notes: &'a [String],
                 libbluray: &'a Cap,
-                #[serde(rename = "libblurayNote", skip_serializing_if = "str::is_empty")]
-                note: &'a str,
+                #[serde(skip_serializing_if = "str::is_empty")]
+                libbluray_note: &'a str,
             }
-            let cons = d.consistency();
             let out = Out {
                 ranking: &r,
-                // Go writes a disc with no inconsistency as `null`.
-                consistency: if cons.is_empty() { None } else { Some(cons) },
+                consistency: d.consistency(),
                 from_backup: &d.from_backup,
                 notes: &d.notes,
                 libbluray: &cap,
-                note: &note,
+                libbluray_note: &note,
             };
             return match serde_json::to_string_pretty(&out) {
                 Ok(s) => {
@@ -705,10 +685,10 @@ impl Cli<'_> {
             };
             say!(
                 self,
-                "object {n}: version {}, {} applications, playlists {} (all={}, autostart={}), menu call masked={}",
+                "object {n}: version {}, {} applications, playlists {:?} (all={}, autostart={}), menu call masked={}",
                 o.version,
                 o.apps.len(),
-                list(&o.playlists),
+                o.playlists,
                 o.access_to_all,
                 o.autostart_first,
                 o.menu_call_mask
@@ -716,13 +696,13 @@ impl Cli<'_> {
             for a in &o.apps {
                 say!(
                     self,
-                    "  app {:x}-{:x} control={} jar={} class={} params={}",
+                    "  app {:x}-{:x} control={} jar={} class={} params={:?}",
                     a.org,
                     a.id,
                     a.control,
                     a.base_dir,
                     a.initial_class,
-                    list(&a.params)
+                    a.params
                 );
                 jars.insert(a.base_dir.clone());
             }
@@ -830,7 +810,7 @@ impl Cli<'_> {
         for k in keys {
             std::thread::sleep(each);
             let Some(code) = key_code(k) else {
-                say!(self, "no key called {}", quoted(k));
+                say!(self, "no key called {k:?}");
                 continue;
             };
             say!(self, "  pressing {k}");

@@ -44,8 +44,8 @@ pub(crate) fn java_command(path: &std::path::Path, args: &[String]) -> Command {
 }
 
 /// Ends a process and what it started: on Unix its process group. On Windows it is ended at once
-/// (TerminateProcess), as 0.9 did: the runtime lets a disc start no process, so there is no tree, and
-/// `taskkill /T` took seconds on a loaded runner.
+/// (TerminateProcess): the runtime lets a disc start no process, so there is no tree, and
+/// `taskkill /T` takes seconds on a loaded machine.
 pub(crate) fn kill_tree(child: &mut Child) {
     #[cfg(unix)]
     {

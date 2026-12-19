@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! The Java host (Go `bdj/bdj_test.go`), and what the other BD-J test files share: a disc whose
+//! The Java host, and what the other BD-J test files share: a disc whose
 //! first play is an application, Java found for tests, and ways to wait for what it does.
 //!
 //! The tests that need Java find it through JAVA_HOME (or WMS_TEST_JAVA) and skip with a message
@@ -35,6 +35,18 @@ fn parse_own_object() {
         "{:?}",
         o.apps
     );
+}
+
+/// A playlist an object names is five digits; spaces around them are allowed, anything else names none.
+#[test]
+fn object_playlist_names() {
+    use crate::bdjo::playlist_number;
+    for (s, want) in [("00001", Some(1)), (" 0801", Some(801)), ("99999", Some(99_999))] {
+        assert_eq!(playlist_number(s), want, "{s:?}");
+    }
+    for s in ["", "   ", "-0001", "+0001", "12ab3", "1 2"] {
+        assert_eq!(playlist_number(s), None, "{s:?}");
+    }
 }
 
 /// A Java that can run the platform here; `None` (with a message) when there is none, unless
@@ -299,7 +311,7 @@ fn missing_classes_of_the_test_jar() {
     assert!(!jdk_classes(&jar).unwrap().is_empty());
 }
 
-// ------------------------------------------------------------------ what the Go tests did not name
+// ------------------------------------------------------------------ more of the host
 
 #[test]
 fn proc_stat_and_status_are_read() {
