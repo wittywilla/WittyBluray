@@ -400,7 +400,8 @@ impl Core {
         self.touch_menu_state();
         self.art_seq = self.art_seq % 999 + 1;
         let key = self.serial * 1000 + self.art_seq;
-        self.menus.insert(key, Art { menu: menu.clone(), page: page_idx, buttons: ids, size: None, overlay: None, highlights: HashMap::new() });
+        self.menus
+            .insert(key, Art { menu: menu.clone(), page: page_idx, buttons: ids, size: None, overlay: None, highlights: HashMap::new() });
         let floor = (self.serial - 4) * 1000;
         self.menus.retain(|k, _| *k >= floor);
 

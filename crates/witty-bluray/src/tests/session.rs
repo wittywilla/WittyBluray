@@ -191,7 +191,9 @@ fn menu_view_keys_and_art() {
         assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n", "{kind}");
     }
     assert!(
-        s.art(v.art, "effect", 1, 0, None).is_none() && s.art(v.art, "highlight", 5, 0, None).is_none() && s.art(v.art, "highlight", 2, 257, None).is_none()
+        s.art(v.art, "effect", 1, 0, None).is_none()
+            && s.art(v.art, "highlight", 5, 0, None).is_none()
+            && s.art(v.art, "highlight", 2, 257, None).is_none()
     );
     assert!(s.art(v.art + 1000, "overlay", 0, 0, None).is_none() && s.art(v.art, "nonsense", 0, 0, None).is_none());
     // A key towards a button that isn't there changes nothing.
