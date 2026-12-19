@@ -212,12 +212,9 @@ async fn the_main_process_goes_on_when_the_libbluray_process_crashes() {
     h.stop().await;
 }
 
-/// Where a real libbluray is installed on the machines this runs on (the build PC's Linux has 1.3.4), for
-/// this test only: the module never searches, the host names the library.
-fn installed() -> Option<&'static str> {
-    ["/usr/lib/x86_64-linux-gnu/libbluray.so.2", "/usr/lib/aarch64-linux-gnu/libbluray.so.2", "/usr/lib64/libbluray.so.2"]
-        .into_iter()
-        .find(|p| Path::new(p).exists())
+/// The libbluray installed on this machine, if any (Linux 1.3.4 and a Windows vcpkg build on the build PC).
+fn installed() -> Option<String> {
+    witty_bluray::synth::installed_libbluray().map(|p| p.to_string_lossy().into_owned())
 }
 
 /// With a real libbluray: the process loads exactly the library the host names, reads the copy of the disc's
@@ -229,18 +226,17 @@ async fn a_real_libbluray_reads_the_disc_as_wittybluray_does() {
         eprintln!("skipped: no libbluray installed on this machine");
         return;
     };
-    let h = start(json!({"blurayLibbluray": true}), |o| o.library("libbluray", Some(lib))).await;
+    let h = start(json!({"blurayLibbluray": true}), |o| o.library("libbluray", Some(&lib))).await;
     let st = json_of(&h, &admin(), "GET", "/libbluray", None).await;
     assert!(st["available"] == true && !st["version"].as_str().unwrap_or_default().is_empty(), "{st}");
     let version = st["version"].as_str().unwrap().to_owned();
     let so = compare(&h, "bd-1").await;
     assert_eq!(so["source"], format!("libbluray {version}"), "{so}");
     assert!(so["main"].as_i64().unwrap_or(-1) >= 0, "libbluray picked a feature: {so}");
-    // A real libbluray takes chapter times through the clips' entry-point maps, which synthetic clips don't
-    // carry, so it puts every chapter at 0 ("chapterTimes"); and it may pick the feature or drop playlists by
-    // its own rules ("main", "present"). Lengths, chapter counts and angles must agree.
+    // It may pick the feature or drop playlists by its own rules ("main", "present"). Lengths, chapters,
+    // chapter times and angles must agree.
     for x in so["disagreements"].as_array().cloned().unwrap_or_default() {
-        assert!(matches!(x["field"].as_str(), Some("main" | "present" | "chapterTimes")), "libbluray {version} disagrees: {x}");
+        assert!(matches!(x["field"].as_str(), Some("main" | "present")), "libbluray {version} disagrees: {x}");
     }
     eprintln!("libbluray {version} through the process: {so}");
     nothing_left(&h);

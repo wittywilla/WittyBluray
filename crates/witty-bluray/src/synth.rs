@@ -196,10 +196,13 @@ pub fn build_index(version: &str, first: &IndexObject, top: &IndexObject, titles
     let mut head = vec![0u8; 78];
     copy_at(&mut head, 0, format!("INDX{version}").as_bytes());
     put32(&mut head, 8, 78);
+    put32(&mut head, 40, 34); // AppInfoBDMV's length
     let mut body = cat(&[&[0u8; 4], &index_entry(first, 0), &index_entry(top, 0), &be16(titles.len())]);
     for t in titles {
         body.extend(index_entry(t, 0));
     }
+    let l = body.len() - 4;
+    put32(&mut body, 0, l as u32);
     head.extend(body);
     head
 }
@@ -777,16 +780,19 @@ impl SynDisc {
             &be16(0x100),
             &[2, 0],
             &be16(0x1011),
-            &[5, c.coding, (c.format << 4 | 1) as u8, 0x30, 0x12, 0, 0],
+            &[6, c.coding, (c.format << 4 | 1) as u8, 0x30, 0x12, 0, 0],
             &be16(0x1100),
-            &[5, 0x81, 0x61, b'e', b'n', b'g', 0],
+            &[5, 0x81, 0x61, b'e', b'n', b'g'],
         ]);
         let l = prog.len() - 4;
         put32(&mut prog, 0, l as u32);
         put32(&mut b, 12, (60 + seq.len()) as u32);
         b = cat(&[&b, &seq, &prog]);
         if c.ep_sec <= 0 {
-            return b;
+            // No entry points: the CPI block is there, empty (a reader goes to its address whatever it holds).
+            let n = b.len() as u32;
+            put32(&mut b, 16, n);
+            return cat(&[&b, &be32(0)]);
         }
         // The entry-point map as a disc writes it: a coarse entry whenever the high bits of the
         // time or of the packet number change.
@@ -2031,6 +2037,17 @@ fn udf_tag(b: &mut [u8], id: u16, loc: u32) {
     b[0..2].copy_from_slice(&id.to_le_bytes());
     b[2..4].copy_from_slice(&3u16.to_le_bytes());
     b[12..16].copy_from_slice(&loc.to_le_bytes());
+    if id == 266 {
+        // An (extended) file entry's ICB tag: strategy type 4, the only one UDF records (UDF 2.3.5.1).
+        b[20..22].copy_from_slice(&4u16.to_le_bytes());
+    }
+}
+
+/// Writes a domain entity identifier (ECMA-167 1/7.4, UDF 2.1.5.2): flags, `*OSTA UDF Compliant`, and
+/// the UDF revision (2.50) the volume needs.
+fn udf_domain_id(b: &mut [u8], at: usize) {
+    copy_max(b, at + 1, b"*OSTA UDF Compliant");
+    b[at + 24..at + 26].copy_from_slice(&0x0250u16.to_le_bytes());
 }
 
 /// CRC-ITU-T (CRC-16/XMODEM: polynomial 0x1021, from zero, no final inversion) as ECMA-167 3/7.2.6
@@ -2238,6 +2255,7 @@ pub fn write_udf_image(path: &Path, label: &str, files: &[UdfFile], opt: &UdfOpt
     let root = w.dir("", &refs, None);
     let ad = udf_long_ad(UDF_SECTOR as u32, root as u32, 1);
     copy_max(&mut w.meta[fsd], 400, &ad);
+    udf_domain_id(&mut w.meta[fsd], 416);
     udf_seal(&mut w.meta[fsd], 512);
     assert!(w.meta.len() as i64 <= META_ROOM, "{} metadata blocks", w.meta.len());
     for i in 0..w.meta.len() {
@@ -2278,11 +2296,13 @@ pub fn write_udf_image(path: &Path, label: &str, files: &[UdfFile], opt: &UdfOpt
     pvd[55] = (label.len() + 1) as u8;
     let mut pd = vec![0u8; sec];
     udf_tag(&mut pd, 5, 33);
+    copy_max(&mut pd, 25, b"+NSR03"); // the partition's contents: a UDF file system
     le32_at(&mut pd, 188, w.part as u32);
     le32_at(&mut pd, 192, w.next as u32);
     let mut lvd = vec![0u8; sec];
     udf_tag(&mut lvd, 6, 34);
     le32_at(&mut lvd, 212, UDF_SECTOR as u32);
+    udf_domain_id(&mut lvd, 216);
     copy_max(&mut lvd, 248, &udf_long_ad(UDF_SECTOR as u32, 0, 1)); // the file set descriptor: block 0 of the metadata partition
     le32_at(&mut lvd, 264, 6 + 64);
     le32_at(&mut lvd, 268, 2);
@@ -2507,4 +2527,25 @@ pub fn fuzz_seed_disc() -> (SynDisc, BTreeMap<String, Vec<u8>>) {
     s.extra.insert("BDMV/BDJO/00000.bdjo".into(), syn_bdjo("00000", &[1, 2]));
     let files = s.structures();
     (s, files)
+}
+
+/// Where a real libbluray is installed on the machines the tests run on, for tests only: the engine
+/// and the module never search, the host names the library. Linux and macOS look in the usual library
+/// folders; Windows looks along `PATH` (a vcpkg build is `bluray-4.dll`, others `libbluray-2.dll`).
+pub fn installed_libbluray() -> Option<std::path::PathBuf> {
+    let names: &[&str] = if cfg!(windows) {
+        &["bluray-4.dll", "libbluray-2.dll", "libbluray.dll"]
+    } else if cfg!(target_os = "macos") {
+        &["libbluray.2.dylib", "libbluray.4.dylib"]
+    } else {
+        &["libbluray.so.2"]
+    };
+    let dirs: Vec<std::path::PathBuf> = if cfg!(windows) {
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect()
+    } else if cfg!(target_os = "macos") {
+        ["/opt/homebrew/lib", "/usr/local/lib", "/opt/local/lib"].map(Into::into).to_vec()
+    } else {
+        ["/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/lib64", "/usr/lib", "/usr/local/lib"].map(Into::into).to_vec()
+    };
+    dirs.iter().flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file())
 }

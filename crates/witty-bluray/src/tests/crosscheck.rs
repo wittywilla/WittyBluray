@@ -14,30 +14,11 @@ use crate::synth::synth_image;
 #[cfg(feature = "libbluray")]
 use crate::libbluray;
 
-/// Where a libbluray is usually installed, for this test only: the engine never searches, it is
-/// told where the library is.
+/// The libbluray installed on this machine, if any (`synth::installed_libbluray`).
 #[cfg(feature = "libbluray")]
 fn installed_libbluray() -> Option<std::sync::Arc<dyn libbluray::Lib>> {
-    let places: &[&str] = if cfg!(target_os = "macos") {
-        &[
-            "/opt/homebrew/lib/libbluray.2.dylib",
-            "/opt/homebrew/lib/libbluray.4.dylib",
-            "/usr/local/lib/libbluray.2.dylib",
-            "/usr/local/lib/libbluray.4.dylib",
-            "/opt/local/lib/libbluray.2.dylib",
-        ]
-    } else if cfg!(windows) {
-        &["C:\\Windows\\System32\\libbluray-2.dll", "C:\\Windows\\System32\\libbluray.dll"]
-    } else {
-        &[
-            "/usr/lib/x86_64-linux-gnu/libbluray.so.2",
-            "/usr/lib/aarch64-linux-gnu/libbluray.so.2",
-            "/usr/lib64/libbluray.so.2",
-            "/usr/lib/libbluray.so.2",
-            "/usr/local/lib/libbluray.so.2",
-        ]
-    };
-    places.iter().filter(|p| std::path::Path::new(p).exists()).find_map(|p| libbluray::load_path(p).ok())
+    let path = crate::synth::installed_libbluray()?;
+    Some(libbluray::load_path(path.to_str()?).unwrap_or_else(|e| panic!("{path:?} is installed but doesn't load: {e}")))
 }
 
 #[cfg(feature = "libbluray")]
@@ -54,26 +35,13 @@ fn cross_check_with_installed_libbluray() {
         let d = open(&path).expect("open");
         let (r, note) = libbluray::analyze(lib.as_ref(), &d, RankOptions::default());
         assert_eq!(r.main, feature, "{path:?}: main {:05}, want {feature:05}", r.main);
-        // With the library: it must have been asked, and every playlist it lists must agree with
-        // this engine on length, chapters and angles. (Go allowed only "main" and "present". On
-        // the synthetic discs a real libbluray also disagrees on "chapterTimes": it takes chapter
-        // times through the clips' entry-point maps, which synthetic clips do not carry, so it
-        // puts every chapter at 0. That is the fixture, not a reading difference.)
-        // The synthetic UDF image's descriptor tags carry no checksum or CRC (this engine's reader
-        // does not check them); a real libbluray's UDF reader does, and says it can't open the
-        // image. That is the fixture again, so it is said and not failed.
-        if note.contains("can't open") && path.extension().is_some_and(|e| e == "iso") {
-            eprintln!("{path:?}: libbluray {} does not accept the synthetic image ({note}); its folder was checked", cap.version);
-            continue;
-        }
+        // With the library: it must have been asked, on the folder and on the UDF image, and every
+        // playlist it lists must agree with this engine on length, chapters, chapter times and angles.
+        // It may pick the feature or keep playlists by its own rules ("main", "present").
         let so = r.second_opinion.as_ref().unwrap_or_else(|| panic!("{path:?}: libbluray {} was not asked: {note}", cap.version));
         assert!(note.is_empty(), "{path:?}: libbluray {} was not asked: {note}", cap.version);
         for x in &so.disagreements {
-            assert!(
-                matches!(x.field.as_str(), "main" | "present" | "chapterTimes"),
-                "{path:?}: libbluray {} disagrees: {x:?}",
-                cap.version
-            );
+            assert!(matches!(x.field.as_str(), "main" | "present"), "{path:?}: libbluray {} disagrees: {x:?}", cap.version);
         }
         eprintln!(
             "{path:?}: libbluray {} picks {:05} (agrees: {}); confidence {:.2}",
