@@ -51,8 +51,39 @@ pub(crate) struct Art {
     menu: Arc<Menu>,
     page: usize,
     buttons: Vec<i64>,
+    /// The size the pictures below were drawn at: `None` is the menu's own.
+    size: Option<(u32, u32)>,
     overlay: Option<Vec<u8>>,
     highlights: HashMap<i64, Vec<u8>>,
+}
+
+/// The size to draw a menu at for a viewer who asked for `want`: no larger than the largest menu drawn (keeping the
+/// shape asked for), and `None` (the menu's own size) when nothing usable was asked or it is the menu's own.
+fn draw_size(want: Option<(u32, u32)>, menu: &Menu) -> Option<(u32, u32)> {
+    let (w, h) = want.filter(|&(w, h)| w > 0 && h > 0)?;
+    let shrink = (MAX_DRAW_WIDTH as f64 / f64::from(w)).min(MAX_DRAW_HEIGHT as f64 / f64::from(h)).min(1.0);
+    let (w, h) = (((f64::from(w) * shrink).round() as u32).max(1), ((f64::from(h) * shrink).round() as u32).max(1));
+    (i64::from(w) != menu.width || i64::from(h) != menu.height).then_some((w, h))
+}
+
+/// A picture drawn at the menu's own size, resampled to `size`: a tent filter on premultiplied alpha, so edges come
+/// out smooth in their own colour (no dark halo) and with no ringing at hard edges.
+fn at_size(img: Nrgba, size: Option<(u32, u32)>) -> Option<Nrgba> {
+    use fast_image_resize::images::{Image, ImageRef};
+    use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
+    let Some((w, h)) = size else { return Some(img) };
+    let from = ImageRef::new(u32::try_from(img.rect.dx()).ok()?, u32::try_from(img.rect.dy()).ok()?, &img.pix, PixelType::U8x4).ok()?;
+    let mut to = Image::new(w, h, PixelType::U8x4);
+    let opts = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Bilinear)).use_alpha(true);
+    Resizer::new().resize(&from, &mut to, &opts).ok()?;
+    let mut out = Nrgba::new(Rect::new(0, 0, i64::from(w), i64::from(h)));
+    out.pix = to.into_vec();
+    for p in out.pix.chunks_exact_mut(4) {
+        if p[3] == 0 {
+            p.fill(0);
+        }
+    }
+    Some(out)
 }
 
 /// How fast a page's button animations run: the video frame rate divided by the page's animation
@@ -369,7 +400,7 @@ impl Core {
         self.touch_menu_state();
         self.art_seq = self.art_seq % 999 + 1;
         let key = self.serial * 1000 + self.art_seq;
-        self.menus.insert(key, Art { menu: menu.clone(), page: page_idx, buttons: ids, overlay: None, highlights: HashMap::new() });
+        self.menus.insert(key, Art { menu: menu.clone(), page: page_idx, buttons: ids, size: None, overlay: None, highlights: HashMap::new() });
         let floor = (self.serial - 4) * 1000;
         self.menus.retain(|k, _| *k >= floor);
 
@@ -441,19 +472,25 @@ impl Core {
     }
 
     /// Renders a menu page with every button in its normal state, one button's selected state, or one
-    /// picture of the page's opening transition, as PNG.
-    pub(crate) fn menu_art(&mut self, key: i64, kind: &str, n: i64, f: i64) -> Option<Vec<u8>> {
+    /// picture of the page's opening transition, as PNG: at `size` (the viewer's) when given, else at the menu's
+    /// own. The pictures kept are of one size, the last asked for: a viewer whose size changes gets them redrawn.
+    pub(crate) fn menu_art(&mut self, key: i64, kind: &str, n: i64, f: i64, size: Option<(u32, u32)>) -> Option<Vec<u8>> {
         let art = self.menus.get_mut(&key)?;
         let menu = art.menu.clone();
         if !drawable(&menu) {
             return None;
+        }
+        let size = draw_size(size, &menu);
+        if art.size != size {
+            (art.size, art.overlay) = (size, None);
+            art.highlights.clear();
         }
         let page = menu.pages.get(art.page)?;
         match kind {
             "overlay" => {
                 if art.overlay.is_none() {
                     let btns: Vec<&Button> = art.buttons.iter().filter_map(|id| page.button(*id)).collect();
-                    art.overlay = encode(&menu.render(page, &btns, NO_BUTTON));
+                    art.overlay = encode(&at_size(menu.render(page, &btns, NO_BUTTON), size)?);
                 }
                 art.overlay.clone()
             }
@@ -469,13 +506,13 @@ impl Core {
                 let b = page.button(id)?;
                 let mut img = Nrgba::new(Rect::new(0, 0, menu.width, menu.height));
                 menu.draw_frame(&mut img, page, b, ButtonState::Selected, f);
-                let out = encode(&img)?;
+                let out = encode(&at_size(img, size)?)?;
                 art.highlights.insert(k, out.clone());
                 Some(out)
             }
             "effect" => {
                 if n >= 0 && (n as usize) < page.r#in.effects.len() {
-                    return encode(&menu.draw_effect(&page.r#in, n));
+                    return encode(&at_size(menu.draw_effect(&page.r#in, n), size)?);
                 }
                 None
             }

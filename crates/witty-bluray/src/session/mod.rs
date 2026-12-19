@@ -685,8 +685,8 @@ impl Session for Core {
         Ok(self.locate_laid(laid, sec)?)
     }
 
-    fn art(&mut self, art: i64, kind: &str, n: i64, f: i64) -> Option<Vec<u8>> {
-        self.menu_art(art, kind, n, f)
+    fn art(&mut self, art: i64, kind: &str, n: i64, f: i64, size: Option<(u32, u32)>) -> Option<Vec<u8>> {
+        self.menu_art(art, kind, n, f, size)
     }
 
     fn sound(&mut self, id: i64) -> Option<Vec<u8>> {
@@ -830,8 +830,8 @@ impl Session for BluraySession {
     fn locate(&mut self, sec: f64) -> Result<Location, BoxError> {
         self.lock().locate(sec)
     }
-    fn art(&mut self, art: i64, kind: &str, n: i64, f: i64) -> Option<Vec<u8>> {
-        self.lock().art(art, kind, n, f)
+    fn art(&mut self, art: i64, kind: &str, n: i64, f: i64, size: Option<(u32, u32)>) -> Option<Vec<u8>> {
+        self.lock().art(art, kind, n, f, size)
     }
     fn sound(&mut self, id: i64) -> Option<Vec<u8>> {
         self.lock().sound(id)
