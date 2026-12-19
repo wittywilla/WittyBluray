@@ -62,8 +62,8 @@ fn fuzz_rank_playlists() {
         let opts = RankOptions { clip_sizes: Some([("00001".to_string(), i64::from(seed) - 1)].into()), ..Default::default() };
         let r = d.analyze(&opts);
         let _ = r.explain();
-        if r.main >= 0 {
-            assert!(d.playlists.contains_key(&r.main), "picked playlist {} that isn't there", r.main);
+        if r.main.is_some() {
+            assert!(r.main.is_some_and(|m| d.playlists.contains_key(&m)), "picked playlist {} that isn't there", crate::tests::Pl(r.main));
             let c = r.candidate(r.main).expect("the main candidate");
             assert!(c.distinct > 0.0, "picked an unreadable playlist: {c:?}");
         }

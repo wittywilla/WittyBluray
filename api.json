@@ -1270,7 +1270,8 @@
         "type": "object",
         "properties": {
           "n": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 0
           },
           "start": {
             "type": "number"
@@ -1284,7 +1285,8 @@
         "type": "object",
         "properties": {
           "ttn": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 0
           },
           "label": {
             "type": "string"
@@ -1311,7 +1313,8 @@
             }
           },
           "angles": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 0
           },
           "wide": {
             "type": "boolean"
@@ -1346,7 +1349,8 @@
           },
           "hidden": {
             "type": "integer",
-            "description": "How many titles were left out as decoys."
+            "minimum": 0,
+            "description": "How many titles were left out as decoys or hidden."
           },
           "rank": {
             "type": "object",
@@ -1373,8 +1377,6 @@
           "kind",
           "ranked",
           "pending",
-          "main",
-          "engineMain",
           "chosen",
           "rank",
           "canChoose",
@@ -1392,10 +1394,13 @@
           },
           "main": {
             "type": "integer",
-            "description": "What Play plays."
+            "minimum": 0,
+            "description": "What Play plays: the administrator's choice, else the engine's pick. Left out when no playlist can be the film."
           },
           "engineMain": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 0,
+            "description": "The engine's own pick. Left out when it found none."
           },
           "chosen": {
             "type": "object",
@@ -1407,7 +1412,7 @@
           },
           "rank": {
             "type": "object",
-            "description": "The kept ranking, or null. It is null when there is none.",
+            "description": "The kept ranking, or null. It is null when there is none. A playlist number it doesn't have (main, runnerUp, playAll; an issue's ttn; a second opinion's main) is left out.",
             "additionalProperties": true
           },
           "canChoose": {
@@ -2418,7 +2423,8 @@
         ],
         "properties": {
           "ttn": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 0
           },
           "label": {
             "type": "string"

@@ -32,3 +32,15 @@ mod subtitles;
 mod transfer;
 mod udf;
 mod zip64;
+
+/// A playlist number in a test's message: the number as asked (`{:05}` pads it), or `none`.
+pub(crate) struct Pl(pub Option<i32>);
+
+impl std::fmt::Display for Pl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            Some(n) => std::fmt::Display::fmt(&n, f),
+            None => f.write_str("none"),
+        }
+    }
+}

@@ -203,9 +203,7 @@ impl Core {
         if g.level.is_empty() {
             g.level = "low".into();
         }
-        if r.main >= 0
-            && let Some(main) = r.candidate(r.main)
-        {
+        if let Some(main) = r.candidate(r.main) {
             g.feature = Some(Choice {
                 id: "feature".into(),
                 kind: "feature".into(),
@@ -254,8 +252,9 @@ impl Core {
         }
         // Parts of a play-all playlist with no playlists for its episodes are the engine's guess at
         // where the episodes begin, and say so.
-        let whole = if r.play_all < 0 { r.main } else { r.play_all };
-        if r.episodes.is_empty() && whole >= 0 {
+        if let Some(whole) = r.play_all.or(r.main)
+            && r.episodes.is_empty()
+        {
             for p in &r.play_all_parts {
                 if g.episodes.len() >= MAX_EPISODES {
                     break;
@@ -273,9 +272,7 @@ impl Core {
                 });
             }
         }
-        if r.play_all >= 0
-            && let Some(c) = r.candidate(r.play_all)
-        {
+        if let Some(c) = r.candidate(r.play_all) {
             g.play_all = Some(Choice {
                 id: "playall".into(),
                 kind: "playAll".into(),
@@ -289,7 +286,7 @@ impl Core {
         }
         g.decoys = r.decoys.len() as i32;
         for c in &r.candidates {
-            if c.playlist_num == r.main {
+            if Some(c.playlist_num) == r.main {
                 continue;
             }
             if c.class == CLASS_DECOY || g.others.len() >= MAX_OTHERS {

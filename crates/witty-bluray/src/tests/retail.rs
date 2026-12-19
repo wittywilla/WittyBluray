@@ -45,7 +45,13 @@ fn menu_loop_disc() -> SynDisc {
 fn menu_loop_is_not_a_decoy() {
     let d = menu_loop_disc().open();
     let r = d.analyze(&RankOptions::default());
-    assert!(r.main == 2 && r.decoys.is_empty(), "main {:05} with decoys {:?}, want 00002 and none\n{}", r.main, r.decoys, r.explain());
+    assert!(
+        r.main == Some(2) && r.decoys.is_empty(),
+        "main {:05} with decoys {:?}, want 00002 and none\n{}",
+        crate::tests::Pl(r.main),
+        r.decoys,
+        r.explain()
+    );
     let c = r.candidate(1);
     assert!(c.is_some_and(|c| c.class == CLASS_MENU && c.flags.has(Flag::MENU) && !c.flags.has(Flag::DECOY)), "the menu's playlist: {c:?}");
     for w in &r.warnings {
@@ -71,5 +77,5 @@ fn long_repeating_playlist_with_graphics_is_still_a_decoy() {
     }
     s.pl(801, SynPlaylist { items, ..Default::default() });
     let r = s.open().analyze(&RankOptions::default());
-    assert!(r.main == 800 && r.decoys == [801], "main {:05}, decoys {:?}\n{}", r.main, r.decoys, r.explain());
+    assert!(r.main == Some(800) && r.decoys == [801], "main {:05}, decoys {:?}\n{}", crate::tests::Pl(r.main), r.decoys, r.explain());
 }

@@ -31,7 +31,7 @@ fn stress_disc_memory_is_bounded() {
     let before_now = ALLOC.allocated();
     let d = open_source(Box::new(src)).expect("open");
     let r = d.analyze(&RankOptions::default());
-    assert_eq!(r.main, feature, "main {:05}, want {feature:05}", r.main);
+    assert_eq!(r.main, Some(feature), "main {:?}, want {feature:05}", r.main);
     let total = ALLOC.total_allocated() - before_total;
     let peak = ALLOC.max_allocated().saturating_sub(before_now);
     eprintln!("stress disc: peak {} KiB above the disc's own files, {} KiB allocated in all", peak >> 10, total >> 10);

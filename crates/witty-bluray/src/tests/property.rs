@@ -38,7 +38,7 @@ fn adding_decoys_never_changes_the_feature() {
     for seed in 1..=40i64 {
         let (mut s, film, feature) = property_disc(seed);
         let got = s.open().analyze(&RankOptions::default()).main;
-        assert_eq!(got, feature, "seed {seed}: before any decoy the main is {got:05}, want {feature:05}");
+        assert_eq!(got, Some(feature), "seed {seed}: before any decoy the main is {}, want {feature:05}", crate::tests::Pl(got));
         let mut rnd = Rnd::new(seed * 7919);
         let mut from = 0;
         for round in 0..3 {
@@ -49,9 +49,9 @@ fn adding_decoys_never_changes_the_feature() {
             let r = s.open().analyze(&RankOptions::default());
             assert_eq!(
                 r.main,
-                feature,
+                Some(feature),
                 "seed {seed}, round {round}: {n} decoys of {mix:?} changed the main from {feature:05} to {:05}\n{}",
-                r.main,
+                crate::tests::Pl(r.main),
                 r.explain()
             );
             let c = r.candidate(feature).expect("the feature");
@@ -95,9 +95,9 @@ fn renumbering_playlists_never_changes_the_feature() {
             let r = s.open().analyze(&RankOptions::default());
             assert_eq!(
                 r.main,
-                feature,
+                Some(feature),
                 "seed {seed}, round {round}: renumbering moved the main to {:05}, want {feature:05}\n{}",
-                r.main,
+                crate::tests::Pl(r.main),
                 r.explain()
             );
         }
@@ -107,7 +107,7 @@ fn renumbering_playlists_never_changes_the_feature() {
 fn open_and_rank(src: MemSource, feature: i32) {
     let d = open_source(Box::new(src)).expect("open");
     let r = d.analyze(&RankOptions::default());
-    assert_eq!(r.main, feature, "main {:05}, want {feature:05}", r.main);
+    assert_eq!(r.main, Some(feature), "main {:05}, want {feature:05}", crate::tests::Pl(r.main));
 }
 
 /// A disc with thousands of playlists must open and rank quickly: small machines run this. The

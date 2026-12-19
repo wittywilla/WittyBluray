@@ -29,7 +29,7 @@ fn verify(sc: &Scenario, path: &Path, film: &[String]) -> SynthDisc {
     assert!(checked.is_ok(), "{}, written to {}, is not ranked as its scenario says:\n{}", sc.name, path.display(), r.explain());
     let mut e = SynthDisc {
         name: sc.name.into(),
-        main: r.main,
+        main: r.main.expect("every scenario has a feature"),
         film: film.to_vec(),
         play_all: r.play_all,
         decoys: r.decoys.len() as i32,
@@ -37,7 +37,7 @@ fn verify(sc: &Scenario, path: &Path, film: &[String]) -> SynthDisc {
         chapters: r.chapters.len() as i32,
         ..Default::default()
     };
-    if let Some(pl) = d.playlist(r.main) {
+    if let Some(pl) = r.main.and_then(|m| d.playlist(m)) {
         e.feature_sec = d.playlist_duration(pl);
     }
     e.editions = r.editions.iter().map(|x| x.playlist).collect();

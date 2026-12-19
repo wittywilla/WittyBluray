@@ -237,7 +237,7 @@ impl Core {
     /// The playlist the ranking picked as the feature, or none.
     fn main_playlist(&self) -> Option<Arc<Playlist>> {
         let r = self.rank();
-        if r.main >= 0 { self.disc.playlist(r.main).cloned() } else { None }
+        r.main.and_then(|n| self.disc.playlist(n).cloned())
     }
 
     /// The engine's ranking of this disc, worked out once for the session. No second opinion from
@@ -714,7 +714,7 @@ impl Session for Core {
 
 impl Core {
     fn main_number(&self) -> Option<i32> {
-        Some(self.rank().main)
+        self.rank().main
     }
 
     fn info_of(disc: &Disc, main: Option<i32>) -> Info {

@@ -141,7 +141,7 @@ fn fuzz_playlist() {
         d.playlists.insert(7, pl.clone());
         d.playlists.insert(8, pl);
         let r = d.analyze(&RankOptions::default());
-        assert!(r.main < 0 || r.candidate(r.main).is_some_and(|c| c.distinct > 0.0), "picked a playlist with nothing to play");
+        assert!(r.main.is_none() || r.candidate(r.main).is_some_and(|c| c.distinct > 0.0), "picked a playlist with nothing to play");
     });
 }
 
@@ -304,12 +304,12 @@ fn fuzz_disc() {
                 let _ = r.explain();
                 d.consistency();
                 d.bdj_static_hints();
-                if r.main >= 0 {
-                    let ok = d.playlists.contains_key(&r.main)
+                if r.main.is_some() {
+                    let ok = r.main.is_some_and(|m| d.playlists.contains_key(&m))
                         && r.candidate(r.main).is_some_and(|c| c.distinct > 0.0)
                         && r.confidence > 0.0
                         && r.confidence <= 1.0;
-                    assert!(ok, "main {}: {:?}", r.main, r.candidate(r.main));
+                    assert!(ok, "main {}: {:?}", crate::tests::Pl(r.main), r.candidate(r.main));
                 }
                 // The disc must always start: the navigator answers, whatever the damage.
                 let _ = Nav::new(std::sync::Arc::new(d), NavOptions::default()).start();

@@ -2386,6 +2386,7 @@ pub struct SynthDisc {
     pub path: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub image: bool,
+    /// The feature: every scenario has one.
     pub main: i32,
     /// The clips of the feature in the order they play.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -2398,8 +2399,9 @@ pub struct SynthDisc {
     /// The playlists of a TV disc's episodes in viewing order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub episodes: Vec<i32>,
-    /// -1 when none.
-    pub play_all: i32,
+    /// The playlist that plays every episode, if there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub play_all: Option<i32>,
     /// Where each part of the play-all playlist starts.
     #[serde(rename = "playAllStartsSec", default, skip_serializing_if = "Vec::is_empty")]
     pub play_all_starts: Vec<f64>,

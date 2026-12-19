@@ -122,16 +122,18 @@ pub struct Info {
     pub version: String,
     /// Its titles, by playlist number.
     pub titles: Vec<TitleInfo>,
-    /// The playlist libbluray would play as the feature (its `bd_get_main_title`), or -1.
-    pub main: i32,
+    /// The playlist libbluray would play as the feature (its `bd_get_main_title`), if it names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main: Option<i32>,
 }
 
 /// One difference between libbluray's reading and WittyBluray's.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Discrepancy {
-    /// -1 for the disc as a whole.
-    pub playlist: i32,
+    /// The playlist it is about; `None` for the disc as a whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playlist: Option<i32>,
     /// What differs.
     pub field: String,
     /// What WittyBluray says.
@@ -146,7 +148,7 @@ pub struct Discrepancy {
 
 impl fmt::Display for Discrepancy {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let place = if self.playlist >= 0 { format!("playlist {:05}", self.playlist) } else { "disc".to_string() };
+        let place = self.playlist.map_or_else(|| "disc".to_string(), |n| format!("playlist {n:05}"));
         write!(f, "{place} {}: WittyBluray {}, libbluray {}", self.field, self.pure, self.lib)?;
         if !self.note.is_empty() {
             write!(f, " ({})", self.note)?;
@@ -354,7 +356,7 @@ pub(crate) fn read_with(a: &dyn Lib, path: &str, version: &str) -> Result<Info, 
     if !a.open_disc(bd, path, 0) {
         return Err(LibError::Failed(format!("libbluray: can't open {path}")));
     }
-    let mut info = Info { version: version.to_string(), titles: Vec::new(), main: -1 };
+    let mut info = Info { version: version.to_string(), titles: Vec::new(), main: None };
     let n = a.get_titles(bd, 0, 0); // every title, none filtered out
     let main = a.main_title(bd);
     for i in 0..n.min(MAX_TITLES) {
@@ -373,7 +375,7 @@ pub(crate) fn read_with(a: &dyn Lib, path: &str, version: &str) -> Result<Info, 
             t.chapter_starts = ti.chapter_starts(cc as usize).into_iter().map(|s| s as f64 / 90000.0).collect();
         }
         if i64::from(i) == i64::from(main) {
-            info.main = t.playlist;
+            info.main = Some(t.playlist);
         }
         drop(ti); // given back to the library before the next one is asked for
         if t.duration.is_nan() || !(0..=99999).contains(&t.playlist) {
@@ -425,7 +427,7 @@ pub fn analyze(a: &dyn Lib, d: &Disc, mut opt: RankOptions) -> (Ranking, String)
 /// disc-wide entry.
 pub fn cross_check(a: &dyn Lib, d: &Disc) -> Vec<Discrepancy> {
     let one = |field: &str, pure: &str, lib: &str, note: String| {
-        vec![Discrepancy { playlist: -1, field: field.into(), pure: pure.into(), lib: lib.into(), note }]
+        vec![Discrepancy { playlist: None, field: field.into(), pure: pure.into(), lib: lib.into(), note }]
     };
     if let Err(e) = allowed(d) {
         return one("refused", "encrypted or AACS/BD+ folder", "not opened", e.to_string());
@@ -454,7 +456,7 @@ pub fn compare(d: &Disc, info: &Info) -> Vec<Discrepancy> {
         }
         if so.more > 0 {
             out.push(Discrepancy {
-                playlist: -1,
+                playlist: None,
                 field: "more".into(),
                 pure: "-".into(),
                 lib: "-".into(),
@@ -465,7 +467,7 @@ pub fn compare(d: &Disc, info: &Info) -> Vec<Discrepancy> {
     // Playlists libbluray does not list at all, beyond the main one that the ranking already
     // reports: it drops what it finds unusable.
     let lib: BTreeSet<i32> = info.titles.iter().map(|t| t.playlist).collect();
-    let missing: Vec<i32> = d.playlists.keys().copied().filter(|n| !lib.contains(n) && *n != r.main).collect();
+    let missing: Vec<i32> = d.playlists.keys().copied().filter(|n| !lib.contains(n) && Some(*n) != r.main).collect();
     if !info.titles.is_empty() && !missing.is_empty() {
         let note = if missing.len() <= 8 {
             format!("[{}]", missing.iter().map(i32::to_string).collect::<Vec<_>>().join(" "))
@@ -473,7 +475,7 @@ pub fn compare(d: &Disc, info: &Info) -> Vec<Discrepancy> {
             format!("{} playlists", missing.len())
         };
         out.push(Discrepancy {
-            playlist: -1,
+            playlist: None,
             field: "present".into(),
             pure: "yes".into(),
             lib: "no".into(),

@@ -409,13 +409,16 @@ impl Cli<'_> {
             say!(self, "{}: {}", x.severity, x.what);
         }
         if let Some(so) = &r.second_opinion {
-            put!(self, "second opinion: {} picks {:05}", so.source, so.main);
+            match so.main {
+                Some(m) => put!(self, "second opinion: {} picks {m:05}", so.source),
+                None => put!(self, "second opinion: {} picks none", so.source),
+            }
             if so.agrees_on_main {
                 put!(self, " (the same feature)");
             }
             say!(self);
             for x in &so.disagreements {
-                let wher = if x.playlist >= 0 { format!("playlist {:05}", x.playlist) } else { "disc".to_string() };
+                let wher = x.playlist.map_or_else(|| "disc".to_string(), |n| format!("playlist {n:05}"));
                 say!(self, "  {wher} {}: here {}, there {} {}", x.field, x.ours, x.theirs, x.note);
             }
         } else {

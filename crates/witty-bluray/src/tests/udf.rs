@@ -36,10 +36,10 @@ fn udf_image() {
         assert!(!d.encrypted && !d.aacs_folder, "{name}: encrypted {}, AACS folder {}", d.encrypted, d.aacs_folder);
         let r = d.analyze(&RankOptions::default());
         assert!(
-            r.main == 800 && r.first_play == 800 && same_clips(d.main_playlist().map(|p| &**p), &film),
+            r.main == Some(800) && r.first_play == Some(800) && same_clips(d.main_playlist().map(|p| &**p), &film),
             "{name}: main {}, first play {}\n{}",
-            r.main,
-            r.first_play,
+            crate::tests::Pl(r.main),
+            crate::tests::Pl(r.first_play),
             r.explain()
         );
         let raw = std::fs::read(&img).expect("the image");
@@ -113,9 +113,9 @@ fn udf_image_of_ultra_hd_size() {
     let r = d.analyze(&RankOptions::default());
     let c = r.candidate(1).expect("candidate 1");
     assert!(
-        r.main == 1 && r.decoys.len() == 40 && r.uhd && r.hdr == "HDR10" && c.size == total,
+        r.main == Some(1) && r.decoys.len() == 40 && r.uhd && r.hdr == "HDR10" && c.size == total,
         "main {}, {} decoys, UHD {}, HDR {:?}, size {} of {total}\n{}",
-        r.main,
+        crate::tests::Pl(r.main),
         r.decoys.len(),
         r.uhd,
         r.hdr,

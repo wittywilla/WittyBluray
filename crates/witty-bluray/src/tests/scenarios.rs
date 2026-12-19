@@ -19,7 +19,7 @@ pub(crate) struct Scenario {
 }
 
 fn want_main(r: &Ranking, want: i32) {
-    assert_eq!(r.main, want, "main = {:05}, want {want:05}", r.main);
+    assert_eq!(r.main, Some(want), "main = {:05}, want {want:05}", crate::tests::Pl(r.main));
 }
 
 fn ev(carry: bool, layout: bool, numbered: bool) -> crate::synth::Evidence {
@@ -143,7 +143,12 @@ fn decoys_program() -> (SynDisc, Vec<String>) {
 
 fn check_decoys_program(_: &Disc, r: &Ranking, _: &[String]) {
     want_main(r, 431);
-    assert!(r.first_play == 431 && r.program.certain.contains(&431), "first play {}, certain {:?}", r.first_play, r.program.certain);
+    assert!(
+        r.first_play == Some(431) && r.program.certain.contains(&431),
+        "first play {}, certain {:?}",
+        crate::tests::Pl(r.first_play),
+        r.program.certain
+    );
     let c = r.candidate(900);
     assert!(c.is_some_and(|c| c.class == CLASS_INTRO), "the logo: {c:?}");
 }
@@ -293,12 +298,12 @@ fn tv_disc() -> (SynDisc, Vec<String>) {
 
 fn check_tv_disc(_: &Disc, r: &Ranking, _: &[String]) {
     let got: Vec<i32> = r.episodes.iter().map(|e| e.playlist).collect();
-    assert!(got == [14, 10, 15, 11, 13, 12] && r.play_all == 50, "episodes {got:?}, play-all {}", r.play_all);
+    assert!(got == [14, 10, 15, 11, 13, 12] && r.play_all == Some(50), "episodes {got:?}, play-all {}", crate::tests::Pl(r.play_all));
     assert_eq!(r.play_all_parts.len(), 6, "parts: {:?}", r.play_all_parts);
     let mut at = 0.0;
     for (i, p) in r.play_all_parts.iter().enumerate() {
         assert!(
-            p.first_item as usize == i && p.last_item as usize == i && p.episode == got[i] && (p.start - at).abs() <= 0.01,
+            p.first_item as usize == i && p.last_item as usize == i && p.episode == Some(got[i]) && (p.start - at).abs() <= 0.01,
             "part {i}: {p:?}"
         );
         at += p.duration;
@@ -324,7 +329,10 @@ fn tv_play_all_only() -> (SynDisc, Vec<String>) {
 fn check_tv_play_all_only(_: &Disc, r: &Ranking, _: &[String]) {
     want_main(r, 3);
     assert!(
-        r.episodes.is_empty() && r.play_all_parts.len() == 5 && r.play_all_parts[4].first_item == 4 && r.play_all_parts[2].episode == -1,
+        r.episodes.is_empty()
+            && r.play_all_parts.len() == 5
+            && r.play_all_parts[4].first_item == 4
+            && r.play_all_parts[2].episode.is_none(),
         "episodes {:?} parts {:?}",
         r.episodes,
         r.play_all_parts
@@ -353,10 +361,10 @@ fn forced_trailers() -> (SynDisc, Vec<String>) {
 fn check_forced_trailers(_: &Disc, r: &Ranking, _: &[String]) {
     want_main(r, 1);
     assert!(
-        r.first_play == 1 && r.title_one == 1 && r.confidence_label == "high",
+        r.first_play == Some(1) && r.title_one == Some(1) && r.confidence_label == "high",
         "first play {}, title one {}, confidence {} {:?}",
-        r.first_play,
-        r.title_one,
+        crate::tests::Pl(r.first_play),
+        crate::tests::Pl(r.title_one),
         r.confidence_label,
         r.why
     );
@@ -495,11 +503,11 @@ fn everything() -> (SynDisc, Vec<String>) {
 fn check_everything(_: &Disc, r: &Ranking, _: &[String]) {
     want_main(r, 1500);
     assert!(
-        r.confidence_label == "high" && r.first_play == 1500,
+        r.confidence_label == "high" && r.first_play == Some(1500),
         "confidence {} ({:.2}), first play {}: {:?}",
         r.confidence_label,
         r.confidence,
-        r.first_play,
+        crate::tests::Pl(r.first_play),
         r.why
     );
 }
@@ -546,7 +554,7 @@ fn run(index: usize) {
     let r = d.analyze(&RankOptions::default());
     eprintln!("\n{}", r.explain());
     (sc.check)(&d, &r, &film);
-    if r.main >= 0 {
+    if r.main.is_some() {
         let c = r.candidate(r.main).expect("the main candidate");
         assert!(
             !c.evidence.is_empty() && !c.reasons.is_empty() && !r.why.is_empty() && r.confidence > 0.0,
@@ -554,7 +562,7 @@ fn run(index: usize) {
             c.evidence,
             r.why
         );
-        assert!(d.main_playlist().is_some_and(|p| p.number == r.main), "main_playlist disagrees with analyze");
+        assert!(d.main_playlist().map(|p| p.number) == r.main, "main_playlist disagrees with analyze");
     }
 }
 

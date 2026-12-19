@@ -36,7 +36,7 @@ fn cross_check_with_installed_libbluray() {
     for path in [dir.path().to_path_buf(), img] {
         let d = open(&path).expect("open");
         let (r, note) = libbluray::analyze(lib.as_ref(), &d, RankOptions::default());
-        assert_eq!(r.main, feature, "{path:?}: main {:05}, want {feature:05}", r.main);
+        assert_eq!(r.main, Some(feature), "{path:?}: main {:05}, want {feature:05}", crate::tests::Pl(r.main));
         // With the library: it must have been asked, on the folder and on the UDF image, and every
         // playlist it lists must agree with this engine on length, chapters, chapter times and angles.
         // It may pick the feature or keep playlists by its own rules ("main", "present").
@@ -49,7 +49,10 @@ fn cross_check_with_installed_libbluray() {
         }
         eprintln!(
             "{path:?}: libbluray {} picks {:05} (agrees: {}); confidence {:.2}",
-            cap.version, so.main, so.agrees_on_main, r.confidence
+            cap.version,
+            crate::tests::Pl(so.main),
+            so.agrees_on_main,
+            r.confidence
         );
     }
 }
@@ -70,9 +73,9 @@ fn helper_ranking_calls() {
         }
         let r = d.analyze(&opt);
         assert!(
-            r.main == feature && !r.confidence_label.is_empty() && !r.why.is_empty(),
+            r.main == Some(feature) && !r.confidence_label.is_empty() && !r.why.is_empty(),
             "ranking: main {}, confidence {}, why {:?}",
-            r.main,
+            crate::tests::Pl(r.main),
             r.confidence_label,
             r.why
         );

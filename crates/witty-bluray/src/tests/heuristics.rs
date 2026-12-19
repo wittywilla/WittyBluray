@@ -20,7 +20,7 @@ fn rank_case(disc: FxDisc, main: i32, decoys: &[i32], check: impl Fn(&Disc, &Ran
     let r = d.analyze(&RankOptions::default());
     // Shown only when the test fails.
     eprintln!("{}", r.explain());
-    assert_eq!(r.main, main, "main {}, want {main}\n{}", r.main, r.explain());
+    assert_eq!(r.main, Some(main), "main {}, want {main}\n{}", crate::tests::Pl(r.main), r.explain());
     assert!(d.main_playlist().is_some_and(|p| p.number == main), "main_playlist {:?}", d.main_playlist().map(|p| p.number));
     let first = &r.candidates[0];
     assert!(first.playlist_num == main && first.flags.has(Flag::MAIN) && first.class == CLASS_MAIN, "first candidate {first:?}");
@@ -88,7 +88,13 @@ fn rank_scenarios_missing_and_empty_clips() {
 #[test]
 fn rank_scenarios_hdmv_first_play_leads_to_00800() {
     rank_case(fx_first_play_800(), 800, &[], |_, r| {
-        assert!(r.first_play == 800 && r.title_one == 800 && !r.bdj, "first play {} title one {} bdj {}", r.first_play, r.title_one, r.bdj);
+        assert!(
+            r.first_play == Some(800) && r.title_one == Some(800) && !r.bdj,
+            "first play {} title one {} bdj {}",
+            crate::tests::Pl(r.first_play),
+            crate::tests::Pl(r.title_one),
+            r.bdj
+        );
         let c = r.candidate(5).expect("candidate 5");
         assert!(c.flags.has(Flag::INTRO) && c.class == CLASS_INTRO, "intro: {c:?}");
     });
@@ -98,10 +104,10 @@ fn rank_scenarios_hdmv_first_play_leads_to_00800() {
 fn rank_scenarios_bdj_falls_back_to_structure() {
     rank_case(fx_bdj(), 3, &[2], |_, r| {
         assert!(
-            r.bdj && r.first_play == -1 && joined(&r.warnings, " ").contains("BD-J"),
+            r.bdj && r.first_play.is_none() && joined(&r.warnings, " ").contains("BD-J"),
             "bdj {} first play {} warnings {:?}",
             r.bdj,
-            r.first_play,
+            crate::tests::Pl(r.first_play),
             r.warnings
         );
     });
@@ -111,7 +117,7 @@ fn rank_scenarios_bdj_falls_back_to_structure() {
 fn rank_scenarios_tv_disc_with_play_all() {
     rank_case(fx_tv(), 20, &[], |_, r| {
         let order: Vec<i32> = r.episodes.iter().map(|e| e.playlist).collect();
-        assert!(order == [11, 13, 10, 12] && r.play_all == 20, "episodes {order:?} play all {}", r.play_all);
+        assert!(order == [11, 13, 10, 12] && r.play_all == Some(20), "episodes {order:?} play all {}", crate::tests::Pl(r.play_all));
         assert_eq!(r.candidate(30).expect("candidate 30").class, CLASS_TRAILER, "extra");
     });
 }
@@ -144,8 +150,8 @@ fn ranking_api() {
     // being first, the playlists' order is up to the rest.
     let w = Weights { distinct_per_minute: 0.0, ..DEFAULT_WEIGHTS };
     let r = d.analyze(&RankOptions { weights: Some(w), ..Default::default() });
-    if r.main == 20 && r.candidates[0].score != 0.0 {
-        eprintln!("weights: main {} score {:.1}", r.main, r.candidates[0].score);
+    if r.main == Some(20) && r.candidates[0].score != 0.0 {
+        eprintln!("weights: main {} score {:.1}", crate::tests::Pl(r.main), r.candidates[0].score);
     }
     // Sizes given by the caller replace the files'.
     let r = d.analyze(&RankOptions { clip_sizes: Some([("00001".to_string(), 0)].into()), ..Default::default() });
@@ -157,11 +163,11 @@ fn ranking_api() {
 fn rank_no_disc() {
     let d = Disc::default();
     let r = d.analyze(&RankOptions::default());
-    assert!(r.main == -1 && r.candidates.is_empty(), "{r:?}");
+    assert!(r.main.is_none() && r.candidates.is_empty(), "{r:?}");
     let pl = Playlist { number: 1, ..Default::default() };
     let d = Disc { playlists: BTreeMap::from([(1, Arc::new(pl))]), ..Default::default() };
     let r = d.analyze(&RankOptions::default());
-    assert!(r.main == -1 && d.main_playlist().is_none(), "an empty playlist was picked: {r:?}");
+    assert!(r.main.is_none() && d.main_playlist().is_none(), "an empty playlist was picked: {r:?}");
 }
 
 fn c(op: u32, dst: u32, src: u32) -> Command {

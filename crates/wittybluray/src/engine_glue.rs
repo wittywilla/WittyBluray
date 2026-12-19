@@ -238,6 +238,11 @@ impl Engine for Real<'_> {
     }
 }
 
+/// A playlist number as the engine gives it (five digits from its file name, so never negative).
+fn ttn(n: i32) -> u32 {
+    n.unsigned_abs()
+}
+
 /// The first `n` texts of a list that say something, trimmed.
 fn first_texts(list: &[String], n: usize) -> Vec<String> {
     list.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).take(n).map(str::to_owned).collect()
@@ -249,14 +254,13 @@ pub fn rank_of(r: &Ranking, d: &Disc, scrambled: bool, note: Option<&str>) -> Ra
     let mut why = first_texts(&r.why, RANK_REASONS + 1).into_iter();
     let mut out = Rank {
         engine: ENGINE.into(),
-        main: i64::from(r.main),
+        main: r.main.map(ttn),
         confidence: r.confidence,
         level: r.confidence_label.clone(),
         why: why.next().unwrap_or_default(),
         reasons: why.collect(),
-        runner_up: -1,
-        play_all: i64::from(r.play_all),
-        decoys: r.decoys.len() as i64,
+        play_all: r.play_all.map(ttn),
+        decoys: count(r.decoys.len()),
         warnings: first_texts(&r.warnings, RANK_NOTES),
         protected: scrambled,
         at: now(),
@@ -273,24 +277,24 @@ pub fn rank_of(r: &Ranking, d: &Disc, scrambled: bool, note: Option<&str>) -> Ra
         if out.candidates.len() >= RANK_CANDIDATES {
             continue;
         }
-        if i64::from(c.playlist_num) != out.main && out.runner_up < 0 {
-            out.runner_up = i64::from(c.playlist_num);
+        if Some(ttn(c.playlist_num)) != out.main && out.runner_up.is_none() {
+            out.runner_up = Some(ttn(c.playlist_num));
         }
         out.candidates.push(Candidate {
-            ttn: i64::from(c.playlist_num),
+            ttn: ttn(c.playlist_num),
             duration_sec: c.duration,
-            chapters: i64::from(c.chapters),
+            chapters: c.chapters.unsigned_abs(),
             class: c.class.clone(),
             score: c.score,
             decoy: false,
             reasons: first_texts(&c.reasons, 3),
         });
     }
-    out.hidden = listed.saturating_sub(out.candidates.len()) as i64;
+    out.hidden = count(listed.saturating_sub(out.candidates.len()));
     for e in r.editions.iter().take(RANK_CANDIDATES) {
         out.versions.push(Version {
             kind: "edition".into(),
-            ttn: i64::from(e.playlist),
+            ttn: ttn(e.playlist),
             angle: 0,
             duration_sec: e.duration,
             label: e.label.clone(),
@@ -298,24 +302,20 @@ pub fn rank_of(r: &Ranking, d: &Disc, scrambled: bool, note: Option<&str>) -> Ra
         });
     }
     for e in r.episodes.iter().take(RANK_EPISODES) {
-        out.episodes.push(Episode {
-            index: i64::from(e.index),
-            ttn: i64::from(e.playlist),
-            duration_sec: e.duration,
-            ..Default::default()
-        });
+        out.episodes.push(Episode { index: e.index.unsigned_abs(), ttn: ttn(e.playlist), duration_sec: e.duration, ..Default::default() });
     }
     // No playlist per episode: the parts of the playlist that plays them all are the episodes. That playlist is
     // the play-all one, or with none the film itself, when the engine found it made of episode-length clips.
-    let whole = if r.play_all < 0 { r.main } else { r.play_all };
-    if out.episodes.is_empty() && whole >= 0 {
+    if let Some(whole) = r.play_all.or(r.main)
+        && out.episodes.is_empty()
+    {
         for p in r.play_all_parts.iter().take(RANK_EPISODES) {
             out.episodes.push(Episode {
-                index: i64::from(p.index),
-                ttn: i64::from(whole),
+                index: p.index.unsigned_abs(),
+                ttn: ttn(whole),
                 duration_sec: p.duration,
                 start_sec: p.start,
-                item: i64::from(p.first_item),
+                item: p.first_item.unsigned_abs(),
                 part: true,
             });
         }
@@ -341,7 +341,7 @@ pub fn rank_of(r: &Ranking, d: &Disc, scrambled: bool, note: Option<&str>) -> Ra
                 out.issues.push(Issue {
                     severity: x.severity.clone(),
                     kind: x.kind.clone(),
-                    ttn: i64::from(x.playlist),
+                    ttn: u32::try_from(x.playlist).ok(),
                     what: x.what.clone(),
                 });
             }
@@ -350,7 +350,7 @@ pub fn rank_of(r: &Ranking, d: &Disc, scrambled: bool, note: Option<&str>) -> Ra
     if let Some(so) = &r.second_opinion {
         out.second_opinion = Some(second_of(so));
     } else if let Some(n) = note {
-        out.second_opinion = Some(SecondOpinion { main: -1, note: n.to_owned(), ..Default::default() });
+        out.second_opinion = Some(SecondOpinion { note: n.to_owned(), ..Default::default() });
     }
     out
 }
@@ -363,23 +363,28 @@ pub fn second_of(so: &SecondOpinionReport) -> SecondOpinion {
         .iter()
         .take(RANK_NOTES)
         .map(|x| {
-            let place = if x.playlist >= 0 { format!("playlist {:05}", x.playlist) } else { "disc".to_owned() };
+            let place = x.playlist.map_or_else(|| "disc".to_owned(), |n| format!("playlist {n:05}"));
             let note = if x.note.trim().is_empty() { String::new() } else { format!(" ({})", x.note.trim()) };
             format!("{place} {}: WittyBluray {}, libbluray {}{note}", x.field, x.ours, x.theirs)
         })
         .collect();
-    let more = (so.disagreements.len() - differences.len()) as i64 + i64::from(so.more);
-    SecondOpinion { source: so.source.clone(), agrees: so.agrees_on_main, main: i64::from(so.main), differences, more, note: String::new() }
+    let more = count(so.disagreements.len() - differences.len()) + so.more.unsigned_abs();
+    SecondOpinion { source: so.source.clone(), agrees: so.agrees_on_main, main: so.main.map(ttn), differences, more, note: String::new() }
 }
 
-fn is_version(rank: &Rank, ttn: i64) -> bool {
-    rank.versions.iter().any(|v| v.ttn == ttn && v.kind != "angle")
+fn is_version(rank: &Rank, n: u32) -> bool {
+    rank.versions.iter().any(|v| v.ttn == n && v.kind != "angle")
+}
+
+/// A count of things a disc has, which never comes near `u32::MAX`.
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
 }
 
 /// A playlist as the page shows it (`discPageBluray`).
 pub fn title_of(d: &Disc, pl: &Playlist) -> Title {
     let mut t = Title {
-        ttn: i64::from(pl.number),
+        ttn: ttn(pl.number),
         duration_sec: d.playlist_duration(pl),
         angles: 1,
         wide: true,
@@ -388,12 +393,12 @@ pub fn title_of(d: &Disc, pl: &Playlist) -> Title {
             .unwrap_or_default()
             .iter()
             .enumerate()
-            .map(|(i, c)| Chapter { n: i as i64 + 1, start: c.start, label: String::new() })
+            .map(|(i, c)| Chapter { n: count(i + 1), start: c.start, label: String::new() })
             .collect(),
         ..Default::default()
     };
     if let Some(it) = pl.items.first() {
-        t.angles = (it.angles.len() as i64).max(1);
+        t.angles = count(it.angles.len()).max(1);
         t.audio = it.audio.iter().map(|a| format!("{} {}", a.lang, a.coding_name()).trim().to_owned()).collect();
         t.subtitles = it.pg.iter().map(|s| s.lang.clone()).collect();
     }
@@ -411,13 +416,13 @@ fn worth_listing(d: &Disc, pl: &Playlist) -> bool {
 /// watching, so a disc with a thousand decoy playlists lists none of them and asks for none of them.
 pub fn kit_of(d: &Disc, rank: &Rank) -> PageKit {
     let mut kit = PageKit { engine_main: rank.main, hidden: rank.hidden + rank.decoys, ..Default::default() };
-    let add = |kit: &mut PageKit, n: i64| {
+    let add = |kit: &mut PageKit, n: u32| {
         if kit.titles.contains_key(&n) || kit.titles.len() >= MAX_TITLES {
             return;
         }
         if let Some(pl) = i32::try_from(n).ok().and_then(|n| d.playlist(n)).filter(|pl| worth_listing(d, pl)) {
             kit.titles.insert(n, title_of(d, pl));
-            if d.playlist_duration(pl) >= 30.0 || n == rank.main {
+            if d.playlist_duration(pl) >= 30.0 || Some(n) == rank.main {
                 kit.chooseable.insert(n);
             }
         }
@@ -425,9 +430,11 @@ pub fn kit_of(d: &Disc, rank: &Rank) -> PageKit {
     for c in &rank.candidates {
         add(&mut kit, c.ttn);
     }
-    add(&mut kit, rank.main);
+    if let Some(main) = rank.main {
+        add(&mut kit, main);
+    }
     for pl in d.sorted_playlists() {
-        add(&mut kit, i64::from(pl.number));
+        add(&mut kit, ttn(pl.number));
     }
     for c in &rank.candidates {
         // Another cut of the film is under the page's other versions, not a bonus feature.
@@ -474,7 +481,7 @@ pub fn analyze(fs: Box<dyn DiscFs>, title: &str, second: Option<&Asker>) -> Resu
     }
     let r = d.analyze(&opt);
     let rank = rank_of(&r, &d, scrambled, note.as_deref());
-    let main = if r.candidates.is_empty() { -1 } else { rank.main };
+    let main = if r.candidates.is_empty() { None } else { rank.main };
     let runtime = r.candidate(r.main).map_or(0.0, |c| c.duration);
     let label = if d.label.trim().is_empty() { title.trim().to_owned() } else { d.label.trim().to_owned() };
     let mut info = DiscInfo {

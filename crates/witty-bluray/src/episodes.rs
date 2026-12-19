@@ -177,7 +177,7 @@ pub(crate) fn detect_episodes(r: &mut Ranking, rk: &mut Rk) {
     }
     if let Some(pa) = play_all {
         let f = &mut rk.feats[pa];
-        r.play_all = f.c.playlist_num;
+        r.play_all = Some(f.c.playlist_num);
         f.c.note("playAll", 0.0, Flag::PLAY_ALL, format!("plays the {total} episodes one after another"));
     }
 }
@@ -213,9 +213,9 @@ const MAX_EDITIONS: usize = 8;
 /// the main one, has at least half its video in common with it by clip, and is not the same set of
 /// segments.
 pub(crate) fn detect_editions(r: &mut Ranking, rk: &mut Rk) {
-    let Some(&mi) = rk.by_num.get(&r.main) else { return };
+    let Some(&mi) = r.main.and_then(|m| rk.by_num.get(&m)) else { return };
     let main = &rk.feats[mi];
-    if r.main < 0 || !main.eligible || !main.video || main.c.distinct < MIN_FEATURE_SEC / 2.0 {
+    if !main.eligible || !main.video || main.c.distinct < MIN_FEATURE_SEC / 2.0 {
         return;
     }
     if main.c.flags.any(Flag::EPISODE | Flag::PLAY_ALL) {
@@ -312,14 +312,9 @@ pub(crate) fn detect_editions(r: &mut Ranking, rk: &mut Rk) {
     }
 }
 
-fn push_part(r: &mut Ranking, f: &Feat, first: usize, last: usize, ep: i32) {
-    let mut p = Part {
-        index: count(r.play_all_parts.len() + 1),
-        first_item: count(first),
-        last_item: count(last),
-        episode: ep,
-        ..Default::default()
-    };
+fn push_part(r: &mut Ranking, f: &Feat, first: usize, last: usize, episode: Option<i32>) {
+    let mut p =
+        Part { index: count(r.play_all_parts.len() + 1), first_item: count(first), last_item: count(last), episode, ..Default::default() };
     for (i, it) in f.pl.items.iter().enumerate().take(last + 1) {
         let d = it.duration();
         if i < first {
@@ -335,8 +330,7 @@ fn push_part(r: &mut Ranking, f: &Feat, first: usize, last: usize, ep: i32) {
 /// found in it by its first clip. Without, a long main playlist made of three or more whole clips
 /// of even, episode-like length whose clocks each start afresh is offered as a guess.
 pub(crate) fn split_play_all(r: &mut Ranking, rk: &Rk) {
-    if r.play_all >= 0
-        && !r.episodes.is_empty()
+    if !r.episodes.is_empty()
         && let Some(all) = rk.get(r.play_all)
     {
         let pl = &all.pl;
@@ -365,12 +359,12 @@ pub(crate) fn split_play_all(r: &mut Ranking, rk: &Rk) {
                     break;
                 }
             }
-            push_part(r, all, item, last, ep);
+            push_part(r, all, item, last, Some(ep));
         }
         return;
     }
     let Some(main) = rk.get(r.main) else { return };
-    if r.main < 0 || !r.episodes.is_empty() || !r.editions.is_empty() || !main.eligible || !main.video {
+    if !r.episodes.is_empty() || !r.editions.is_empty() || !main.eligible || !main.video {
         return;
     }
     let pl = &main.pl;
@@ -390,7 +384,7 @@ pub(crate) fn split_play_all(r: &mut Ranking, rk: &Rk) {
         return;
     }
     for i in 0..n {
-        push_part(r, main, i, i, -1);
+        push_part(r, main, i, i, None);
     }
     r.warnings.push(format!(
         "Playlist {:05} is {n} whole clips of about {} each, with nothing carrying on from one to the next: it may be {n} episodes played together rather than one film. Its parts are listed.",
@@ -412,7 +406,7 @@ pub(crate) fn classify(r: &mut Ranking, rk: &mut Rk) {
             _ => false,
         };
         let c = &mut rk.feats[fi].c;
-        if r.main >= 0 && c.playlist_num == r.main {
+        if r.main == Some(c.playlist_num) {
             c.class = CLASS_MAIN.into();
         } else if c.flags.has(Flag::PLAY_ALL) {
             c.class = CLASS_PLAY_ALL.into();
@@ -436,7 +430,7 @@ pub(crate) fn classify(r: &mut Ranking, rk: &mut Rk) {
         } else if alt {
             c.class = CLASS_ALTERNATE.into();
             c.flags |= Flag::ALTERNATE;
-            let msg = format!("mostly the same video as playlist {:05}: another cut of it", r.main);
+            let msg = format!("mostly the same video as playlist {:05}: another cut of it", r.main.unwrap_or_default());
             c.reasons.push(msg.clone());
             c.evidence.push(Evidence { signal: "alternate".into(), points: 0.0, detail: msg });
         } else if c.flags.has(Flag::INTRO) && c.duration < TRAILER_SEC {
@@ -452,9 +446,7 @@ pub(crate) fn classify(r: &mut Ranking, rk: &mut Rk) {
         }
     }
     r.decoys.sort_unstable();
-    if r.main >= 0
-        && let Some(&i) = rk.by_num.get(&r.main)
-    {
+    if let Some(&i) = r.main.and_then(|m| rk.by_num.get(&m)) {
         rk.feats[i].c.reasons.push("picked as the main playlist: the highest score among the readable ones".into());
     }
 }
@@ -468,7 +460,7 @@ fn shares_most(f: &Feat, main_set: &FxSet<SegKey>, main_times: &BTreeMap<u32, f6
 
 /// Writes the disc-wide warnings.
 pub(crate) fn warn(r: &mut Ranking, rk: &Rk) {
-    let Some(main) = rk.cand(r.main).filter(|_| r.main >= 0) else {
+    let Some(main) = rk.cand(r.main) else {
         r.warnings
             .push("No playlist reads as a whole film: each one names a clip that's missing or empty, or runs past a clip's end.".into());
         return;
@@ -518,8 +510,8 @@ pub(crate) fn warn(r: &mut Ranking, rk: &Rk) {
     }
     if !r.episodes.is_empty() {
         let mut s = format!("Looks like a TV disc: {}", plural_word(r.episodes.len(), "episode", "episodes"));
-        if r.play_all >= 0 {
-            let _ = write!(s, ", with playlist {:05} playing them all", r.play_all);
+        if let Some(all) = r.play_all {
+            let _ = write!(s, ", with playlist {all:05} playing them all");
         }
         r.warnings.push(s + ".");
     }
@@ -528,9 +520,6 @@ pub(crate) fn warn(r: &mut Ranking, rk: &Rk) {
 /// The best-scored playlist that is a different thing from the main one: not a copy, a shuffle or
 /// another cut of it, not a decoy, and not one of its episodes. `None` when there is none.
 fn rival<'a>(r: &Ranking, rk: &'a Rk) -> Option<&'a Candidate> {
-    if r.main < 0 {
-        return None;
-    }
     let mf = rk.get(r.main)?;
     let main = &mf.c;
     for &fi in &rk.order {
@@ -572,7 +561,7 @@ impl Why {
 /// Says how sure the pick is, and why, from the evidence that decided it and the evidence that is
 /// missing.
 pub(crate) fn confidence(r: &mut Ranking, rk: &Rk) {
-    let Some(main) = rk.cand(r.main).filter(|_| r.main >= 0) else {
+    let Some(main) = rk.cand(r.main) else {
         r.confidence = 0.0;
         r.confidence_label = "low".into();
         r.why = vec!["No playlist can be read as a feature.".into()];
@@ -670,12 +659,11 @@ pub(crate) fn confidence(r: &mut Ranking, rk: &Rk) {
     if let Some(so) = &r.second_opinion {
         if so.agrees_on_main {
             w.say(0.1, format!("{} picks the same feature.", so.source));
-        } else if so.main >= 0 {
-            let theirs = rk.cand(so.main);
-            if theirs.is_some_and(|t| t.cluster_size > 1 && t.cluster == main.cluster) {
-                w.say(-0.05, format!("{} picks playlist {:05}, which plays the same segments in another order.", so.source, so.main));
+        } else if let Some(theirs) = so.main {
+            if rk.cand(theirs).is_some_and(|t| t.cluster_size > 1 && t.cluster == main.cluster) {
+                w.say(-0.05, format!("{} picks playlist {theirs:05}, which plays the same segments in another order.", so.source));
             } else {
-                w.say(-0.2, format!("{} picks playlist {:05} instead.", so.source, so.main));
+                w.say(-0.2, format!("{} picks playlist {theirs:05} instead.", so.source));
             }
         }
     }
@@ -703,13 +691,13 @@ pub(crate) fn compare_second_opinion(r: &mut Ranking, d: &Disc, rk: &Rk, so: Opt
         }
         rep.disagreements.push(x);
     };
-    if so.main >= 0 && r.main >= 0 {
-        let (mf, tf) = (rk.get(r.main), rk.get(so.main));
-        rep.agrees_on_main = so.main == r.main || matches!((mf, tf), (Some(m), Some(t)) if !m.seq.is_empty() && m.seq == t.seq);
+    if let (Some(theirs), Some(ours)) = (so.main, r.main) {
+        let (mf, tf) = (rk.get(ours), rk.get(theirs));
+        rep.agrees_on_main = theirs == ours || matches!((mf, tf), (Some(m), Some(t)) if !m.seq.is_empty() && m.seq == t.seq);
         if !rep.agrees_on_main {
             let mut note = String::new();
-            if let Some(c) = rk.cand(so.main) {
-                note = format!("this engine classes playlist {:05} as {}", so.main, c.class);
+            if let Some(c) = rk.cand(theirs) {
+                note = format!("this engine classes playlist {theirs:05} as {}", c.class);
                 let fl = c.flags.to_string();
                 if !fl.is_empty() {
                     note.push_str(&format!(" ({fl})"));
@@ -717,13 +705,7 @@ pub(crate) fn compare_second_opinion(r: &mut Ranking, d: &Disc, rk: &Rk, so: Opt
             }
             add(
                 &mut rep,
-                Disagreement {
-                    playlist: -1,
-                    field: "main".into(),
-                    ours: format!("{:05}", r.main),
-                    theirs: format!("{:05}", so.main),
-                    note,
-                },
+                Disagreement { playlist: None, field: "main".into(), ours: format!("{ours:05}"), theirs: format!("{theirs:05}"), note },
             );
         }
     }
@@ -737,7 +719,7 @@ pub(crate) fn compare_second_opinion(r: &mut Ranking, d: &Disc, rk: &Rk, so: Opt
             add(
                 &mut rep,
                 Disagreement {
-                    playlist: t.playlist,
+                    playlist: Some(t.playlist),
                     field: "present".into(),
                     ours: "no".into(),
                     theirs: "yes".into(),
@@ -751,7 +733,7 @@ pub(crate) fn compare_second_opinion(r: &mut Ranking, d: &Disc, rk: &Rk, so: Opt
             add(
                 &mut rep,
                 Disagreement {
-                    playlist: t.playlist,
+                    playlist: Some(t.playlist),
                     field: "duration".into(),
                     ours: format!("{dur:.1}s"),
                     theirs: format!("{:.1}s", t.duration),
@@ -764,7 +746,7 @@ pub(crate) fn compare_second_opinion(r: &mut Ranking, d: &Disc, rk: &Rk, so: Opt
             add(
                 &mut rep,
                 Disagreement {
-                    playlist: t.playlist,
+                    playlist: Some(t.playlist),
                     field: "chapters".into(),
                     ours: chs.len().to_string(),
                     theirs: t.chapters.to_string(),
@@ -777,7 +759,7 @@ pub(crate) fn compare_second_opinion(r: &mut Ranking, d: &Disc, rk: &Rk, so: Opt
                     add(
                         &mut rep,
                         Disagreement {
-                            playlist: t.playlist,
+                            playlist: Some(t.playlist),
                             field: "chapterTimes".into(),
                             ours: format!("chapter {} at {:.1}s", k + 1, c.start),
                             theirs: format!("{:.1}s", t.chapter_starts[k]),
@@ -793,7 +775,7 @@ pub(crate) fn compare_second_opinion(r: &mut Ranking, d: &Disc, rk: &Rk, so: Opt
             add(
                 &mut rep,
                 Disagreement {
-                    playlist: t.playlist,
+                    playlist: Some(t.playlist),
                     field: "angles".into(),
                     ours: angles.to_string(),
                     theirs: t.angles.to_string(),
@@ -802,11 +784,14 @@ pub(crate) fn compare_second_opinion(r: &mut Ranking, d: &Disc, rk: &Rk, so: Opt
             );
         }
     }
-    if r.main >= 0 && !so.titles.is_empty() && !seen.contains(&r.main) {
+    if let Some(main) = r.main
+        && !so.titles.is_empty()
+        && !seen.contains(&main)
+    {
         add(
             &mut rep,
             Disagreement {
-                playlist: r.main,
+                playlist: Some(main),
                 field: "present".into(),
                 ours: "yes".into(),
                 theirs: "no".into(),
@@ -850,8 +835,8 @@ impl Ranking {
             return "No playlist to rank.".into();
         }
         let mut b = String::new();
-        if self.main >= 0 {
-            let _ = writeln!(b, "Main playlist: {:05}", self.main);
+        if let Some(main) = self.main {
+            let _ = writeln!(b, "Main playlist: {main:05}");
             let _ = writeln!(b, "Confidence: {} ({:.2})", self.confidence_label, self.confidence);
         } else {
             b.push_str("Main playlist: none\n");

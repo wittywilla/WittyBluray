@@ -141,7 +141,7 @@ async fn a_library_that_cant_be_loaded_is_said() {
     assert!(st["reason"].as_str().unwrap_or_default().contains("couldn't be loaded"), "{st}");
     let so = compare(&h, "bd-1").await;
     assert!(so["note"].as_str().unwrap_or_default().contains("couldn't be loaded"), "{so}");
-    assert_eq!(so["main"], -1, "{so}");
+    assert!(so.get("main").is_none(), "{so}");
     nothing_left(&h);
     if let Some(u) = h.processes()["libbluray"].usage() {
         eprintln!("the libbluray process holds {} KB, at most {} KB", u.memory >> 10, u.peak >> 10);

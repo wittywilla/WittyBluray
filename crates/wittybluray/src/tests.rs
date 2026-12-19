@@ -76,7 +76,7 @@ impl Server for Fake {
     }
 }
 
-fn title(ttn: i64, secs: f64, chapters: &[(i64, f64)]) -> Title {
+fn title(ttn: u32, secs: f64, chapters: &[(u32, f64)]) -> Title {
     Title {
         ttn,
         duration_sec: secs,
@@ -97,21 +97,21 @@ impl Fixed {
             listed: vec![1],
             chooseable: BTreeSet::from([1, 2]),
             menus: vec![Menu { kind: "title".into(), vts: 0, label: "Top menu".into() }],
-            engine_main: 2,
+            engine_main: Some(2),
             hidden: 3,
         };
         DiscInfo {
             kind: "bluray".into(),
-            engine_main: 2,
+            engine_main: Some(2),
             runtime_sec: 5400.0,
             rank: Some(Rank {
                 engine: engine_glue::ENGINE.into(),
-                main: 2,
+                main: Some(2),
                 confidence: 0.9,
                 level: "high".into(),
                 why: "Title 2 is the film.".into(),
-                runner_up: 1,
-                play_all: -1,
+                runner_up: Some(1),
+                play_all: None,
                 decoys: 3,
                 candidates: vec![
                     Candidate { ttn: 2, duration_sec: 5400.0, chapters: 12, class: "main".into(), ..Default::default() },
@@ -119,7 +119,7 @@ impl Fixed {
                 ],
                 ..Default::default()
             }),
-            page: want.page.then(|| kit.page(2)),
+            page: want.page.then(|| kit.page(Some(2))),
             kit: Some(Arc::new(kit)),
             ..Default::default()
         }
@@ -128,7 +128,7 @@ impl Fixed {
 
 /// What a libbluray that agrees says, as the ranking keeps it.
 fn agreeing() -> SecondOpinion {
-    SecondOpinion { source: "libbluray 1.3.4".into(), agrees: true, main: 2, ..Default::default() }
+    SecondOpinion { source: "libbluray 1.3.4".into(), agrees: true, main: Some(2), ..Default::default() }
 }
 
 /// What the module knows of libbluray when none is installed.
@@ -294,7 +294,7 @@ async fn an_encrypted_disc_is_refused_and_an_unreadable_one_says_so() {
     assert_eq!(a.second_opinion.map(|s| s.reason).as_deref(), Some(ENCRYPTED));
     // An unreadable disc is an analysis with no ranking, and why.
     let a = routes::do_analysis(&s, &Absent, "7").await.unwrap().0;
-    assert!(!a.ranked && a.main == -1 && a.rank.is_none() && a.rank_error.contains("no BDMV"), "{a:?}");
+    assert!(!a.ranked && a.main.is_none() && a.rank.is_none() && a.rank_error.contains("no BDMV"), "{a:?}");
 }
 
 // TestAnalysisAndChoice
@@ -303,25 +303,25 @@ async fn analysis_and_choice() {
     let admin = Fake::as_person(1, true);
     let viewer = Fake::as_person(2, false);
     let v = routes::do_analysis(&viewer, &Fixed, "7").await.unwrap().0;
-    assert!(v.ranked && v.main == 2 && !v.can_choose && v.kind == "bluray");
+    assert!(v.ranked && v.main == Some(2) && !v.can_choose && v.kind == "bluray");
     assert!(v.second_opinion.is_none(), "a viewer is told nothing of a second opinion");
     assert_eq!(routes::do_choose(&viewer, &Fixed, "7", ChooseBody { ttn: Some(1) }).await.unwrap_err().status, 403, "a viewer chose");
     let v = routes::do_choose(&admin, &Fixed, "7", ChooseBody { ttn: Some(1) }).await.unwrap().0;
-    assert!(v.main == 1 && v.chosen_by == "admin" && v.can_choose);
+    assert!(v.main == Some(1) && v.chosen_by == "admin" && v.can_choose);
     let c = v.chosen.clone().unwrap();
-    assert_eq!((c.ttn, c.by, c.was), (1, 1, 2));
+    assert_eq!((c.ttn, c.by, c.was), (1, 1, Some(2)));
     // A viewer reads the choice but isn't told who chose.
     admin.store.lock().unwrap().clone().into_iter().for_each(|(k, val)| {
         viewer.store.lock().unwrap().insert(k, val);
     });
     let seen = routes::do_analysis(&viewer, &Fixed, "7").await.unwrap().0;
-    assert_eq!((seen.main, seen.chosen_by.as_str()), (1, ""));
+    assert_eq!((seen.main, seen.chosen_by.as_str()), (Some(1), ""));
     // The page's film follows the choice.
     let page = routes::do_page(&viewer, &Fixed, "7").await.unwrap().0;
     assert_eq!(page["main"]["ttn"], 1);
     assert_eq!(page["rank"]["chosen"], 1);
     let v = routes::do_clear_choice(&admin, &Fixed, "7").await.unwrap().0;
-    assert!(v.main == 2 && v.chosen.is_none());
+    assert!(v.main == Some(2) && v.chosen.is_none());
     assert_eq!(serde_json::to_value(&v).unwrap()["chosen"], Value::Null);
     let _ = routes::do_rank(&admin, &Fixed, "7", RankBody::default()).await.unwrap();
     assert_eq!(routes::do_rank(&viewer, &Fixed, "7", RankBody::default()).await.unwrap_err().status, 403);
@@ -350,7 +350,6 @@ async fn analysis_and_choice() {
     assert_eq!(commands::run(&admin, &Fixed, "rank", &no_item).await.unwrap_err().status, 400);
     // No such playlist, or none said.
     assert_eq!(routes::do_choose(&admin, &Fixed, "7", ChooseBody { ttn: Some(9) }).await.unwrap_err().status, 400);
-    assert_eq!(routes::do_choose(&admin, &Fixed, "7", ChooseBody { ttn: Some(-1) }).await.unwrap_err().status, 400);
     assert_eq!(routes::do_choose(&admin, &Fixed, "7", ChooseBody { ttn: None }).await.unwrap_err().status, 400);
     // A DVD is another module's.
     assert_eq!(routes::do_analysis(&viewer, &Fixed, "8").await.unwrap_err().status, 404);
@@ -368,7 +367,7 @@ async fn a_second_opinion_is_asked_only_when_the_setting_is_on() {
     let off = Asked::new(false, not_installed());
     let a = routes::do_rank(&admin, &off, "7", RankBody { second_opinion: true }).await.unwrap().0;
     let so = a.rank.unwrap().second_opinion.unwrap();
-    assert_eq!((so.source.as_str(), so.agrees, so.main, so.note.as_str()), ("", false, -1, OFF));
+    assert_eq!((so.source.as_str(), so.agrees, so.main, so.note.as_str()), ("", false, None, OFF));
     assert_eq!(*off.ranked.lock().unwrap(), [false], "ranked again without asking");
     let state = a.second_opinion.unwrap();
     assert!(!state.enabled && !state.available && state.reason == OFF, "{state:?}");
@@ -420,7 +419,7 @@ fn the_libbluray_link_speaks_small_json() {
     assert_eq!(serde_json::to_value(&no).unwrap(), json!({"t": "failed", "why": MISSING, "code": "missing"}));
     let info = witty_bluray::libbluray::Info {
         version: "1.3.4".into(),
-        main: 1,
+        main: Some(1),
         titles: vec![witty_bluray::libbluray::TitleInfo {
             playlist: 1,
             duration: 60.0,
@@ -520,7 +519,7 @@ async fn data_goes_with_the_module_only_when_not_kept() {
         disc: "d".into(),
         label: "L".into(),
         runtime_sec: 1.0,
-        rank: Rank { engine: engine.into(), main: 2, ..Default::default() },
+        rank: Rank { engine: engine.into(), main: Some(2), ..Default::default() },
     };
     store::keep(&s, "7", &kept("e1")).await.unwrap();
     store::set_labels(&s, "9", &names(&[("1", "b")], &[])).await.unwrap();
@@ -827,11 +826,11 @@ fn the_copy_says_what_was_mended_and_what_a_second_opinion_said() {
     rk.repairs = vec!["index.bdmv was read from the disc's backup copy".into()];
     rk.repair_count = 3;
     rk.issues = vec![
-        Issue { severity: "error".into(), kind: "missing".into(), ttn: 7, what: "The playlist names a clip that isn't there".into() },
-        Issue { severity: "warn".into(), kind: "length".into(), ttn: -1, what: "A clip is shorter than its information says".into() },
+        Issue { severity: "error".into(), kind: "missing".into(), ttn: Some(7), what: "The playlist names a clip that isn't there".into() },
+        Issue { severity: "warn".into(), kind: "length".into(), ttn: None, what: "A clip is shorter than its information says".into() },
     ];
     rk.padded_sectors = 4;
-    rk.second_opinion = Some(SecondOpinion { main: -1, note: MISSING.into(), ..Default::default() });
+    rk.second_opinion = Some(SecondOpinion { main: None, note: MISSING.into(), ..Default::default() });
     let none = Labels::default();
     let copy = rows_of(&info, &none, None, VIEWER, "wittybluray.copy");
     let id = |i: usize| copy[i]["id"].as_str().unwrap().to_owned();
@@ -850,7 +849,7 @@ fn the_copy_says_what_was_mended_and_what_a_second_opinion_said() {
     info.rank.as_mut().unwrap().second_opinion = Some(SecondOpinion {
         source: "libbluray 1.3".into(),
         agrees: false,
-        main: 3,
+        main: Some(3),
         differences: vec!["a".into(), "b".into()],
         ..Default::default()
     });
@@ -858,7 +857,7 @@ fn the_copy_says_what_was_mended_and_what_a_second_opinion_said() {
     let so = copy.iter().find(|r| r["id"] == "second-opinion").unwrap();
     assert_eq!((so["title"].as_str(), so["subtitle"].as_str()), (Some("libbluray 1.3 reads it differently"), Some("a; b")));
     info.rank.as_mut().unwrap().second_opinion =
-        Some(SecondOpinion { source: "libbluray 1.3".into(), agrees: true, main: 2, ..Default::default() });
+        Some(SecondOpinion { source: "libbluray 1.3".into(), agrees: true, main: Some(2), ..Default::default() });
     let so = rows_of(&info, &none, None, VIEWER, "wittybluray.copy").into_iter().find(|r| r["id"] == "second-opinion").unwrap();
     assert_eq!((so["title"].as_str(), so["badges"][0].as_str()), (Some("libbluray 1.3 agrees"), Some("Agrees")));
 }
@@ -910,7 +909,7 @@ fn a_real_disc_is_a_page_and_a_ranking() {
     assert!(!film.is_empty());
     let (info, _d) = read(&disc);
     let rank = info.rank.as_ref().unwrap();
-    assert_eq!((info.kind.as_str(), info.engine_main, rank.main), ("bluray", 800, 800));
+    assert_eq!((info.kind.as_str(), info.engine_main, rank.main), ("bluray", Some(800), Some(800)));
     assert!(!info.scrambled && rank.confidence > 0.0 && !rank.level.is_empty() && !rank.why.is_empty());
     assert_eq!(rank.engine, engine_glue::ENGINE);
     assert!(rank.decoys >= 12 && rank.candidates.len() <= engine_glue::RANK_CANDIDATES);
@@ -921,7 +920,7 @@ fn a_real_disc_is_a_page_and_a_ranking() {
     let main = page.main.as_ref().unwrap();
     assert_eq!(main.ttn, 800);
     assert!(main.chapters.len() >= 2 && main.angles >= 1 && main.wide);
-    assert!(page.hidden >= 12, "the decoys aren't counted as hidden: {}", page.hidden);
+    assert!(page.hidden.is_some_and(|h| h >= 12), "the decoys aren't counted as hidden: {:?}", page.hidden);
     assert!(page.extras.iter().all(|t| t.ttn != 800 && t.duration_sec >= 10.0));
     assert!(page.extras.windows(2).all(|w| w[0].duration_sec >= w[1].duration_sec), "the others aren't longest first");
     assert!(page.extras.len() < 20, "decoys are listed as extras");
@@ -967,7 +966,7 @@ fn a_libblurays_second_opinion_reaches_the_ranking_and_the_rows() {
     let asked = engine_glue::analyze(open(), "Film", Some(&agrees as &engine_glue::Asker)).unwrap();
     let rank = asked.rank.clone().unwrap();
     let so = rank.second_opinion.clone().unwrap();
-    assert!(so.agrees && so.source == "libbluray 1.3.4" && so.main == 800 && so.note.is_empty(), "{so:?}");
+    assert!(so.agrees && so.source == "libbluray 1.3.4" && so.main == Some(800) && so.note.is_empty(), "{so:?}");
     assert_eq!(rank.main, alone_rank.main);
     assert!(rank.confidence >= alone_rank.confidence, "agreement lowered the confidence");
     let copy = rows_of(&asked, &Labels::default(), None, VIEWER, "wittybluray.copy");
@@ -975,11 +974,11 @@ fn a_libblurays_second_opinion_reaches_the_ranking_and_the_rows() {
     assert_eq!((row["title"].as_str(), row["badges"][0].as_str()), (Some("libbluray 1.3.4 agrees"), Some("Agrees")));
     // One that picks another playlist: the differences are said.
     let differs = |_: &witty_bluray::Disc| -> Result<witty_bluray::heuristics::SecondOpinion, String> {
-        Ok(witty_bluray::heuristics::SecondOpinion { source: "libbluray 1.3.4".into(), main: 1, titles: vec![] })
+        Ok(witty_bluray::heuristics::SecondOpinion { source: "libbluray 1.3.4".into(), main: Some(1), titles: vec![] })
     };
     let asked = engine_glue::analyze(open(), "Film", Some(&differs as &engine_glue::Asker)).unwrap();
     let so = asked.rank.clone().unwrap().second_opinion.unwrap();
-    assert!(!so.agrees && so.main == 1 && so.differences.iter().any(|d| d.starts_with("disc main: WittyBluray 00800")), "{so:?}");
+    assert!(!so.agrees && so.main == Some(1) && so.differences.iter().any(|d| d.starts_with("disc main: WittyBluray 00800")), "{so:?}");
     let copy = rows_of(&asked, &Labels::default(), None, VIEWER, "wittybluray.copy");
     let row = copy.iter().find(|r| r["id"] == "second-opinion").unwrap();
     assert_eq!(row["title"], "libbluray 1.3.4 reads it differently");
@@ -988,7 +987,7 @@ fn a_libblurays_second_opinion_reaches_the_ranking_and_the_rows() {
     let asked = engine_glue::analyze(open(), "Film", Some(&missing as &engine_glue::Asker)).unwrap();
     let rank = asked.rank.unwrap();
     assert_eq!(rank.main, alone_rank.main);
-    assert_eq!(rank.second_opinion.map(|s| (s.main, s.note)), Some((-1, MISSING.to_owned())));
+    assert_eq!(rank.second_opinion.map(|s| (s.main, s.note)), Some((None, MISSING.to_owned())));
 }
 
 #[test]
@@ -1217,7 +1216,7 @@ mod disc_check {
                 ..Default::default()
             })
             .collect();
-        let other = *d.playlists.keys().find(|n| **n != alone.main).expect("a second playlist");
+        let other = *d.playlists.keys().find(|n| Some(**n) != alone.main).expect("a second playlist");
         let same = witty_bluray::libbluray::Info { version: "1.3.4".into(), titles: read, main: alone.main };
         let o = DiscOptions { libbluray: Some(same.clone()), ..Default::default() };
         let a = check_fs(fs(), &o, None, |_, _| {});
@@ -1227,7 +1226,7 @@ mod disc_check {
         // One that disagrees on the feature and on a length: each difference is listed, and the ranking is
         // less sure of its pick.
         let mut differs = same.clone();
-        differs.main = other;
+        differs.main = Some(other);
         differs.titles[0].duration += 600.0;
         let o = DiscOptions { libbluray: Some(differs.clone()), ..Default::default() };
         let a = check_fs(fs(), &o, None, |_, _| {});
@@ -1457,9 +1456,9 @@ fn ranked_rows(rank: crate::model::Rank, source: &str) -> Vec<Value> {
 fn episodes_rows_are_in_viewing_order_with_length_and_start() {
     use crate::model::Episode;
     let base = Fixed::info(Want { page: true }).rank.unwrap();
-    let part = |index: i64, start: f64, len: f64| Episode { index, ttn: 5, duration_sec: len, start_sec: start, item: index, part: true };
+    let part = |index: u32, start: f64, len: f64| Episode { index, ttn: 5, duration_sec: len, start_sec: start, item: index, part: true };
     let rank = crate::model::Rank {
-        play_all: 5,
+        play_all: Some(5),
         episodes: vec![
             part(1, 0.0, 2400.0),
             part(2, 2400.0, 2460.0),

@@ -209,7 +209,7 @@ fn read_through_the_library_seam() {
     let c = libbluray::capability(&f);
     assert!(c.available && c.version == "1.3.4" && c.path == "fake", "capability: {c:?}");
     let info = libbluray::read(&f, &d).expect("read");
-    assert!(info.version == "1.3.4" && info.main == 1 && info.titles.len() == 3, "{info:?}");
+    assert!(info.version == "1.3.4" && info.main == Some(1) && info.titles.len() == 3, "{info:?}");
     let tt = &info.titles[0];
     assert!(
         tt.playlist == 1
@@ -277,9 +277,9 @@ fn disagreements_are_surfaced() {
         let (r, _) = libbluray::analyze(&f, &d, RankOptions::default());
         let alone = d.analyze(&RankOptions::default());
         assert!(
-            r.main == 1 && r.confidence < alone.confidence && r.second_opinion.as_ref().is_some_and(|s| !s.agrees_on_main),
+            r.main == Some(1) && r.confidence < alone.confidence && r.second_opinion.as_ref().is_some_and(|s| !s.agrees_on_main),
             "main {}, confidence {} against {} alone",
-            r.main,
+            crate::tests::Pl(r.main),
             r.confidence,
             alone.confidence
         );
@@ -346,9 +346,9 @@ fn library_failures_are_an_answer() {
         assert!(got.len() == 1 && got[0].field == "error", "{at}: {got:?}");
         let (r, note) = libbluray::analyze(&f, &d, RankOptions::default());
         assert!(
-            r.main == 1 && !note.is_empty() && r.second_opinion.is_none(),
+            r.main == Some(1) && !note.is_empty() && r.second_opinion.is_none(),
             "{at}: ranking without the library: main {}, note {note:?}",
-            r.main
+            crate::tests::Pl(r.main)
         );
     }
     // A title the library gives no record for is left out, the rest kept.

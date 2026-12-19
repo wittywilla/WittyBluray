@@ -98,7 +98,7 @@ pub fn analysis(info: &DiscInfo, choice: Option<&Choice>, who: Who) -> Analysis 
         kind: "bluray".into(),
         ranked: info.rank.is_some(),
         pending: info.pending,
-        main: choice.map_or(info.engine_main, |c| c.ttn),
+        main: choice.map_or(info.engine_main, |c| Some(c.ttn)),
         engine_main: info.engine_main,
         chosen: choice.cloned(),
         chosen_by: if choice.is_some() && who.admin { "admin".into() } else { String::new() },
@@ -127,8 +127,8 @@ pub async fn do_page<S: Server, E: Engine>(s: &S, e: &E, id: &str) -> Result<Jso
     let mut page = info.page.clone().ok_or_else(|| Problem::new(500, "WB0500", "The disc has no page", "the engine gave none"))?;
     store::labels(s, id).await?.apply(&mut page);
     let mut out = json!({"main": page.main, "extras": page.extras, "menus": page.menus, "rank": null});
-    if page.hidden >= 0 {
-        out["hidden"] = json!(page.hidden);
+    if let Some(hidden) = page.hidden {
+        out["hidden"] = json!(hidden);
     }
     if let Some(rk) = &info.rank {
         let mut why = json!({"why": rk.why, "confidence": rk.confidence, "level": rk.level, "engineMain": rk.main, "decoys": rk.decoys});
@@ -158,7 +158,7 @@ pub async fn do_analysis<S: Server, E: Engine>(s: &S, e: &E, id: &str) -> Result
 fn unreadable_is_an_answer(r: Result<DiscInfo, Problem>) -> Result<DiscInfo, Problem> {
     match r {
         Err(p) if p.status == 422 => {
-            Ok(DiscInfo { kind: "bluray".into(), engine_main: -1, rank_error: format!("{}: {}", p.title, p.detail), ..Default::default() })
+            Ok(DiscInfo { kind: "bluray".into(), rank_error: format!("{}: {}", p.title, p.detail), ..Default::default() })
         }
         other => other,
     }
@@ -182,7 +182,7 @@ pub async fn do_rank<S: Server, E: Engine>(s: &S, e: &E, id: &str, body: RankBod
     let off = body.second_opinion && !e.second_enabled().await;
     let mut info = unreadable_is_an_answer(e.rank_again(&item, body.second_opinion && !off).await)?;
     if off && let Some(r) = info.rank.as_mut() {
-        r.second_opinion = Some(SecondOpinion { main: -1, note: OFF.into(), ..Default::default() });
+        r.second_opinion = Some(SecondOpinion { note: OFF.into(), ..Default::default() });
     }
     let info = with_second(e, info, w).await;
     Ok(Json(analysis(&info, store::choice(s, id).await?.as_ref(), w)))
@@ -192,13 +192,13 @@ pub async fn do_rank<S: Server, E: Engine>(s: &S, e: &E, id: &str, body: RankBod
 #[derive(Debug, Deserialize)]
 pub struct ChooseBody {
     /// The title that is the film.
-    pub ttn: Option<i64>,
+    pub ttn: Option<u32>,
 }
 
 /// PUT /discs/{item}/choice {"ttn": n}: n is the disc's film, for everyone. Administrators only.
 pub async fn do_choose<S: Server, E: Engine>(s: &S, e: &E, id: &str, body: ChooseBody) -> Result<Json<Analysis>, Problem> {
     let w = admin(s)?;
-    let ttn = body.ttn.filter(|t| *t >= 0).ok_or_else(|| Problem::mismatch("Say which title: ttn."))?;
+    let ttn = body.ttn.ok_or_else(|| Problem::mismatch("Say which title: ttn."))?;
     let item = disc(s, id).await?;
     let info = e.disc(&item, Want { page: true }).await;
     // A playlist the disc doesn't have can't be the film; while the engine can't say, the choice is kept as given.
@@ -207,7 +207,7 @@ pub async fn do_choose<S: Server, E: Engine>(s: &S, e: &E, id: &str, body: Choos
     {
         return Err(Problem::mismatch("This disc has no such playlist."));
     }
-    let was = info.as_ref().map_or(-1, |i| i.engine_main);
+    let was = info.as_ref().ok().and_then(|i| i.engine_main);
     let choice = Choice { ttn, by: w.id, at: now(), was };
     store::set_choice(s, id, &choice).await?;
     let info = with_second(e, info?, w).await;
@@ -219,7 +219,7 @@ fn now() -> i64 {
 }
 
 /// Whether the disc has a playlist that can be the film: what its page is made of says, else its ranking.
-fn has_title(i: &DiscInfo, ttn: i64) -> bool {
+fn has_title(i: &DiscInfo, ttn: u32) -> bool {
     match (&i.kit, &i.rank) {
         (Some(k), _) => k.chooseable.contains(&ttn),
         (None, Some(r)) if !r.candidates.is_empty() => r.candidates.iter().any(|c| c.ttn == ttn),

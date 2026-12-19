@@ -102,7 +102,12 @@ fn backup_fallback_and_repair() {
     assert!(same_clips(d.playlists.get(&800).map(|p| &**p), &film), "playlist 800 was not repaired");
     assert!(d.notes.join("\n").contains("Playlist 00800 contradicts"), "notes: {:?}", d.notes);
     let r = d.analyze(&RankOptions::default());
-    assert!(r.main == 800 && r.first_play == 800, "main {}, first play {}", r.main, r.first_play);
+    assert!(
+        r.main == Some(800) && r.first_play == Some(800),
+        "main {}, first play {}",
+        crate::tests::Pl(r.main),
+        crate::tests::Pl(r.first_play)
+    );
 
     // Both copies of a playlist damaged the same way: it stays, flagged.
     write(dir, "BACKUP/PLAYLIST/00800.mpls", &bad);
@@ -134,7 +139,7 @@ fn mismatched_index_and_movie_objects() {
         d.notes
     );
     let r = d.analyze(&RankOptions::default());
-    assert_eq!(r.first_play, 800, "first play {}", r.first_play);
+    assert_eq!(r.first_play, Some(800), "first play {}", crate::tests::Pl(r.first_play));
     // A backup that merely differs from a good first copy is only remarked on.
     let (s2, _) = small_disc(23);
     let tmp2 = s2.write_folder();

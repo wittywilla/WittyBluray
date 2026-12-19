@@ -387,26 +387,30 @@ pub struct Episode {
 }
 
 /// The engine's full answer for a disc. Playlist numbers start at 0 (00000.mpls is a real
-/// playlist), so "none" is -1.
+/// playlist); one that isn't there is `None`, and left out of JSON.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Ranking {
     /// The pick first, then best first.
     pub candidates: Vec<Candidate>,
-    /// -1 when no playlist can be the feature.
-    pub main: i32,
-    /// -1 when none.
-    pub play_all: i32,
+    /// The feature; `None` when no playlist can be it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main: Option<i32>,
+    /// The playlist that plays every episode, if there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub play_all: Option<i32>,
     /// The episodes of a TV disc, in viewing order.
     #[serde(default, skip_serializing_if = "is_empty")]
     pub episodes: Vec<Episode>,
     /// The decoys' numbers.
     #[serde(default, skip_serializing_if = "is_empty")]
     pub decoys: Vec<i32>,
-    /// The long playlist first play reaches; -1 none.
-    pub first_play: i32,
-    /// The long playlist title 1 reaches; -1 none.
-    pub title_one: i32,
+    /// The long playlist first play reaches, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_play: Option<i32>,
+    /// The long playlist title 1 reaches, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_one: Option<i32>,
     /// The disc's first play or title 1 is a Java program, which this engine doesn't run; the
     /// ranking falls back to structure, helped by a static reading of the program's constants.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -467,12 +471,12 @@ impl Default for Ranking {
     fn default() -> Self {
         Self {
             candidates: Vec::new(),
-            main: -1,
-            play_all: -1,
+            main: None,
+            play_all: None,
             episodes: Vec::new(),
             decoys: Vec::new(),
-            first_play: -1,
-            title_one: -1,
+            first_play: None,
+            title_one: None,
             bdj: false,
             warnings: Vec::new(),
             confidence: 0.0,
@@ -580,8 +584,9 @@ pub struct Part {
     /// Its playing time in seconds.
     #[serde(rename = "durationSec")]
     pub duration: f64,
-    /// The per-episode playlist this part matches, or -1.
-    pub episode: i32,
+    /// The per-episode playlist this part matches, if one does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub episode: Option<i32>,
 }
 
 /// Another reader's account of the disc, to compare with. The libbluray module fills one in from
@@ -591,8 +596,9 @@ pub struct Part {
 pub struct SecondOpinion {
     /// "libbluray 1.3.4".
     pub source: String,
-    /// The playlist it would play as the feature; -1 none.
-    pub main: i32,
+    /// The playlist it would play as the feature, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main: Option<i32>,
     /// The playlists as it sees them.
     pub titles: Vec<SecondOpinionTitle>,
 }
@@ -621,8 +627,9 @@ pub struct SecondOpinionTitle {
 pub struct SecondOpinionReport {
     /// The other reader.
     pub source: String,
-    /// Its pick.
-    pub main: i32,
+    /// Its pick, if it made one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main: Option<i32>,
     /// It picks the same playlist, or one that plays the same segments in the same order.
     pub agrees_on_main: bool,
     /// The first fifty differences.
@@ -637,8 +644,9 @@ pub struct SecondOpinionReport {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Disagreement {
-    /// -1 for the disc as a whole.
-    pub playlist: i32,
+    /// The playlist it is about; `None` for the disc as a whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playlist: Option<i32>,
     /// main, present, duration, chapters, chapterTimes, angles.
     pub field: String,
     /// What this engine says.
@@ -651,9 +659,10 @@ pub struct Disagreement {
 }
 
 impl Ranking {
-    /// The scored playlist by number.
-    pub fn candidate(&self, playlist: i32) -> Option<&Candidate> {
-        self.candidates.iter().find(|c| c.playlist_num == playlist)
+    /// The scored playlist by number; `None` for no playlist.
+    pub fn candidate(&self, playlist: impl Into<Option<i32>>) -> Option<&Candidate> {
+        let n = playlist.into()?;
+        self.candidates.iter().find(|c| c.playlist_num == n)
     }
 }
 
@@ -885,11 +894,11 @@ pub(crate) struct Rk<'a> {
 }
 
 impl Rk<'_> {
-    pub(crate) fn get(&self, num: i32) -> Option<&Feat> {
-        self.by_num.get(&num).map(|&i| &self.feats[i])
+    pub(crate) fn get(&self, num: impl Into<Option<i32>>) -> Option<&Feat> {
+        self.by_num.get(&num.into()?).map(|&i| &self.feats[i])
     }
 
-    pub(crate) fn cand(&self, num: i32) -> Option<&Candidate> {
+    pub(crate) fn cand(&self, num: impl Into<Option<i32>>) -> Option<&Candidate> {
         self.get(num).map(|f| &f.c)
     }
 }
@@ -1616,7 +1625,7 @@ use std::cmp::Reverse;
 
 /// Walks the playlists a static reach plays, in order, and returns the first long readable one
 /// with those passed before it.
-fn reach_target(reach: &Reach, rk: &Rk, min_dur: f64) -> (i32, Vec<i32>) {
+fn reach_target(reach: &Reach, rk: &Rk, min_dur: f64) -> (Option<i32>, Vec<i32>) {
     let mut intros = Vec::new();
     for &n in &reach.playlists {
         let Some(f) = rk.get(n) else { continue };
@@ -1624,11 +1633,11 @@ fn reach_target(reach: &Reach, rk: &Rk, min_dur: f64) -> (i32, Vec<i32>) {
             continue;
         }
         if f.c.distinct >= min_dur {
-            return (n, intros);
+            return (Some(n), intros);
         }
         intros.push(n);
     }
-    (-1, intros)
+    (None, intros)
 }
 
 /// How many playlists one title's program may lead to and still count as pointing at them. A
@@ -1664,7 +1673,7 @@ fn program_signals(d: &Disc, r: &mut Ranking, rk: &mut Rk, w: &Weights, opt: &Ra
         r.program.certain = reach.certain.clone();
         let (fp, intros) = reach_target(&reach, rk, min_dur);
         r.first_play = fp;
-        if let Some(&i) = rk.by_num.get(&fp) {
+        if let Some((fp, &i)) = fp.and_then(|n| Some((n, rk.by_num.get(&n)?))) {
             let how = if reach.certain.contains(&fp) { "whatever the player's state" } else { "one of the ways through the program" };
             let f = &mut rk.feats[i];
             f.c.note(
@@ -1696,7 +1705,7 @@ fn program_signals(d: &Disc, r: &mut Ranking, rk: &mut Rk, w: &Weights, opt: &Ra
         if reach.playlists.len() <= MAX_TITLE_CHOICE {
             let (t1, _) = reach_target(&reach, rk, min_dur);
             r.title_one = t1;
-            if let Some(&i) = rk.by_num.get(&t1) {
+            if let Some(&i) = t1.and_then(|n| rk.by_num.get(&n)) {
                 let f = &mut rk.feats[i];
                 if f.c.flags.has(Flag::FIRST_PLAY) {
                     f.c.note("titleOne", 0.0, Flag::TITLE_ONE, "title 1 leads to it as well".to_string());
@@ -1976,10 +1985,7 @@ impl Disc {
     /// whose clips follow on from each other, and the one with even chapters gain. A disc with no
     /// video at all (a music disc) picks by sound. The answer is worked out once per opened disc.
     pub fn main_playlist(&self) -> Option<&Arc<Playlist>> {
-        let m = self.main.get_or_init(|| {
-            let r = self.analyze(&RankOptions::default());
-            (r.main >= 0).then_some(r.main)
-        });
+        let m = self.main.get_or_init(|| self.analyze(&RankOptions::default()).main);
         m.and_then(|n| self.playlists.get(&n))
     }
 
@@ -2062,11 +2068,11 @@ impl Disc {
         let top = rk.order[0];
         if tiers[top] < 9 {
             rk.feats[top].c.flags |= Flag::MAIN;
-            r.main = rk.feats[top].c.playlist_num;
+            let main = rk.feats[top].c.playlist_num;
+            r.main = Some(main);
             if tiers[top] == 8 {
                 r.warnings.push(format!(
-                    "No playlist reads as a whole: playlist {:05} was picked as the one with the most video that does read, and parts of it will not play.",
-                    r.main
+                    "No playlist reads as a whole: playlist {main:05} was picked as the one with the most video that does read, and parts of it will not play."
                 ));
             }
         }
@@ -2074,9 +2080,7 @@ impl Disc {
         detect_editions(&mut r, &mut rk);
         classify(&mut r, &mut rk);
         split_play_all(&mut r, &rk);
-        if r.main >= 0
-            && let Some(m) = rk.get(r.main)
-        {
+        if let Some(m) = rk.get(r.main) {
             r.chapters = m.pl.chapters().unwrap_or_default();
             r.stereo3d = m.c.flags.has(Flag::STEREO_3D);
             r.uhd = m.c.flags.has(Flag::UHD);

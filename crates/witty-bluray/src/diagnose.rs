@@ -660,8 +660,8 @@ fn ranking_report(job: &dyn Job, d: &Disc) {
     if r.bdj {
         what += " The disc starts with a Java program, which isn't run for this: its class files are read for the playlists they name, and the playlists' structure decides the rest.";
     }
-    if r.main >= 0 {
-        what += &format!(" Confidence in playlist {:05}: {} ({:.2}).", r.main, r.confidence_label, r.confidence);
+    if let Some(main) = r.main {
+        what += &format!(" Confidence in playlist {main:05}: {} ({:.2}).", r.confidence_label, r.confidence);
         for w in &r.why {
             det.push(format!("Why: {w}"));
         }
@@ -674,7 +674,7 @@ fn ranking_report(job: &dyn Job, d: &Disc) {
         det.push(format!("Episodes in order: {}", eps.join(", ")));
     }
     job.add(Finding::new(Severity::Info, "Ranked playlists", what).details(det).more(r.candidates.len() - shown));
-    if r.main >= 0 && r.confidence_label == "low" {
+    if r.main.is_some() && r.confidence_label == "low" {
         job.add(
             Finding::new(
                 Severity::Warn,

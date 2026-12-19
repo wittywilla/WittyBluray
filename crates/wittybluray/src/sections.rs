@@ -141,12 +141,12 @@ impl Rows<'_> {
     }
 
     /// What Play plays: the chosen playlist, or else the engine's pick.
-    fn main(&self) -> i64 {
-        self.choice.map_or(self.info.engine_main, |c| c.ttn)
+    fn main(&self) -> Option<u32> {
+        self.choice.map_or(self.info.engine_main, |c| Some(c.ttn))
     }
 
     /// A playlist as a person reads it: its own name when it was given one, else "Playlist 00800".
-    fn title_name(&self, ttn: i64, labels: &Labels) -> String {
+    fn title_name(&self, ttn: u32, labels: &Labels) -> String {
         match labels.titles.get(&ttn.to_string()).map(|l| l.trim()).filter(|l| !l.is_empty()) {
             Some(l) => l.to_owned(),
             None => format!("Playlist {ttn:05}"),
@@ -154,7 +154,7 @@ impl Rows<'_> {
     }
 
     /// How long a playlist plays: its own length (a Blu-ray's film is one playlist).
-    fn feature_sec(&self, _ttn: i64, own: f64) -> f64 {
+    fn feature_sec(&self, _ttn: u32, own: f64) -> f64 {
         own
     }
 
@@ -270,7 +270,7 @@ impl Rows<'_> {
         let main = self.main();
         let mut out = vec![];
         for (i, x) in rk.versions.iter().enumerate() {
-            if x.ttn == main && (x.kind != "angle" || x.main) {
+            if Some(x.ttn) == main && (x.kind != "angle" || x.main) {
                 continue;
             }
             let mut label = if x.label.trim().is_empty() { format!("Playlist {}", x.ttn) } else { x.label.trim().to_owned() };
@@ -287,7 +287,7 @@ impl Rows<'_> {
         out
     }
 
-    fn is_version(rk: &Rank, ttn: i64) -> bool {
+    fn is_version(rk: &Rank, ttn: u32) -> bool {
         rk.versions.iter().any(|v| v.ttn == ttn && v.kind != "angle")
     }
 
@@ -300,18 +300,21 @@ impl Rows<'_> {
         let mut head = row("why", "");
         head.insert("icon".into(), json!("info"));
         if chosen {
-            head.insert("title".into(), json!(format!("{} was chosen as the film", self.title_name(main, self.labels))));
+            if let Some(main) = main {
+                head.insert("title".into(), json!(format!("{} was chosen as the film", self.title_name(main, self.labels))));
+            }
             let mut sub = "An administrator chose it.".to_owned();
-            if rk.main >= 0 && rk.main != main {
-                sub = format!("An administrator chose it; the engine picks {} ({sure}).", self.title_name(rk.main, self.labels));
+            if let Some(pick) = rk.main
+                && rk.main != main
+            {
+                sub = format!("An administrator chose it; the engine picks {} ({sure}).", self.title_name(pick, self.labels));
             }
             head.insert("subtitle".into(), json!(sub));
             head.insert("badges".into(), json!(["Chosen"]));
         } else {
-            let title = if rk.main < 0 {
-                "No title looks like the film".to_owned()
-            } else {
-                format!("{} is the film", self.title_name(rk.main, self.labels))
+            let title = match rk.main {
+                None => "No title looks like the film".to_owned(),
+                Some(pick) => format!("{} is the film", self.title_name(pick, self.labels)),
             };
             head.insert("title".into(), json!(title));
             head.insert("subtitle".into(), json!(join_words(&[&rk.why, &sure])));
@@ -331,9 +334,9 @@ impl Rows<'_> {
         }
         let mut out = vec![head];
         for c in &rk.candidates {
-            let badge = if c.ttn == main {
+            let badge = if Some(c.ttn) == main {
                 if chosen { "Chosen" } else { "Film" }
-            } else if c.ttn == rk.main {
+            } else if Some(c.ttn) == rk.main {
                 "Pick"
             } else if c.class == "part" {
                 "Part"
@@ -349,10 +352,10 @@ impl Rows<'_> {
             let mut r = row(format!("candidate-{}", c.ttn), name);
             r.insert("subtitle".into(), json!(join_words(&[class_words(&c.class), &chapters])));
             r.insert("badges".into(), json!([badge]));
-            if c.ttn == rk.main && c.ttn != main {
+            if Some(c.ttn) == rk.main && Some(c.ttn) != main {
                 r.insert("subtitle".into(), json!(join_words(&["The engine's pick", &chapters])));
             }
-            if self.who.admin && c.ttn != main && !self.info.scrambled && badge != "Part" {
+            if self.who.admin && Some(c.ttn) != main && !self.info.scrambled && badge != "Part" {
                 // A part of the film is no film to choose. An administrator makes it the film, for everyone;
                 // others play it once.
                 let sub = join_words(&["Choose to make it the film", r["subtitle"].as_str().unwrap_or("")]);
@@ -403,13 +406,16 @@ impl Rows<'_> {
             for (i, r) in rk.repairs.iter().enumerate() {
                 out.push(set(set(row(format!("repair-{i}"), r.clone()), "icon", json!("check")), "badges", json!(["Mended"])));
             }
-            let more = rk.repair_count - rk.repairs.len() as i64;
+            let more = rk.repair_count.saturating_sub(u32::try_from(rk.repairs.len()).unwrap_or(u32::MAX));
             if more > 0 {
                 out.push(set(row("repairs-more", format!("{more} more mended")), "icon", json!("check")));
             }
             for (i, x) in rk.issues.iter().enumerate() {
                 let badge = if x.severity == "error" { "Won't play" } else { "Note" };
-                let title = if x.ttn >= 0 { join_words(&[&x.what, &format!("playlist {}", x.ttn)]) } else { x.what.clone() };
+                let title = match x.ttn {
+                    Some(n) => join_words(&[&x.what, &format!("playlist {n}")]),
+                    None => x.what.clone(),
+                };
                 out.push(set(set(row(format!("issue-{i}"), title), "icon", json!("warning")), "badges", json!([badge])));
             }
             if rk.padded_sectors > 0 {
@@ -453,9 +459,9 @@ impl Rows<'_> {
         );
         let d = set(set(row("disc", join_words(&["Disc", name])), "icon", json!("disc")), "subtitle", json!("Result: Encrypted"));
         let mut out = vec![r, d];
-        if let Some(rk) = self.info.rank.as_ref().filter(|r| r.main >= 0) {
+        if let Some(pick) = self.info.rank.as_ref().and_then(|r| r.main) {
             let title = join_words(&[
-                &format!("{} looks like the film", self.title_name(rk.main, &Labels::default())),
+                &format!("{} looks like the film", self.title_name(pick, &Labels::default())),
                 &length_words(self.info.runtime_sec),
             ]);
             out.push(set(
