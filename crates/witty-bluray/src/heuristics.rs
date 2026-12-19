@@ -277,6 +277,7 @@ fn is_blank(s: &str) -> bool {
 
 /// One playlist as the engine scored it.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Candidate {
     /// The playlist's number.
     #[serde(rename = "playlist")]
@@ -323,7 +324,7 @@ pub struct Candidate {
     #[serde(default, skip_serializing_if = "is_blank")]
     pub video: String,
     /// The PG streams' languages.
-    #[serde(rename = "subtitleLanguages", default, skip_serializing_if = "is_empty")]
+    #[serde(default, skip_serializing_if = "is_empty")]
     pub subtitle_languages: Vec<String>,
     /// How well the play items follow on from each other, from -1 (every join goes back) to 1
     /// (every join continues in time): the evidence that tells a film from a shuffled copy of it.
@@ -333,7 +334,6 @@ pub struct Candidate {
     /// one another): the lowest playlist number in the group.
     pub cluster: i32,
     /// How many are in the group; 1 for a playlist like no other.
-    #[serde(rename = "clusterSize")]
     pub cluster_size: i32,
 
     #[serde(skip)]
@@ -342,6 +342,7 @@ pub struct Candidate {
 
 /// One signal's contribution to a candidate's score.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Evidence {
     /// distinct, continuity, backJumps, firstPlay, shuffled, ...
     pub signal: String,
@@ -372,6 +373,7 @@ impl Candidate {
 
 /// One episode of a TV disc, in viewing order.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Episode {
     /// 1-based viewing order.
     pub index: i32,
@@ -387,13 +389,13 @@ pub struct Episode {
 /// The engine's full answer for a disc. Playlist numbers start at 0 (00000.mpls is a real
 /// playlist), so "none" is -1.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Ranking {
     /// The pick first, then best first.
     pub candidates: Vec<Candidate>,
     /// -1 when no playlist can be the feature.
     pub main: i32,
     /// -1 when none.
-    #[serde(rename = "playAll")]
     pub play_all: i32,
     /// The episodes of a TV disc, in viewing order.
     #[serde(default, skip_serializing_if = "is_empty")]
@@ -402,10 +404,8 @@ pub struct Ranking {
     #[serde(default, skip_serializing_if = "is_empty")]
     pub decoys: Vec<i32>,
     /// The long playlist first play reaches; -1 none.
-    #[serde(rename = "firstPlay")]
     pub first_play: i32,
     /// The long playlist title 1 reaches; -1 none.
-    #[serde(rename = "titleOne")]
     pub title_one: i32,
     /// The disc's first play or title 1 is a Java program, which this engine doesn't run; the
     /// ranking falls back to structure, helped by a static reading of the program's constants.
@@ -417,7 +417,6 @@ pub struct Ranking {
     /// How sure the pick is, from 0 to 1.
     pub confidence: f64,
     /// The same as "high", "medium" or "low".
-    #[serde(rename = "confidenceLabel")]
     pub confidence_label: String,
     /// The reasons for the pick and for the confidence in short sentences, the weightiest first:
     /// what a server shows as "why this playlist".
@@ -435,7 +434,7 @@ pub struct Ranking {
     /// Splits a play-all playlist where its episodes begin. With per-episode playlists these are
     /// the `episodes` mapped onto it; without, they are a guess from play items of even length,
     /// and `episodes` stays empty.
-    #[serde(rename = "playAllParts", default, skip_serializing_if = "is_empty")]
+    #[serde(default, skip_serializing_if = "is_empty")]
     pub play_all_parts: Vec<Part>,
     /// The main playlist's chapters, mapped onto its playing time.
     #[serde(default, skip_serializing_if = "is_empty")]
@@ -450,7 +449,7 @@ pub struct Ranking {
     #[serde(default, skip_serializing_if = "is_blank")]
     pub hdr: String,
     /// The copy has no disc program at all.
-    #[serde(rename = "movieOnly", default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub movie_only: bool,
     /// How the disc's own program was read for this ranking.
     pub program: ProgramReading,
@@ -460,7 +459,7 @@ pub struct Ranking {
     pub inconsistencies: BTreeMap<String, i32>,
     /// The comparison with another reader of the disc (libbluray, when the user has it installed
     /// and the caller passed its answer in). `None` when there was none.
-    #[serde(rename = "secondOpinion", default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub second_opinion: Option<SecondOpinionReport>,
 }
 
@@ -496,6 +495,7 @@ impl Default for Ranking {
 
 /// What the static reading of the disc's program gave.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProgramReading {
     /// "hdmv" (movie objects were read), "bdj" (first play or title 1 is Java), "none" (a copy
     /// without a program).
@@ -510,15 +510,16 @@ pub struct ProgramReading {
     #[serde(default, skip_serializing_if = "is_false")]
     pub incomplete: bool,
     /// How many Java class files were read for constants.
-    #[serde(rename = "bdjClasses", default, skip_serializing_if = "is_zero")]
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub bdj_classes: i32,
     /// How many of the disc's playlists they name.
-    #[serde(rename = "bdjNamed", default, skip_serializing_if = "is_zero")]
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub bdj_named: i32,
 }
 
 /// One cut of a film with several.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Edition {
     /// Its playlist.
     pub playlist: i32,
@@ -539,12 +540,13 @@ pub struct Edition {
     #[serde(default, skip_serializing_if = "is_false")]
     pub main: bool,
     /// The disc's program is seen to play it.
-    #[serde(rename = "byProgram", default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub by_program: bool,
 }
 
 /// A group of playlists that play the same set of segments.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Cluster {
     /// The member that stands for the group: the one in the most natural order.
     pub kept: i32,
@@ -564,14 +566,13 @@ pub struct Cluster {
 
 /// One stretch of a play-all playlist.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Part {
     /// 1-based.
     pub index: i32,
     /// The first play item, inclusive.
-    #[serde(rename = "firstItem")]
     pub first_item: i32,
     /// The last play item, inclusive.
-    #[serde(rename = "lastItem")]
     pub last_item: i32,
     /// Where it starts, in seconds of playing time.
     #[serde(rename = "startSec")]
@@ -586,6 +587,7 @@ pub struct Part {
 /// Another reader's account of the disc, to compare with. The libbluray module fills one in from
 /// a user-installed libbluray.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SecondOpinion {
     /// "libbluray 1.3.4".
     pub source: String,
@@ -597,6 +599,7 @@ pub struct SecondOpinion {
 
 /// One playlist as the other reader sees it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SecondOpinionTitle {
     /// Its number.
     pub playlist: i32,
@@ -608,19 +611,19 @@ pub struct SecondOpinionTitle {
     /// Its angles.
     pub angles: i32,
     /// In seconds of playing time, when the reader gives them.
-    #[serde(rename = "chapterStarts", default, skip_serializing_if = "is_empty")]
+    #[serde(default, skip_serializing_if = "is_empty")]
     pub chapter_starts: Vec<f64>,
 }
 
 /// How the second opinion compares.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SecondOpinionReport {
     /// The other reader.
     pub source: String,
     /// Its pick.
     pub main: i32,
     /// It picks the same playlist, or one that plays the same segments in the same order.
-    #[serde(rename = "agreesOnMain")]
     pub agrees_on_main: bool,
     /// The first fifty differences.
     #[serde(default, skip_serializing_if = "is_empty")]
@@ -632,6 +635,7 @@ pub struct SecondOpinionReport {
 
 /// One difference between this engine and a second opinion.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Disagreement {
     /// -1 for the disc as a whole.
     pub playlist: i32,

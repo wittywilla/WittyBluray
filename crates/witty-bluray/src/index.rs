@@ -51,7 +51,7 @@ impl std::fmt::Display for ObjectKind {
 
 /// One entry of the index: first play, top menu or a title.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct IndexObject {
     /// What it runs.
     pub kind: ObjectKind,
@@ -60,13 +60,12 @@ pub struct IndexObject {
     /// HDMV: the movie object to run.
     pub movie_object: usize,
     /// BD-J: the object's name (BDMV/BDJO/<name>.bdjo).
-    #[serde(rename = "BDJName")]
     pub bdj_name: String,
 }
 
 /// A disc title as the player's title list shows it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct Title {
     /// 1-based, as JUMP_TITLE names them.
     pub number: i32,
@@ -79,12 +78,11 @@ pub struct Title {
 
 /// BDMV/index.bdmv.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct Index {
     /// The format version, e.g. `0200`.
     pub version: String,
     /// The disc prefers 3D output when the player can.
-    #[serde(rename = "Stereo3D")]
     pub stereo3d: bool,
     /// The disc says it holds 3D content.
     pub has_content: bool,

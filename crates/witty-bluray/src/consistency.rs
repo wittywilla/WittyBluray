@@ -16,6 +16,7 @@ use std::collections::{BTreeSet, HashMap};
 
 /// One disagreement between a disc's structures.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Inconsistency {
     /// `error` when something cannot play as written, `warn` when it plays but not as the disc
     /// describes, `info` for oddities.
@@ -33,7 +34,7 @@ pub struct Inconsistency {
     pub what: String,
     /// For streamShort: how much of the clip the bytes that are there can play, by the clip's
     /// entry-point map. 0 when it cannot be told.
-    #[serde(rename = "playableSec", default, skip_serializing_if = "is_zero")]
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub playable_sec: f64,
 }
 

@@ -2379,6 +2379,7 @@ pub const ENV_SYNTH_OUT: &str = "WITTYBLURAY_SYNTH_OUT";
 
 /// One exported disc and its right answer.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SynthDisc {
     pub name: String,
     /// The disc, relative to the list: a folder holding BDMV, or an image file.
@@ -2389,7 +2390,6 @@ pub struct SynthDisc {
     /// The clips of the feature in the order they play.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub film: Vec<String>,
-    #[serde(rename = "featureSec")]
     pub feature_sec: f64,
     pub chapters: i32,
     /// The playlists of the film's cuts, longest first.
@@ -2399,7 +2399,6 @@ pub struct SynthDisc {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub episodes: Vec<i32>,
     /// -1 when none.
-    #[serde(rename = "playAll")]
     pub play_all: i32,
     /// Where each part of the play-all playlist starts.
     #[serde(rename = "playAllStartsSec", default, skip_serializing_if = "Vec::is_empty")]

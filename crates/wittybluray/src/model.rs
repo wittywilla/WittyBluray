@@ -13,6 +13,7 @@ pub const MAX_LABEL: usize = 200;
 
 /// Names given to a disc's playlists and chapters, keyed by playlist number and chapter number (as text, for JSON).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Labels {
     /// Playlist number to name.
     #[serde(default)]
@@ -72,6 +73,7 @@ impl Labels {
 
 /// A disc's page: the film, the other playlists worth watching, the menus to jump into.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Page {
     /// The film.
     pub main: Option<Title>,
@@ -117,6 +119,7 @@ pub struct Title {
 
 /// One chapter of a playlist.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Chapter {
     /// Its number.
     pub n: i64,
@@ -130,6 +133,7 @@ pub struct Chapter {
 
 /// One of the disc's menus.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Menu {
     /// `title`: the disc's top menu.
     pub kind: String,
@@ -297,6 +301,7 @@ pub struct Candidate {
 
 /// One place where a copy's structures disagree.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Issue {
     /// error, warn or info.
     pub severity: String,
@@ -310,6 +315,7 @@ pub struct Issue {
 
 /// How another reader (a libbluray) saw the same disc.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SecondOpinion {
     /// Who gave it.
     #[serde(default)]
@@ -333,6 +339,7 @@ pub struct SecondOpinion {
 
 /// Whether a libbluray can be asked, as an administrator is told (`GET /libbluray` and the analysis).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SecondState {
     /// The setting `libbluray` is on.
     pub enabled: bool,
@@ -348,6 +355,7 @@ pub struct SecondState {
 
 /// The film an administrator chose.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Choice {
     /// The playlist.
     pub ttn: i64,

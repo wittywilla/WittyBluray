@@ -44,6 +44,7 @@ fn is_empty<T>(v: &[T]) -> bool {
 
 /// One place a movie object's commands lead.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NavTarget {
     /// The movie object the command is in.
     pub object: usize,
@@ -57,7 +58,7 @@ pub struct NavTarget {
     /// PLAY_PL_PI's play item or PLAY_PL_PM's mark; -1 otherwise or when unknown.
     pub arg: i32,
     /// The operand is a register, and `value` is a constant the program put there.
-    #[serde(default, rename = "fromRegister", skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub from_register: bool,
     /// How many values the register may hold at this command (each is listed as a target of its
     /// own); 0 or 1 for one.
@@ -676,6 +677,7 @@ pub fn object_targets(m: &MovieObject, index: usize) -> Vec<NavTarget> {
 
 /// What an entry of the index leads to, read statically.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Reach {
     /// In the order found, each once.
     pub playlists: Vec<i32>,

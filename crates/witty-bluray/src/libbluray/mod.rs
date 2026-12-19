@@ -77,6 +77,7 @@ fn is_empty<T>(v: &[T]) -> bool {
 
 /// Says whether a libbluray is there to ask.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Cap {
     /// One was loaded.
     pub available: bool,
@@ -93,6 +94,7 @@ pub struct Cap {
 
 /// One of libbluray's titles (a playlist).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TitleInfo {
     /// The playlist's number.
     pub playlist: i32,
@@ -108,12 +110,13 @@ pub struct TitleInfo {
     /// Its angles.
     pub angles: i32,
     /// In seconds of the playlist's playing time.
-    #[serde(rename = "chapterStarts", default, skip_serializing_if = "is_empty")]
+    #[serde(default, skip_serializing_if = "is_empty")]
     pub chapter_starts: Vec<f64>,
 }
 
 /// What libbluray says about a disc.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Info {
     /// The library's version.
     pub version: String,
@@ -125,6 +128,7 @@ pub struct Info {
 
 /// One difference between libbluray's reading and WittyBluray's.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Discrepancy {
     /// -1 for the disc as a whole.
     pub playlist: i32,
