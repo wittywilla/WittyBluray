@@ -391,8 +391,10 @@ pub fn check(job: &dyn Job, fs: Arc<dyn DiscFs>, o: &DiscOptions) -> CheckOutcom
         return CheckOutcome { scrambled: false, where_fn: none() };
     };
     let d = Arc::new(d);
-    if fs.label().is_empty() {
-        job.set_label(&d.label);
+    if fs.label().is_empty()
+        && let Some(m) = d.meta()
+    {
+        job.set_label(&m.name);
     }
     let size: i64 = fs.files().iter().map(|f| f.size).sum();
     job.add(Finding::new(Severity::Ok, "This is a Blu-ray", format!("{}, {}.", kind_sentence(fs.as_ref()), bytes_text(size))));

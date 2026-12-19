@@ -1095,3 +1095,59 @@ fn a_3d_playlist_plays_its_2d_view() {
     assert_eq!(m.segments.len(), 1, "one stream: the dependent view is not a second one");
     assert_eq!(p.title.as_ref().map(|t| t.duration), base.title.as_ref().map(|t| t.duration));
 }
+
+// ------------------------------------------------------------------ the player's region and age
+
+/// A disc for region B viewers of 13 and over. The first play is title 1, whose program reads the
+/// player's registers: a player of another region (PSR 20 is not B) plays playlist 3, the disc's
+/// region notice; a viewer under 13 (PSR 13 below 13) plays playlist 2, a restricted notice; everyone
+/// else plays playlist 1, the film.
+fn region_and_age_disc() -> TempDir {
+    use crate::mobj::Command;
+    let mut pls = BTreeMap::new();
+    for (n, clip) in [("00001", "00001"), ("00002", "00002"), ("00003", "00002")] {
+        pls.insert(n.to_string(), build_mpls(1, 0, &[clip_item(clip, 10, 0x1100)], &[]));
+    }
+    let title = vec![
+        Command { op: 0x4840_0300, dst: 0x8000_0000 | 20, src: 2 }, // NE PSR20, 2: another region than B
+        play(3),
+        Command { op: 0x4840_0700, dst: 0x8000_0000 | 13, src: 13 }, // LT PSR13, 13: under 13
+        play(2),
+        play(1),
+    ];
+    let objs = vec![obj(vec![jump_title(1)]), obj(vec![play(1), jump_title(0)]), obj(title)];
+    simple_disc(&objs, &pls, &[hdmv(2)]).dir
+}
+
+/// The viewer's region and age reach the player's registers as the format codes them: PSR 20 holds the
+/// region's bit (A = 1, B = 2, C = 4; none chosen is A) and PSR 13 the age (none chosen is 255, no limit).
+#[test]
+fn region_and_age_reach_the_player_registers() {
+    use crate::vm::{PSR_PARENTAL, PSR_REGION};
+    let dir = region_and_age_disc();
+    for (region, age, want_region, want_age) in [(2, 16, 2, 16), (1, 0, 1, 255), (4, 7, 4, 7), (0, 0, 1, 255)] {
+        let s = session_of(&dir, Prefs { bluray_region: region, bluray_age: age, ..Prefs::default() });
+        assert_eq!((psr(&s, PSR_REGION), psr(&s, PSR_PARENTAL)), (want_region, want_age), "region {region}, age {age}");
+    }
+}
+
+/// A disc's program sees the viewer's region and age: it plays the film for its own region and a viewer
+/// old enough, its region notice for another region, and its restricted notice for a viewer under its limit.
+#[test]
+fn a_discs_program_branches_on_the_region_and_age() {
+    let dir = region_and_age_disc();
+    for (region, age, want, why) in [
+        (2, 18, 1, "region B, 18: the film"),
+        (2, 13, 1, "region B, at the limit: the film"),
+        (2, 0, 1, "region B, no age set: the film"),
+        (2, 12, 2, "region B, under the limit: the restricted notice"),
+        (1, 18, 3, "region A: the region notice"),
+        (4, 18, 3, "region C: the region notice"),
+        (0, 18, 3, "no region chosen is A: the region notice"),
+        (1, 12, 3, "another region is refused before the age is looked at"),
+    ] {
+        let mut s = session_of(&dir, Prefs { bluray_region: region, bluray_age: age, ..Prefs::default() });
+        let p = s.start(&Start::Disc);
+        assert_eq!((p.kind.as_str(), ttn_of(&p)), ("title", want), "{why}: {p:?}");
+    }
+}
