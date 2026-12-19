@@ -2533,13 +2533,17 @@ pub fn fuzz_seed_disc() -> (SynDisc, BTreeMap<String, Vec<u8>>) {
 /// Where a real libbluray is installed on the machines the tests run on, for tests only: the engine
 /// and the module never search, the host names the library. Linux and macOS look in the usual library
 /// folders; Windows looks along `PATH` (a vcpkg build is `bluray-4.dll`, others `libbluray-2.dll`).
+///
+/// `None` when there is none, so the tests that need one skip. With `WITTY_REQUIRE_LIBBLURAY` set (non-empty)
+/// it panics instead, naming the files and folders it looked in: set it on machines that have libbluray, so the
+/// comparison can't be skipped.
 pub fn installed_libbluray() -> Option<std::path::PathBuf> {
     let names: &[&str] = if cfg!(windows) {
         &["bluray-4.dll", "libbluray-2.dll", "libbluray.dll"]
     } else if cfg!(target_os = "macos") {
-        &["libbluray.2.dylib", "libbluray.4.dylib"]
+        &["libbluray.2.dylib", "libbluray.4.dylib", "libbluray.3.dylib"]
     } else {
-        &["libbluray.so.2"]
+        &["libbluray.so.3", "libbluray.so.2"]
     };
     let dirs: Vec<std::path::PathBuf> = if cfg!(windows) {
         std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect()
@@ -2548,7 +2552,11 @@ pub fn installed_libbluray() -> Option<std::path::PathBuf> {
     } else {
         ["/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/lib64", "/usr/lib", "/usr/local/lib"].map(Into::into).to_vec()
     };
-    dirs.iter().flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file())
+    let found = dirs.iter().flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file());
+    if found.is_none() && std::env::var_os("WITTY_REQUIRE_LIBBLURAY").is_some_and(|v| !v.is_empty()) {
+        panic!("WITTY_REQUIRE_LIBBLURAY is set, but no libbluray was found: looked for {names:?} in {dirs:?}");
+    }
+    found
 }
 
 /// Decryption libraries a libbluray could load from where `lib` is (its folder, and on Windows the folders
