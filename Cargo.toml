@@ -1,0 +1,40 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.10.0"
+edition = "2024"
+rust-version = "1.96"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/wittywilla/WittyBluray"
+publish = false
+
+[workspace.dependencies]
+witty-isofs = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
+witty-disc-fs = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
+witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
+witty-disc-routes = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
+witty-disc-check = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# Fast code: release builds optimise for speed (level 3), whatever that adds to their size.
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+
+# Dependencies optimised in dev and test builds: the hostile-disc tests hold every call to 2 s (a viewer waits on each),
+# and an unoptimised PNG encoder of a full frame takes longer than that on a slow runner.
+[profile.dev.package."*"]
+opt-level = 2
