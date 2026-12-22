@@ -24,8 +24,8 @@ use crate::{
     routes::{SMALL_BODY, read_json},
 };
 use serde::{Deserialize, Serialize};
-use std::{future::Future, sync::Arc};
 use std::time::Duration;
+use std::{future::Future, sync::Arc};
 use witty::{
     Cx, Problem,
     host::{DiagnoseReport, Item},

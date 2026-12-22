@@ -48,13 +48,15 @@ fn resume_sec(req: &SourceRequest) -> Option<i64> {
 
 /// Gives every row that plays its `playRoute`, the address the host turns a play into: its own route,
 /// and for the film, from the resume point (`t`) when there is one.
-fn with_play_routes(rows: Vec<Row>, req: &SourceRequest) -> Vec<Row> {
-    let t = resume_sec(req);
-    rows.into_iter()
+fn with_play_routes(from: &Rows<'_>) -> Vec<Row> {
+    let t = resume_sec(from.req);
+    from.rows()
+        .into_iter()
         .map(|mut r| {
             let Some(route) = r.get("route").and_then(Value::as_str).filter(|x| x.starts_with(PLAY)).map(str::to_owned) else { return r };
-            let play = match (r.get("id").and_then(Value::as_str), t) {
-                (Some("play"), Some(t)) => format!("{route}&t={t}"),
+            let play = match (r.get("id").and_then(Value::as_str), t, from.main()) {
+                // The player takes a place only in a playlist that is named.
+                (Some("play"), Some(t), Some(main)) => from.play(&format!("title&ttn={main}&t={t}")),
                 _ => route,
             };
             r.insert("playRoute".into(), json!(play));
@@ -258,7 +260,9 @@ impl Rows<'_> {
                 }
                 let r = set(row(format!("episode-{}", e.index), format!("Episode {}", e.index)), "icon", json!("show"));
                 let r = set(r, "subtitle", json!(join_words(&[&length_words(e.duration_sec), &at])));
-                set(r, "route", json!(self.play(&format!("title&episode={}", e.index))))
+                // One that is part of a longer playlist plays from where it starts in it.
+                let from = if e.part { format!("&t={}", e.start_sec) } else { String::new() };
+                set(r, "route", json!(self.play(&format!("title&ttn={}{from}", e.ttn))))
             })
             .collect()
     }
@@ -477,7 +481,7 @@ impl Rows<'_> {
 /// Answers a source: the rows, paged as the request says (`limit` is the page's size, `cursor` where it
 /// starts) and as the source's own `limit` parameter caps it.
 pub fn answer(r: &Rows<'_>) -> SourceAnswer {
-    let all = with_play_routes(r.rows(), r.req);
+    let all = with_play_routes(r);
     let total = all.len();
     let start = r.req.cursor.as_deref().and_then(|c| c.parse::<usize>().ok()).unwrap_or(0).min(total);
     let cap = r.req.params.get("limit").and_then(Value::as_i64).filter(|l| *l > 0).map(|l| l as usize);
