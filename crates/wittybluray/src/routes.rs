@@ -268,7 +268,7 @@ pub fn off_here(here: witty_bluray::bdj::Here) -> String {
         return String::new();
     }
     let why = match here.why {
-        Why::NoSecondWall => "this computer has no safe place to run a disc's programs in",
+        Why::NoSecondWall => "this computer can't keep a disc's programs away from everything else on it",
         _ => "running a disc's programs safely hasn't been tested on this kind of computer yet",
     };
     format!("Java menus are off here unless you turn them on: {why}. Those discs play their film. Turn them on only for discs you trust.")

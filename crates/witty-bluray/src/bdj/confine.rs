@@ -13,7 +13,10 @@
 //! - **Windows:** an AppContainer without capabilities and a job that holds one process (`witty-sandbox`).
 //!
 //! In a module, the host has put this process in a box already. Linux adds ours to it. macOS and Windows have no box
-//! in a box: there Java stays in the host's, which has no network and only the module's package and data folder.
+//! in a box: there Java stays in the host's. What that one holds back can't be told from inside it, and any program
+//! may have started this one in a box of its own, so nothing is said to be held.
+//!
+//! What [`outer_box`] says is held, is: where a part of it can't be put round Java after all, Java doesn't start.
 //!
 //! Java dies with the server without a parent-death signal (`PR_SET_PDEATHSIG`): on Linux that fires when the
 //! *thread* that started the child ends, and the module opens discs on worker threads that come and go, so
@@ -65,6 +68,17 @@ impl OuterBox {
 pub fn outer_box() -> OuterBox {
     static IS: OnceLock<OuterBox> = OnceLock::new();
     *IS.get_or_init(sys::outer_box)
+}
+
+/// Whether this process is in somebody else's box, where Java gets none of its own.
+pub(crate) fn hosted() -> bool {
+    sys::hosted()
+}
+
+/// Whether what was said to be held is.
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn kept(said: OuterBox, is: OuterBox) -> bool {
+    (is.files || !said.files) && (is.network || !said.network) && (is.programs || !said.programs) && (is.others || !said.others)
 }
 
 /// Where Java's process may go: everything else is closed to it.
@@ -130,6 +144,10 @@ pub(crate) mod sys {
         OuterBox::default()
     }
 
+    pub(super) fn hosted() -> bool {
+        false
+    }
+
     /// The command that starts Java.
     pub(crate) fn command(java: &Path, _: &Places) -> io::Result<Command> {
         Ok(Command::new(java))
@@ -141,8 +159,8 @@ pub(crate) mod sys {
 pub(crate) mod linux {
     use super::{OuterBox, Places, java_home, modest, real};
     use landlock::{
-        ABI, Access, AccessFs, AccessNet, BitFlags, Ruleset, RulesetAttr, RulesetCreated, RulesetCreatedAttr, Scope, make_bitflags,
-        path_beneath_rules,
+        ABI, Access, AccessFs, AccessNet, BitFlags, CompatLevel, Compatible, LandlockStatus, RestrictionStatus, Ruleset, RulesetAttr,
+        RulesetCreated, RulesetCreatedAttr, RulesetStatus, Scope, make_bitflags, path_beneath_rules,
     };
     use seccompiler::{
         BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter, SeccompRule, TargetArch,
@@ -275,10 +293,17 @@ pub(crate) mod linux {
         i64::from(unsafe { libc::syscall(libc::SYS_landlock_create_ruleset, std::ptr::null::<u8>(), 0_usize, VERSION) }).max(0)
     }
 
+    /// Our box is put round Java inside any other.
+    pub(super) fn hosted() -> bool {
+        false
+    }
+
+    /// Before the third a file could be emptied.
+    const FILES: ABI = ABI::V3;
+
     pub(super) fn outer_box() -> OuterBox {
         let filter = matches!(filters(), Ok(Some(_)));
-        // Before the third a file could be emptied.
-        OuterBox { files: landlock_version() >= 3, network: filter, programs: landlock_version() >= 1, others: filter }
+        OuterBox { files: landlock_version() >= FILES as i64, network: filter, programs: landlock_version() >= 1, others: filter }
     }
 
     /// What starts every program that isn't whole in itself. It has to be runnable, or nothing is.
@@ -291,7 +316,18 @@ pub(crate) mod linux {
         entries.filter(|e| e.file_name().to_str().is_some_and(starts)).map(|e| e.path()).collect()
     }
 
-    fn files(java: &Path, places: &Places) -> Result<RulesetCreated, landlock::RulesetError> {
+    /// What of the box the kernel says is on, once the rules are.
+    fn on(s: &RestrictionStatus, filtered: bool) -> OuterBox {
+        let rules = s.no_new_privs && s.ruleset != RulesetStatus::NotEnforced;
+        let version = match s.landlock {
+            LandlockStatus::Available { effective_abi, .. } if rules => effective_abi,
+            _ => ABI::Unsupported,
+        };
+        OuterBox { files: version >= FILES, network: filtered, programs: version >= ABI::V1, others: filtered }
+    }
+
+    /// The rules for files and programs. With `whole`, a kernel that can't hold the files makes none.
+    fn files(java: &Path, places: &Places, whole: bool) -> Result<RulesetCreated, landlock::RulesetError> {
         // It makes files and folders in its own places: no programs, links, devices or sockets.
         let write = AccessFs::from_all(NEWEST)
             & !make_bitflags!(AccessFs::{ Execute | MakeChar | MakeBlock | MakeSym | MakeSock | MakeFifo | IoctlDev });
@@ -301,6 +337,9 @@ pub(crate) mod linux {
         let fonts = ["FONTCONFIG_PATH", "FONTCONFIG_FILE"].into_iter().filter_map(std::env::var_os).map(PathBuf::from);
         // A path that isn't there is left out: there is nothing to reach.
         Ruleset::default()
+            .set_compatibility(if whole { CompatLevel::HardRequirement } else { CompatLevel::BestEffort })
+            .handle_access(AccessFs::from_all(FILES))?
+            .set_compatibility(CompatLevel::BestEffort)
             .handle_access(AccessFs::from_all(NEWEST))?
             .handle_access(AccessNet::from_all(NEWEST))?
             .scope(Scope::from_all(NEWEST))?
@@ -410,11 +449,12 @@ pub(crate) mod linux {
         filter.iter_mut().filter(|i| i.k == OWN).map(|i| i.k = pid).count()
     }
 
-    /// The command that starts Java, in as much of the box as there is.
+    /// The command that starts Java, in as much of the box as there is, and never in less than was said.
     pub(crate) fn command(java: &Path, places: &Places) -> std::io::Result<Command> {
         let mut cmd = Command::new(java);
         let maps = namespaces().then(Maps::new);
-        let mut files = Some(files(java, places).map_err(std::io::Error::other)?);
+        let said = super::outer_box();
+        let mut files = Some(files(java, places, said.files).map_err(std::io::Error::other)?);
         let mut filters = filters().map_err(std::io::Error::other)?;
         // SAFETY: after the fork only system calls are made, on what was made before it: the rules and filters are
         // whole, and what comes back from applying them is a number or an error number.
@@ -425,7 +465,10 @@ pub(crate) mod linux {
                     enter(m)?;
                 }
                 let bad = || std::io::Error::from_raw_os_error(libc::EPERM);
-                files.take().ok_or_else(bad)?.restrict_self().map_err(|_| bad())?;
+                let status = files.take().ok_or_else(bad)?.restrict_self().map_err(|_| bad())?;
+                if !super::kept(said, on(&status, filters.is_some())) {
+                    return Err(bad());
+                }
                 if let Some([first, second]) = &mut filters {
                     own(first, std::process::id());
                     seccompiler::apply_filter(second).map_err(|_| bad())?;
@@ -460,9 +503,10 @@ pub(crate) mod macos {
         None,
     }
 
-    fn boxed(program: &Path, home: &Path, places: &Places) -> Command {
+    /// `sandbox-exec` becomes the program only once the profile is on: when it can't be, nothing starts.
+    pub(crate) fn boxed(profile: &str, program: &Path, home: &Path, places: &Places) -> Command {
         let mut cmd = Command::new(SANDBOX);
-        cmd.arg("-p").arg(PROFILE);
+        cmd.arg("-p").arg(profile);
         let given = [
             ("PROGRAM", real(program)),
             ("JAVA", home.to_path_buf()),
@@ -487,7 +531,7 @@ pub(crate) mod macos {
         *IS.get_or_init(|| {
             let nowhere = Path::new("/var/empty").to_path_buf();
             let places = Places { jar: nowhere.clone(), disc: nowhere.clone(), temp: nowhere.clone(), store: nowhere.clone() };
-            let tried = boxed(Path::new("/usr/bin/true"), &nowhere, &places).env_clear().stdin(Stdio::null()).output();
+            let tried = boxed(PROFILE, Path::new("/usr/bin/true"), &nowhere, &places).env_clear().stdin(Stdio::null()).output();
             match tried {
                 Ok(o) if o.status.success() => Which::Ours,
                 // Only a program in a box is refused either of these.
@@ -499,12 +543,16 @@ pub(crate) mod macos {
     }
 
     pub(super) fn outer_box() -> OuterBox {
-        if which() == Which::None { OuterBox::default() } else { OuterBox::ALL }
+        if which() == Which::Ours { OuterBox::ALL } else { OuterBox::default() }
+    }
+
+    pub(super) fn hosted() -> bool {
+        which() == Which::Hosts
     }
 
     /// The command that starts Java in the box.
     pub(crate) fn command(java: &Path, places: &Places) -> std::io::Result<Command> {
-        let mut cmd = if which() == Which::Ours { boxed(java, &java_home(java), places) } else { Command::new(java) };
+        let mut cmd = if which() == Which::Ours { boxed(PROFILE, java, &java_home(java), places) } else { Command::new(java) };
         // SAFETY: `modest` makes system calls only, on its own stack.
         unsafe {
             cmd.pre_exec(modest);
@@ -520,9 +568,9 @@ pub(crate) mod windows {
     use std::io;
     use std::path::Path;
     use std::sync::OnceLock;
-    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
     use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TokenIsAppContainer};
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
     use witty_sandbox::Sandbox;
 
     /// The box's name: an AppContainer of this name stays on the computer, with nothing of its own.
@@ -536,11 +584,12 @@ pub(crate) mod windows {
         None,
     }
 
-    fn in_container() -> bool {
+    /// Whether a process is in an AppContainer. `None` when it can't be told.
+    fn in_container(process: HANDLE) -> Option<bool> {
         let mut token = std::ptr::null_mut();
-        // SAFETY: the handle of this process needs no closing; token receives a handle, closed below.
-        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
-            return false;
+        // SAFETY: the process handle is live; token receives a handle, closed below.
+        if unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) } == 0 {
+            return None;
         }
         let (mut is, mut size) = (0_u32, 0_u32);
         // SAFETY: `is` has the size given; the token is ours, and is closed once.
@@ -549,13 +598,28 @@ pub(crate) mod windows {
             CloseHandle(token);
             ok
         };
-        ok != 0 && is != 0
+        (ok != 0).then_some(is != 0)
+    }
+
+    /// Whether Java's process is in the box, asked of Windows once it has started. Its job and the rest are given
+    /// with the start itself, which fails without them.
+    pub(crate) fn is_boxed(pid: u32) -> bool {
+        // SAFETY: takes no pointers; gives a handle or none.
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if process.is_null() {
+            return false;
+        }
+        let is = in_container(process) == Some(true);
+        // SAFETY: the handle is ours, and closed once.
+        unsafe { CloseHandle(process) };
+        is
     }
 
     fn which() -> Which {
         static IS: OnceLock<Which> = OnceLock::new();
         *IS.get_or_init(|| {
-            if in_container() {
+            // SAFETY: takes nothing; the handle of this process needs no closing.
+            if in_container(unsafe { GetCurrentProcess() }) != Some(false) {
                 Which::Hosts
             } else if Sandbox::new(NAME).prepare().is_ok() {
                 Which::Ours
@@ -566,7 +630,11 @@ pub(crate) mod windows {
     }
 
     pub(super) fn outer_box() -> OuterBox {
-        if which() == Which::None { OuterBox::default() } else { OuterBox::ALL }
+        if which() == Which::Ours { OuterBox::ALL } else { OuterBox::default() }
+    }
+
+    pub(super) fn hosted() -> bool {
+        which() == Which::Hosts
     }
 
     /// The box for this Java and these places, or `None` when Java starts the usual way: in the host's, or in none.

@@ -6,6 +6,8 @@
 
 use std::sync::OnceLock;
 
+use super::confine::{self, OuterBox, outer_box};
+
 /// Whether `tests::attack::sandbox_holds` has passed on this system, with the outer box round Java. The one line to
 /// change when it has.
 #[cfg(target_os = "linux")]
@@ -32,35 +34,27 @@ pub struct Here {
 pub enum Why {
     /// The hostile disc was held on this system, and the system's own box is round Java: on.
     Proven,
-    /// The hostile disc hasn't been tried on this system.
+    /// The hostile disc hasn't been tried on this system, or this program is in somebody else's box, where Java
+    /// gets none of its own.
     NotProvenHere,
-    /// This computer has no box of its own to put Java in: only Java's own would hold a disc's program.
+    /// This computer can't close everything to Java's process (files, network, other programs), as an older Linux
+    /// can't: only Java's own box would hold a disc's program there.
     NoSecondWall,
 }
 
 /// The default for this computer. Quick, and no Java starts: the system's box is tried once, and the answer kept.
 pub fn here() -> Here {
     static IS: OnceLock<Here> = OnceLock::new();
-    *IS.get_or_init(|| decide(PROVEN, second_wall))
+    *IS.get_or_init(|| decide(PROVEN && !confine::hosted(), outer_box))
 }
 
-fn decide(proven: bool, second_wall: impl FnOnce() -> bool) -> Here {
+fn decide(proven: bool, outer: impl FnOnce() -> OuterBox) -> Here {
     let why = match () {
         () if !proven => Why::NotProvenHere,
-        () if !second_wall() => Why::NoSecondWall,
+        () if !outer().whole() => Why::NoSecondWall,
         () => Why::Proven,
     };
     Here { on: why == Why::Proven, why }
-}
-
-/// On Linux either will do: namespaces are refused inside the server's own box round a module, where Landlock and
-/// the system call filter still hold.
-fn second_wall() -> bool {
-    #[cfg(target_os = "linux")]
-    if super::confine::linux::namespaces() {
-        return true;
-    }
-    super::outer_box().whole()
 }
 
 #[cfg(test)]
@@ -68,10 +62,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_proven_system_with_a_second_wall_is_on() {
-        assert_eq!(decide(true, || true), Here { on: true, why: Why::Proven });
-        assert_eq!(decide(true, || false), Here { on: false, why: Why::NoSecondWall });
+    fn only_a_proven_system_with_a_whole_second_wall_is_on() {
+        let whole = OuterBox { files: true, network: true, programs: true, others: true };
+        assert_eq!(decide(true, || whole), Here { on: true, why: Why::Proven });
+        // Namespaces alone close the network, and leave the files open.
+        for part in [
+            OuterBox { files: false, ..whole },
+            OuterBox { network: false, ..whole },
+            OuterBox { programs: false, ..whole },
+            OuterBox { others: false, ..whole },
+            OuterBox { network: true, ..OuterBox::default() },
+        ] {
+            assert_eq!(decide(true, || part), Here { on: false, why: Why::NoSecondWall }, "{part:?}");
+        }
         assert_eq!(decide(false, || unreachable!("nothing is tried")), Here { on: false, why: Why::NotProvenHere });
         assert_eq!(here(), here());
+        assert!(!here().on || outer_box().whole());
     }
 }

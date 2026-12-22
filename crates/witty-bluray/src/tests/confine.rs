@@ -123,6 +123,88 @@ fn it_signals_no_other_process() {
     assert!(!out.contains("REACHED") && out.contains("itself"), "{out}");
 }
 
+/// What was said to be held has to be, each part of it.
+#[test]
+fn less_than_was_said_is_not_kept() {
+    use crate::bdj::OuterBox;
+    use crate::bdj::confine::kept;
+    let all = OuterBox { files: true, network: true, programs: true, others: true };
+    assert!(kept(all, all) && kept(OuterBox::default(), OuterBox::default()) && kept(OuterBox { files: false, ..all }, all));
+    for less in [
+        OuterBox { files: false, ..all },
+        OuterBox { network: false, ..all },
+        OuterBox { programs: false, ..all },
+        OuterBox { others: false, ..all },
+    ] {
+        assert!(!kept(all, less), "{less:?}");
+    }
+}
+
+/// The kernel takes back a part of the box after it was said to be there: nothing starts.
+#[cfg(target_os = "linux")]
+#[test]
+fn without_a_part_of_its_box_nothing_starts() {
+    use seccompiler::{SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter, SeccompRule};
+    if !there(outer_box().whole(), "everything") {
+        return;
+    }
+    let set = SeccompCondition::new(0, SeccompCmpArgLen::Dword, SeccompCmpOp::Eq, 22).unwrap(); // PR_SET_SECCOMP
+    let set = vec![SeccompRule::new(vec![set]).unwrap()];
+    let refused = [
+        ("nothing", vec![]),
+        ("making the rules", vec![(libc::SYS_landlock_create_ruleset, vec![])]),
+        ("adding to the rules", vec![(libc::SYS_landlock_add_rule, vec![])]),
+        ("the rules", vec![(libc::SYS_landlock_restrict_self, vec![])]),
+        ("the filters", vec![(libc::SYS_seccomp, vec![]), (libc::SYS_prctl, set)]),
+    ];
+    for (what, calls) in refused {
+        // A filter holds for one thread and what it starts.
+        let started = std::thread::spawn(move || {
+            let r = room();
+            if !calls.is_empty() {
+                let arch = std::env::consts::ARCH.try_into().unwrap();
+                let f = SeccompFilter::new(calls.into_iter().collect(), SeccompAction::Allow, SeccompAction::Errno(38), arch).unwrap();
+                seccompiler::apply_filter(&f.try_into().unwrap()).unwrap();
+            }
+            let line = format!("echo x > '{}'", r.dir.path().join("temp/ran").display());
+            let shell = if Path::new("/bin/dash").exists() { "/bin/dash" } else { "/bin/sh" };
+            let started = proc::start(Path::new(shell), &["-c".to_string(), line], &r.places, None);
+            let ok = started.is_ok();
+            if let Ok(mut s) = started {
+                while s.process.try_wait().unwrap().is_none() {
+                    std::thread::sleep(proc::LOOK);
+                }
+            }
+            (ok, r.dir.path().join("temp/ran").exists())
+        });
+        let all = what == "nothing";
+        assert_eq!(started.join().unwrap(), (all, all), "refused: {what}");
+    }
+}
+
+/// A profile that can't be put on starts nothing: a broken one, and any inside another box. In that other box
+/// nothing is said to be held.
+#[cfg(target_os = "macos")]
+#[test]
+fn without_its_box_nothing_starts() {
+    use crate::bdj::confine::macos::boxed;
+    let r = room();
+    let home = Path::new("/var/empty");
+    let open = "(version 1)(allow default)";
+    let ran = |mut c: std::process::Command| String::from_utf8_lossy(&c.output().unwrap().stdout).contains("ran");
+    let sh = |profile: &str| {
+        let mut c = boxed(profile, Path::new("/bin/dash"), home, &r.places);
+        c.args(["-c", "echo ran"]);
+        c
+    };
+    assert!(ran(sh(open)), "a box with nothing closed starts it");
+    assert!(!ran(sh("(version 1)(no such rule)")), "a broken profile");
+    let inner = sh(open);
+    let mut outer = boxed(open, Path::new(inner.get_program()), home, &r.places);
+    outer.args(inner.get_args());
+    assert!(!ran(outer), "a box in a box");
+}
+
 /// The filter knows the process's own number only once the child puts it in.
 #[cfg(target_os = "linux")]
 #[test]

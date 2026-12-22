@@ -1757,7 +1757,7 @@ fn settings_file_has_the_blu_ray_settings_and_defaults() {
     }
     assert_eq!(routes::off_here(here).is_empty(), here.on);
     let without = witty_bluray::bdj::Why::NoSecondWall;
-    assert!(routes::off_here(witty_bluray::bdj::Here { on: false, why: without }).contains("no safe place"));
+    assert!(routes::off_here(witty_bluray::bdj::Here { on: false, why: without }).contains("away from everything"));
 }
 
 // A disc read on from the host takes few requests, and holds half a megabyte at most.

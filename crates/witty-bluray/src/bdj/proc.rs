@@ -57,6 +57,11 @@ pub(crate) fn start(java: &Path, args: &[String], places: &Places, memory: Optio
         };
         let given = witty_sandbox::Stdio { stdin: Some(in_read.into()), stdout: Some(out_write.into()), stderr: Some(err_write.into()) };
         let program = sandbox.spawn(&launch, given)?;
+        if !confine::sys::is_boxed(program.pid()) {
+            let _ = program.kill();
+            confine::sys::withdraw(&places.store);
+            return Err(io::Error::other("the program did not start in its box"));
+        }
         return Ok(Started {
             process: Process::Boxed { program, store: places.store.clone() },
             stdin: Box::new(stdin),
