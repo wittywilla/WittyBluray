@@ -197,9 +197,11 @@ fn without_its_box_nothing_starts() {
         c.args(["-c", "echo ran"]);
         c
     };
-    assert!(ran(sh(open)), "a box with nothing closed starts it");
+    let closed = "(version 1)(allow default)(deny network*)";
+    assert!(ran(sh(closed)), "a box of its own starts it");
     assert!(!ran(sh("(version 1)(no such rule)")), "a broken profile");
-    let inner = sh(open);
+    // One that closes nothing would pass there, as nothing has to be put on for it.
+    let inner = sh(closed);
     let mut outer = boxed(open, Path::new(inner.get_program()), home, &r.places);
     outer.args(inner.get_args());
     assert!(!ran(outer), "a box in a box");
