@@ -105,6 +105,30 @@ fn act(kind: &str) -> Action {
     Action { kind: kind.into(), ..Action::default() }
 }
 
+/// A clip before the menu knows the one after it, which is then the same stream. Asking changes nothing.
+#[test]
+fn the_clip_after_an_intro_is_known_early() {
+    let mut pls = BTreeMap::new();
+    for (n, secs) in [(1, 5), (2, 20), (3, 60)] {
+        pls.insert(format!("{n:05}"), build_mpls(1, 0, &[clip_item("00001", secs, 0x1100)], &[]));
+    }
+    // First play: two clips, then the film.
+    let objs = vec![obj(vec![play(1), play(2), jump_title(1)]), obj(vec![play(2), jump_title(0)]), obj(vec![play(3), jump_title(0)])];
+    let td = simple_disc(&objs, &pls, &[hdmv(2)]);
+    let mut s = session_of(&td.dir, Prefs::default());
+    let p = s.start(&Start::Disc);
+    assert_eq!(p.kind, "menu", "{p:?}");
+    let next = s.upcoming().expect("the second clip");
+    assert_eq!(s.upcoming(), Some(next.clone()));
+    assert_eq!(s.current().serial, p.serial, "asking changes nothing");
+    let q = s.do_action(act("ended"));
+    assert_eq!((q.kind.as_str(), q.media.as_ref()), ("menu", Some(&next)));
+    // After it comes the film, which isn't a menu's clip.
+    assert_eq!(s.upcoming(), None);
+    assert_eq!(s.do_action(act("ended")).kind, "title");
+    assert_eq!(s.upcoming(), None);
+}
+
 /// What the disc forbids is refused, with the reason, and the viewer can turn the locks off.
 #[test]
 fn locked_actions_are_refused_unless_ignored() {
@@ -1065,11 +1089,10 @@ fn media_of(p: &Presentation) -> String {
     format!("{:?}", p.media)
 }
 
-/// A disc that chooses secondary audio, secondary video and picture-in-picture subtitles has its
-/// choice recorded in the player's register and reported; the film asked for is the same as without it.
-/// Nothing is mixed in.
+/// A disc that chooses secondary streams its film doesn't have has its choice recorded in the player's register;
+/// the film asked for is the same as without it, and nothing is mixed in.
 #[test]
-fn secondary_audio_and_picture_in_picture_are_recorded_not_mixed() {
+fn secondary_streams_a_film_doesnt_have_are_recorded_and_not_mixed() {
     use crate::mobj::Command;
     use crate::vm::{PSR_PG, PSR_SECONDARY};
     let plain = syn_film(21, false, &[]);
@@ -1099,6 +1122,161 @@ fn secondary_audio_and_picture_in_picture_are_recorded_not_mixed() {
     // The choice stays recorded after the viewer's own actions.
     s.do_action(Action { kind: "audio".into(), stream: 0, ..Action::default() });
     assert_eq!(psr(&s, PSR_SECONDARY), 0xc000_0507);
+}
+
+/// A film with a commentary in its own clip that goes with its first sound only, and a picture in a sub-path with a
+/// sound that goes with nothing but that picture. The picture begins 20 s into the film.
+fn film_with_seconds(own_clock: bool, cmds: &[crate::mobj::Command]) -> TempDir {
+    use crate::mpls::{Pip, PipPlace};
+    let mut s = new_syn(31);
+    s.add_clip("00001", 450000, 60.0);
+    s.add_clip("00002", 450000, 10.0);
+    let mut it = s.item("00001");
+    it.sec_audio = vec![SynSecond { pid: 0x1a00, sub: None, with: vec![0] }, SynSecond { pid: 0x1a01, sub: Some(0), with: vec![] }];
+    it.sec_video = vec![SynSecond { pid: 0x1b00, sub: Some(0), with: vec![1] }];
+    let m = &s.clips["00002"];
+    let sub = SynSubItem { clip: "00002".into(), in_: m.start, out: m.end, sync: (0, 450000 + 20 * 45000), ..Default::default() };
+    let sub = SynSubPath { type_: if own_clock { 6 } else { 5 }, repeat: false, items: vec![sub] };
+    // On the right half of a 1920 by 1080 picture, at half its own 720 pixels; from 30 s on, too far right.
+    let places = vec![PipPlace { time: 450000, x: 960, y: 108, scale: 2 }, PipPlace { time: 450000 + 30 * 45000, x: 1900, y: 0, scale: 1 }];
+    let pip = vec![Pip { item: 0, video: 0, timeline: 1, luma_key: None, places }];
+    s.pl(1, SynPlaylist { items: vec![it], sub_paths: vec![sub], pip, ..Default::default() });
+    into_title_disc(s, cmds)
+}
+
+fn second(kind: &str, stream: i64, on: bool, at: f64) -> Action {
+    Action { kind: kind.into(), stream, on, position_sec: at, ..Action::default() }
+}
+
+/// The viewer mixes a commentary in and takes it out again: the stream is another one, playback goes on from where it
+/// was, and the disc's program reads the choice in register 14.
+#[test]
+fn a_commentary_is_mixed_in_when_the_viewer_asks() {
+    use crate::vm::PSR_SECONDARY;
+    let dir = film_with_seconds(false, &[]);
+    let mut s = session_of(&dir, Prefs::default());
+    let base = s.start(&Start::Disc);
+    let tv = base.title.as_ref().unwrap();
+    assert_eq!(tv.secondary_audio.iter().map(|t| t.n).collect::<Vec<_>>(), [0], "the picture's own sound isn't offered alone");
+    assert_eq!((tv.secondary_video.len(), tv.secondary_audio_n, tv.secondary_video_n), (1, None, None), "nothing is on by itself");
+    let bm = base.media.as_ref().unwrap();
+    assert!(bm.second_audio.is_none() && bm.second_video.is_none());
+
+    let p = s.do_action(second("secondaryAudio", 0, true, 12.0));
+    let m = p.media.as_ref().unwrap();
+    let a = m.second_audio.as_ref().expect("the commentary");
+    assert!((a.audio, a.at) == (0x1a00, 0.0) && a.media.is_none(), "it is in the film's own clip: {a:?}");
+    assert_ne!(m.token, bm.token, "another stream");
+    assert!((m.start_sec - 12.0).abs() < 0.01, "from where the viewer was: {}", m.start_sec);
+    assert_eq!((m.audio, p.title.as_ref().unwrap().secondary_audio_n), (bm.audio, Some(0)));
+    assert_eq!(psr(&s, PSR_SECONDARY), 0x4000_ff01, "the disc's program can read it");
+
+    // The second main sound isn't one the disc mixes it into: it falls silent, and comes back with the first.
+    let q = s.do_action(Action { kind: "audio".into(), stream: 1, position_sec: 13.0, ..Action::default() });
+    assert!(q.media.as_ref().unwrap().second_audio.is_none() && q.title.as_ref().unwrap().secondary_audio.is_empty(), "{q:?}");
+    let q = s.do_action(Action { kind: "audio".into(), stream: 0, position_sec: 13.0, ..Action::default() });
+    assert!(q.media.as_ref().unwrap().second_audio.is_some());
+
+    let q = s.do_action(second("secondaryAudio", 0, false, 14.0));
+    assert_eq!(q.media.as_ref().unwrap().token, bm.token, "the film as it was");
+    // One the disc doesn't have, or doesn't let go alone, changes nothing.
+    for n in [1, 7, -1] {
+        assert_eq!(s.do_action(second("secondaryAudio", n, true, 14.0)).serial, q.serial, "stream {n}");
+    }
+}
+
+/// Picture in picture comes with the sound the disc gives it, at the place and time the disc says, and goes with it.
+#[test]
+fn a_second_picture_is_placed_as_the_disc_says() {
+    let dir = film_with_seconds(false, &[]);
+    let mut s = session_of(&dir, Prefs::default());
+    let base = s.start(&Start::Disc);
+    let p = s.do_action(second("secondaryVideo", 0, true, 5.0));
+    let m = p.media.as_ref().unwrap();
+    let v = m.second_video.as_ref().expect("the picture");
+    assert_eq!(v.video, 0x1b00);
+    assert!((v.at - 20.0).abs() < 0.01, "20 s into the film: {}", v.at);
+    assert!((v.x - 0.5).abs() < 1e-6 && (v.y - 0.1).abs() < 1e-6 && (v.width - 0.1875).abs() < 1e-6, "{v:?}");
+    let own = v.media.as_ref().expect("a clip of its own");
+    assert!((own.duration - 10.0).abs() < 0.01 && own.files != m.files, "{own:?}");
+    let a = m.second_audio.as_ref().expect("its sound");
+    assert_eq!((a.audio, p.title.as_ref().unwrap().secondary_audio_n), (0x1a01, Some(1)));
+    assert!((a.at - v.at).abs() < 1e-6);
+    // Later the disc has it at the right edge: it is kept inside the film's picture.
+    let p = s.do_action(second("secondaryAudio", 1, false, 40.0));
+    let v = p.media.as_ref().unwrap().second_video.as_ref().expect("the picture stays");
+    assert!((v.x + v.width - 1.0).abs() < 1e-9 && (v.width - 0.375).abs() < 1e-6, "{v:?}");
+    assert!(p.media.as_ref().unwrap().second_audio.is_none());
+    let q = s.do_action(second("secondaryVideo", 0, false, 41.0));
+    assert_eq!(q.media.as_ref().unwrap().token, base.media.as_ref().unwrap().token);
+}
+
+/// A picture on its own clock begins where it is turned on, and stays there when something else changes.
+#[test]
+fn a_picture_on_its_own_clock_begins_when_it_is_turned_on() {
+    let dir = film_with_seconds(true, &[]);
+    let mut s = session_of(&dir, Prefs::default());
+    s.start(&Start::Disc);
+    let at = |p: &Presentation| p.media.as_ref().unwrap().second_video.as_ref().unwrap().at;
+    let p = s.do_action(second("secondaryVideo", 0, true, 33.0));
+    assert!((at(&p) - 33.0).abs() < 0.01, "{}", at(&p));
+    let p = s.do_action(Action { kind: "audio".into(), stream: 1, position_sec: 36.0, ..Action::default() });
+    assert!((at(&p) - 33.0).abs() < 0.01, "it goes on: {}", at(&p));
+}
+
+/// The disc's own program turns the second streams on (SET_SEC_STREAM), and says how large the picture is.
+#[test]
+fn the_disc_turns_its_second_streams_on() {
+    use crate::mobj::Command;
+    // Video 1 at its own size and shown, audio 2 shown.
+    let set = Command { op: 0x51c0_0006, dst: 0xc081_0001, src: 0xc002_0000 };
+    let dir = film_with_seconds(false, &[set]);
+    let mut s = session_of(&dir, Prefs::default());
+    let p = s.start(&Start::Disc);
+    let m = p.media.as_ref().unwrap();
+    assert_eq!(m.second_audio.as_ref().map(|a| a.audio), Some(0x1a01), "{m:?}");
+    assert!((m.second_video.as_ref().unwrap().width - 0.375).abs() < 1e-6, "the size it asked for, not the table's half");
+}
+
+/// What the disc forbids stays as it is, and the viewer is told; with the locks turned off it is done.
+#[test]
+fn second_streams_obey_the_discs_locks() {
+    let dir = film_with_seconds(false, &[]);
+    for (ignore, lock) in [(false, "secondaryAudio"), (true, "secondaryAudio"), (false, "secondaryVideoChange")] {
+        let mut s = session_of(&dir, Prefs { ignore_locks: ignore, ..Prefs::default() });
+        let mut p = s.start(&Start::Disc);
+        p.title.as_mut().unwrap().locks = vec![lock.into()];
+        s.current_for_test(p);
+        let q = s.do_action(second("secondaryAudio", 0, true, 3.0));
+        let on = q.media.as_ref().unwrap().second_audio.is_some();
+        assert_eq!(on, ignore || lock != "secondaryAudio", "{lock}, ignoring locks: {ignore}");
+        assert_eq!(q.reason.contains("doesn't allow"), !on, "{}", q.reason);
+    }
+}
+
+/// The placement table of a damaged disc: names of places outside the file, and one long table named again and again.
+#[test]
+fn a_damaged_placement_table_costs_only_itself() {
+    use crate::mpls::{MAX_PIP_PLACES, Pip, PipPlace, parse_playlist};
+    let mut s = new_syn(32);
+    s.add_clip("00001", 450000, 60.0);
+    let it = s.item("00001");
+    let one = Pip { places: vec![PipPlace { time: 0, x: 4095, y: 4095, scale: 15 }; 3], ..Default::default() };
+    let p = SynPlaylist { items: vec![it], pip: vec![one], ..Default::default() };
+    let good = s.mpls(&p);
+    let pl = parse_playlist(1, &good).unwrap();
+    assert_eq!((pl.pip.len(), pl.pip[0].places.len(), pl.warnings.len()), (1, 3, 0));
+    assert_eq!(pl.pip[0].places[0].x, 4095);
+    for cut in 1..40 {
+        let pl = parse_playlist(1, &good[..good.len() - cut]).unwrap();
+        assert!(pl.items.len() == 1 && !pl.warnings.is_empty(), "cut by {cut}");
+    }
+    // Sixty tables of a thousand places.
+    let many = Pip { places: vec![PipPlace::default(); 1000], ..Default::default() };
+    let p = SynPlaylist { pip: vec![many; 60], ..p };
+    let pl = parse_playlist(1, &s.mpls(&p)).unwrap();
+    assert!(pl.pip.iter().map(|p| p.places.len()).sum::<usize>() <= MAX_PIP_PLACES);
+    assert_eq!(pl.warnings.len(), 1);
 }
 
 /// A playlist with a 3D dependent view plays its 2D view: the same stream as without the 3D table,
@@ -1183,4 +1361,19 @@ fn a_discs_program_branches_on_the_region_and_age() {
         let p = s.start(&Start::Disc);
         assert_eq!((p.kind.as_str(), ttn_of(&p)), ("title", want), "{why}: {p:?}");
     }
+}
+
+/// What a disc's Java program prints may name a film, a file or a person: the log gets the fault and nothing else.
+#[test]
+fn the_log_gets_no_words_of_a_java_program() {
+    use crate::session::{asked_for, fault_in};
+    let fault = "java.lang.NullPointerException: no scene /home/someone/A Film.jar";
+    assert_eq!(fault_in(fault).as_deref(), Some("java.lang.NullPointerException"));
+    assert_eq!(fault_in("\tat com.disc.Menu.run(Menu.java:12)").as_deref(), Some("at com.disc.Menu.run"));
+    for l in ["Now playing A Film", "opening /home/someone/disc", "at home", "Error", ""] {
+        assert_eq!(fault_in(l), None, "{l}");
+    }
+    let e = |kind: &str, args: &[&str]| JavaEvent { kind: kind.into(), args: args.iter().map(|a| (*a).into()).collect() };
+    assert_eq!(asked_for(&e("play", &["800", "0", "-1", "12.5"])), "the Java program asks: play 800 0 -1 12.5");
+    assert_eq!(asked_for(&e("appfailed", &["A Film", "/data/x"])), "the Java program asks: appfailed");
 }

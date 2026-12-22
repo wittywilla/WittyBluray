@@ -47,6 +47,8 @@ pub struct Playlist {
     pub stereo3d: bool,
     /// The blocks of extension data the file carries.
     pub extensions: Vec<Extension>,
+    /// Where second pictures lie over the first, from the extension data.
+    pub pip: Vec<Pip>,
     /// What was damaged in the file and done without: a stream table cut short, chapter marks
     /// that could not be read. The play items themselves were read, or parsing would have failed.
     pub warnings: Vec<String>,
@@ -62,6 +64,35 @@ pub struct Extension {
     pub id2: i32,
     /// Its length in bytes.
     pub length: i64,
+}
+
+/// Where one second picture lies during one play item.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Pip {
+    /// Index into `Playlist::items`.
+    pub item: usize,
+    /// Index into the item's `sec_video`.
+    pub video: usize,
+    /// What its times count in: 1 = the main path, the picture synchronous with it; 2 = the sub-path; 3 = the main
+    /// path, the picture on its own clock.
+    pub timeline: i32,
+    /// Pixels no brighter than this are see-through, when the disc says so.
+    pub luma_key: Option<u8>,
+    /// Its places, in time order.
+    pub places: Vec<PipPlace>,
+}
+
+/// A place of a second picture, from a time on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PipPlace {
+    /// 45 kHz ticks into the clip.
+    pub time: u32,
+    /// Left edge, in pixels of the main picture.
+    pub x: u16,
+    /// Top edge.
+    pub y: u16,
+    /// 1 = its own size, 2 = half, 3 = a quarter, 4 = one and a half, 5 = the main picture's size.
+    pub scale: i32,
 }
 
 /// A shared, read-only list of streams. Play items with the same stream table share one.
@@ -169,6 +200,11 @@ pub struct Stream {
     pub color_space: i32,
     /// The stream carries HDR10+ metadata.
     pub hdr10_plus: bool,
+    /// Secondary audio: the main audio streams it may be mixed into; secondary video: the secondary audio streams
+    /// that go with it. Both count from 0.
+    pub with_audio: Vec<u8>,
+    /// Secondary video: the picture-in-picture subtitles that go with it, from 0.
+    pub with_pg: Vec<u8>,
 }
 
 impl Stream {
@@ -328,6 +364,17 @@ impl Playlist {
         }
         &it.clip
     }
+
+    /// Where a second picture lies at a time of the play item's clip (45 kHz): its place then, or its first when the
+    /// disc's times don't count in that clip.
+    pub fn pip_place(&self, item: usize, video: usize, time: u32) -> Option<PipPlace> {
+        let p = self.pip.iter().find(|p| p.item == item && p.video == video)?;
+        let first = p.places.first();
+        if p.timeline == 2 {
+            return first.copied();
+        }
+        p.places.iter().rfind(|x| x.time <= time).or(first).copied()
+    }
 }
 
 /// What one playlist file may make the parser keep. The format allows 999 play items; a file is
@@ -339,6 +386,8 @@ pub(crate) const MAX_MARKS: usize = 10000;
 pub(crate) const MAX_STREAMS_PER_ITEM: usize = 700;
 /// Over all play items of one playlist: the 999 items times 700 would be 700,000 stream entries from one file.
 pub(crate) const MAX_PLAYLIST_STREAMS: usize = 1 << 16;
+/// Places of second pictures over all of a playlist's tables, which may name the same bytes again and again.
+pub(crate) const MAX_PIP_PLACES: usize = 1 << 14;
 
 /// Shares the parsed stream tables of play items whose tables are byte for byte the same, within
 /// a playlist and across a disc. An obfuscated disc repeats one table tens of thousands of
@@ -524,12 +573,53 @@ fn parse_playlist_extensions(pl: &mut Playlist, b: &[u8], ext_start: i64) {
                 p += 4 + sl;
                 k += 1;
             }
+        } else if id1 == 1 && id2 == 1 && !parse_pip(&mut pl.pip, b, at) {
+            pl.warnings.push("picture-in-picture placement: it is damaged, or has more places than a playlist can have".into());
         }
         i += 1;
     }
     if let Err(e) = r.check() {
         pl.warnings.push(format!("extension data: {e}"));
     }
+}
+
+/// Reads the picture-in-picture placement table at `at`: its length (4), a count (2), then a header of 14 bytes for
+/// each picture in each play item, naming where in the table its places are. False when it was cut short.
+fn parse_pip(out: &mut Vec<Pip>, b: &[u8], at: i64) -> bool {
+    let mut r = Rd::new(b);
+    let n = i64::from(r.u16(at + 4));
+    let mut left = MAX_PIP_PLACES;
+    for k in 0..n {
+        let h = at + 6 + k * 14;
+        let flags = r.u16(h + 4);
+        let mut p = Pip {
+            item: usize::from(r.u16(h)),
+            video: usize::from(r.u8(h + 2)),
+            timeline: i32::from(flags >> 12),
+            luma_key: (flags & 0x0800 != 0).then(|| r.u8(h + 7)),
+            places: Vec::new(),
+        };
+        let from = at + i64::from(r.u32(h + 10));
+        let count = i64::from(r.u16(from));
+        for i in 0..count {
+            if r.failed() || left == 0 {
+                return false;
+            }
+            let o = from + 2 + i * 8;
+            let (time, w) = (r.u32(o), r.u32(o + 4));
+            let place = PipPlace { time, x: (w >> 20) as u16, y: (w >> 8 & 0xfff) as u16, scale: (w >> 4 & 15) as i32 };
+            if !r.failed() {
+                p.places.push(place);
+            }
+            left -= 1;
+        }
+        if r.failed() || left == 0 {
+            return false;
+        }
+        left -= 1;
+        out.push(p);
+    }
+    !r.failed()
 }
 
 /// Reads a play item from a reader that starts at its clip name. `budget` is how many more
@@ -639,10 +729,16 @@ fn parse_stn(r: &Rd<'_>, budget: usize) -> StnTable {
         let mut out = Vec::new();
         let mut k = 0;
         while k < n && !r.failed() {
-            let (s, next) = parse_stream(r, q, kind);
+            let (mut s, next) = parse_stream(r, q, kind);
             q = next;
-            for _ in 0..refs {
+            for i in 0..refs {
                 let n = i64::from(r.u8(q));
+                let list = r.bytes(q + 2, n).to_vec();
+                if i == 0 {
+                    s.with_audio = list;
+                } else {
+                    s.with_pg = list;
+                }
                 q += 2 + n + (n & 1);
             }
             if r.failed() {

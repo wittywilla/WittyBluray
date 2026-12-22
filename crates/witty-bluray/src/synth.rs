@@ -21,7 +21,7 @@ use crate::bytes::ticks45;
 use crate::clpi::STCSequence;
 use crate::index::{IndexObject, ObjectKind};
 use crate::mobj::{Command, MovieObject};
-use crate::mpls::{Mark, Playlist};
+use crate::mpls::{Mark, Pip, Playlist};
 use crate::open::{Disc, FileExtent, Source, open, open_source};
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -440,6 +440,20 @@ pub struct SynItem {
     pub ig: bool,
     /// Audio streams kept in a sub-path: the sub-path's index and the language of each.
     pub sub_audio: Vec<(usize, String)>,
+    /// Secondary audio streams.
+    pub sec_audio: Vec<SynSecond>,
+    /// Secondary video streams.
+    pub sec_video: Vec<SynSecond>,
+}
+
+/// A synthetic item's secondary stream.
+#[derive(Debug, Clone, Default)]
+pub struct SynSecond {
+    pub pid: u16,
+    /// The sub-path it lies in; none for one in the item's own clip.
+    pub sub: Option<usize>,
+    /// The audio streams it goes with, from 0.
+    pub with: Vec<u8>,
 }
 
 /// One stretch of a clip in a synthetic sub-path.
@@ -449,6 +463,8 @@ pub struct SynSubItem {
     pub in_: u32,
     pub out: u32,
     pub stc: i32,
+    /// The play item it goes with, and the time in that item's clip.
+    pub sync: (u16, u32),
 }
 
 /// A synthetic playlist's sub-path.
@@ -474,6 +490,8 @@ pub struct SynPlaylist {
     pub dv: bool,
     /// Sub-paths, after the play items.
     pub sub_paths: Vec<SynSubPath>,
+    /// Where second pictures lie, in the extension data (not together with `ss`).
+    pub pip: Vec<Pip>,
 }
 
 /// A synthetic disc being put together.
@@ -586,7 +604,7 @@ impl SynDisc {
         item.pg.clear();
         item.sub_audio = vec![(0, "eng".into())];
         let m = &self.clips[&names[1]];
-        let sub = SynSubItem { clip: names[1].clone(), in_: m.start, out: m.end, stc: 0 };
+        let sub = SynSubItem { clip: names[1].clone(), in_: m.start, out: m.end, ..Default::default() };
         self.pl(
             num,
             SynPlaylist { items: vec![item], sub_paths: vec![SynSubPath { type_: 2, repeat, items: vec![sub] }], ..Default::default() },
@@ -673,6 +691,8 @@ impl SynDisc {
             if it.ig {
                 stn[7] = 1;
             }
+            stn[8] = it.sec_audio.len() as u8;
+            stn[9] = it.sec_video.len() as u8;
             if p.dv {
                 stn[11] = 1;
             }
@@ -697,6 +717,23 @@ impl SynDisc {
             if it.ig {
                 stn.extend(syn_stream(0x91, 0x1400, b"eng"));
             }
+            let second = |s: &SynSecond, coding: u8, attrs: &[u8]| {
+                let mut b = match s.sub {
+                    Some(n) => syn_sub_stream(coding, s.pid, n, attrs),
+                    None => syn_stream(coding, s.pid, attrs),
+                };
+                b.extend([s.with.len() as u8, 0]);
+                b.extend(&s.with);
+                b.extend(vec![0; s.with.len() % 2]);
+                b
+            };
+            for s in &it.sec_audio {
+                stn.extend(second(s, 0xa1, &[0x31, b'e', b'n', b'g']));
+            }
+            for s in &it.sec_video {
+                stn.extend(second(s, 0x1b, &[0x11])); // 480i
+                stn.extend([0, 0]); // no picture-in-picture subtitles
+            }
             if p.dv {
                 stn.extend(syn_stream(0x24, 0x1015, &[0x81, 0x22, 0]));
             }
@@ -715,8 +752,8 @@ impl SynDisc {
                     &[it.stc as u8],
                     &be32(it.in_),
                     &be32(it.out),
-                    &be16(0),
-                    &be32(0),
+                    &be16(usize::from(it.sync.0)),
+                    &be32(it.sync.1),
                 ]);
                 body.extend(be16(item.len()));
                 body.extend(item);
@@ -740,6 +777,33 @@ impl SynDisc {
         let l = marks.len() - 4;
         put32(&mut marks, 0, l as u32);
         let mut out = cat(&[&head, &list, &marks]);
+        if !p.pip.is_empty() {
+            // Extension data: a picture-in-picture placement table (ID 1,1).
+            let n = out.len() as u32;
+            put32(&mut out, 16, n);
+            let (mut heads, mut places) = (Vec::new(), Vec::new());
+            for x in &p.pip {
+                let flags = (x.timeline as usize) << 12 | usize::from(x.luma_key.is_some()) << 11;
+                let at = 6 + p.pip.len() * 14 + places.len();
+                heads.extend(cat(&[
+                    &be16(x.item),
+                    &[x.video as u8, 0],
+                    &be16(flags),
+                    &[0, x.luma_key.unwrap_or(0), 0, 0],
+                    &be32(at as u32),
+                ]));
+                places.extend(be16(x.places.len()));
+                for s in &x.places {
+                    let w = u32::from(s.x) << 20 | u32::from(s.y) << 8 | (s.scale as u32) << 4;
+                    places.extend(cat(&[&be32(s.time), &be32(w)]));
+                }
+            }
+            let table = cat(&[&be32((2 + heads.len() + places.len()) as u32), &be16(p.pip.len()), &heads, &places]);
+            let mut ext = cat(&[&be32(0), &be32(24), &[0, 0, 0, 1], &be16(1), &be16(1), &be32(24), &be32(table.len() as u32), &table]);
+            let l = ext.len() - 4;
+            put32(&mut ext, 0, l as u32);
+            out.extend(ext);
+        }
         if p.ss {
             // Extension data: a 3D stream table (ID 2,1) and a block of extra sub-paths (ID 2,2)
             // holding one dependent-view sub-path.

@@ -127,6 +127,7 @@ impl Core {
             }
             tv.subtitles.push(t);
         }
+        self.add_seconds(&laid, st.item, start, &mut m, &mut tv);
         p.media = Some(m);
         p.title = Some(tv);
         Ok(())

@@ -81,6 +81,7 @@ async fn main() -> std::process::ExitCode {
         .routes(routes::router())
         .event(events::LIBRARY_ITEM_REMOVED, item_removed)
         .event(events::ACTIVITY_CHANGED, activity)
+        .event(events::USER_LIMITS_CHANGED, engine_glue::limits_changed)
         .uninstall(uninstall)
         .check("disc", check::run_library_check)
         .diagnose(check::run_diagnose)
@@ -89,7 +90,7 @@ async fn main() -> std::process::ExitCode {
             let q = &cx;
             scan::describe(
                 &d,
-                |item| async move { witty_disc_routes::disc_play_query(q, &item).await },
+                |item| async move { witty_disc_routes::disc_settings(q, &item).await },
                 |item, route| async move { host.set_play_route(&item, &witty::host::PlayRoute { route }).await },
             )
             .await

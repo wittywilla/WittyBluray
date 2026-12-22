@@ -519,8 +519,8 @@ pub fn disc_config() -> witty_disc_routes::Config {
         // The names an administrator gave, from the store this module and the disc-names view share.
         labels: witty_disc_routes::StoredLabels::shared(),
         limits: witty_disc_routes::Limits::default(),
-        // A saved setting reaches the item's play route at once, not at the next scan.
-        settings_saved: Some(Arc::new(|cx, item, _| Box::pin(async move { crate::scan::route_again(&cx, &item).await }))),
+        // A saved setting reaches the item at once, not at the next scan.
+        settings_saved: Some(Arc::new(|cx, item, own| Box::pin(async move { crate::scan::saved(&cx, &item, &own).await }))),
         // The film an administrator chose is the main title everywhere a disc plays.
         main_title: Some(Arc::new(|cx, item| {
             Box::pin(async move { Ok(store::choice(&CxServer(&cx), &item).await?.map(|c| i64::from(c.ttn))) })
@@ -531,7 +531,17 @@ pub fn disc_config() -> witty_disc_routes::Config {
 
 /// The disc routes `witty-disc-routes` serves for this module.
 pub fn disc_routes() -> witty::web::Router {
-    witty_disc_routes::routes(disc_config())
+    witty_disc_routes::routes_of(disc_config(), DISCS.clone())
+}
+
+/// The discs people have open, which the routes serve and a change of someone's limits may close.
+static DISCS: std::sync::LazyLock<Arc<witty_disc_routes::Discs>> =
+    std::sync::LazyLock::new(|| Arc::new(witty_disc_routes::Discs::new(witty_disc_routes::Limits::default())));
+
+/// `user.limits.changed`: a person's open discs that they may no longer see are closed, and their streams ended.
+pub async fn limits_changed(cx: Cx, event: witty::module::Event) -> Result<(), Problem> {
+    let person = event.data.get("user").and_then(|v| v.as_str()).unwrap_or_default();
+    DISCS.limits_changed(&cx, person).await
 }
 
 /// The module's settings as a session's preferences (the viewer's own choices of language and screen are laid
@@ -594,20 +604,30 @@ pub fn transcode_body(item: &str, media: &witty_disc_session::Media, o: &witty_d
     if o.front_only {
         body["media"]["frontOnly"] = true.into();
     }
+    if o.hdr && !o.hdr_as.is_empty() {
+        body["hdr"] = o.hdr_as.clone().into();
+    }
+    witty_disc_routes::put_seconds(&mut body);
     body
 }
 
-/// The still of a playlist at `at`: the file it is kept under in the module's data folder.
+/// The still of a playlist at `at`: the file it is kept under in the module's data folder. It is of the film alone,
+/// and a JPEG has the ordinary range, so an HDR picture is made normal.
 pub fn still_body(item: &str, media: &witty_disc_session::Media, at: f64, file: &str) -> serde_json::Value {
-    serde_json::json!({
+    let film = witty_disc_session::Media { second_audio: None, second_video: None, ..media.clone() };
+    let mut body = serde_json::json!({
         "item": item,
         "profile": "video-hls",
-        "media": media,
+        "media": film,
         "start": at,
         "still": true,
         "maxHeight": 360,
         "output": {"format": "jpeg", "to": format!("data:{file}")},
-    })
+    });
+    if media.hdr {
+        body["hdr"] = "normal".into();
+    }
+    body
 }
 
 /// Where a picture is kept in the data folder: the same picture is the same file (a media's token names its
@@ -634,10 +654,7 @@ impl witty_disc_routes::Streamer for HostStream {
         media: &'a witty_disc_session::Media,
         opts: witty_disc_routes::StreamOptions,
     ) -> Pin<Box<dyn Future<Output = Result<witty_disc_routes::Stream, Problem>> + Send + 'a>> {
-        Box::pin(async move {
-            let a = cx.host().transcode(&typed(transcode_body(item, media, &opts))?).await?;
-            Ok(witty_disc_routes::Stream { url: a.url, token: media.token.clone() })
-        })
+        Box::pin(async move { witty_disc_routes::transcode(cx, media, &opts, |m, o| typed(transcode_body(item, m, o))).await })
     }
 
     fn still<'a>(&'a self, cx: &'a Cx, item: &'a str, media: &'a witty_disc_session::Media, at: f64) -> witty_disc_routes::Picture<'a> {
@@ -650,7 +667,14 @@ impl witty_disc_routes::Streamer for HostStream {
             if let Ok(b) = tokio::fs::read(&path).await {
                 return Ok(b);
             }
-            cx.host().transcode(&typed(still_body(item, media, at, &name))?).await?;
+            let mut ask = typed(still_body(item, media, at, &name))?;
+            let mut made = cx.host().transcode(&ask).await;
+            if ask.hdr.is_some() && made.as_ref().is_err_and(|p| p.code == "WM4061") {
+                // A host that can't map the range makes the picture as it is.
+                ask.hdr = None;
+                made = cx.host().transcode(&ask).await;
+            }
+            made?;
             tokio::fs::read(&path).await.map_err(|e| Problem::new(502, "WB0504", "The picture wasn't made", e.to_string()))
         })
     }

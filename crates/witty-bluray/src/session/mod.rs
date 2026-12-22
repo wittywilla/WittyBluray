@@ -14,6 +14,7 @@ mod guide;
 pub(crate) mod layout;
 mod menu;
 pub(crate) mod png;
+pub(crate) mod second;
 mod subs;
 mod title;
 
@@ -23,12 +24,15 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use witty_disc_fs::DiscFs;
+use witty_disc_session::log::{MENUS, NAV, note, quietly, word};
 use witty_disc_session::{
-    Action, Bdj, BoxError, CODE_PROTECTED, CODE_UNREADABLE, Info, Location, MSG_BLURAY_PROTECTED, MSG_DRIVE_UNREADABLE, Opener, Prefs,
-    Presentation, RefusalError, Session, Start, SubEvent, TitleInfo, plain_reason, stop_presentation,
+    Action, Bdj, BoxError, CODE_PROTECTED, CODE_UNREADABLE, Info, Location, MSG_BLURAY_PROTECTED, MSG_DRIVE_UNREADABLE, Media, Opener,
+    Prefs, Presentation, RefusalError, Session, Start, SubEvent, TitleInfo, plain_reason, stop_presentation,
 };
 
 pub use bdj::{BDJ_HEIGHT, BDJ_IDLE, BDJ_WIDTH, JavaEvent, JavaHost, JavaLauncher, JavaSink};
+#[cfg(test)]
+pub(crate) use bdj::{asked_for, fault_in};
 pub use encrypted::scrambled;
 pub use guide::{Choice, Guide, MAX_OTHERS};
 
@@ -193,6 +197,11 @@ pub(crate) struct Core {
     /// The playlist the viewer asked for by number or from the guide. It presents as a title, with its
     /// chapters and a place to seek to, even when no title of the disc's index names it.
     asked: Option<Arc<Playlist>>,
+    /// The second picture showing, and where in the title it was turned on.
+    second_video: Option<usize>,
+    second_since: f64,
+    /// Where the viewer was at their last action, in seconds.
+    here: f64,
     /// The disc's Java applications.
     bd: bdj::BdjState,
 }
@@ -221,6 +230,9 @@ impl Core {
             ranking: OnceLock::new(),
             guide: None,
             asked: None,
+            second_video: None,
+            second_since: 0.0,
+            here: 0.0,
             bd: bdj::BdjState::default(),
         }
     }
@@ -239,7 +251,7 @@ impl Core {
     /// The engine's ranking of this disc, worked out once for the session. No second opinion from
     /// another reader is asked for.
     pub(crate) fn rank(&self) -> Arc<Ranking> {
-        self.ranking.get_or_init(|| Arc::new(self.disc.analyze(&RankOptions::default()))).clone()
+        self.ranking.get_or_init(|| quietly(|| Arc::new(self.disc.analyze(&RankOptions::default())))).clone()
     }
 
     fn stop(&mut self, reason: &str) -> Presentation {
@@ -355,11 +367,15 @@ impl Core {
         match st.kind {
             StepKind::Stay => return self.cur(),
             StepKind::Stop => {
+                note(NAV, || format!("stopped: {}", st.reason));
                 self.leave_bdj();
                 let r = st.reason.clone();
                 return self.stop(&r);
             }
-            StepKind::Unsupported => return self.present_bdj(&st, rebuild),
+            StepKind::Unsupported => {
+                note(NAV, || format!("title {} is Java object {}", st.title, word(&st.bdj)));
+                return self.present_bdj(&st, rebuild);
+            }
             StepKind::Play => {}
         }
         self.leave_bdj();
@@ -368,6 +384,7 @@ impl Core {
         }
         if !rebuild {
             self.seek_to = 0.0;
+            self.second_video = None;
         }
         // A playlist whose menu is always on is a menu. A playlist with a pop-up menu is a title that
         // carries the menu for the player's Menu key. Playlists that are not a numbered title (first-play
@@ -483,6 +500,14 @@ impl Core {
             Ok(m) if !m.pages.is_empty() && menu::drawable(&m) => Some(Arc::new(m)),
             _ => None,
         };
+        note(MENUS, || match &m {
+            Some(m) => {
+                let buttons: usize = m.pages.iter().flat_map(|p| &p.bogs).map(|g| g.buttons.len()).sum();
+                let kind = if m.popup { "pop-up menu" } else { "menu" };
+                format!("{kind} read from clip {clip}: {} pages, {buttons} buttons, {} by {}", m.pages.len(), m.width, m.height)
+            }
+            None => format!("clip {clip} has menu graphics that can't be read or drawn"),
+        });
         self.menu_cache.insert(key, m.clone());
         m
     }
@@ -517,6 +542,10 @@ impl Core {
         add("audio", UO_PRIMARY_AUDIO);
         add("subtitle", UO_PG_CHANGE);
         add("angle", UO_ANGLE);
+        add("secondaryAudio", UO_SEC_AUDIO_ON);
+        add("secondaryAudioChange", UO_SEC_AUDIO);
+        add("secondaryVideo", UO_SEC_VIDEO_ON);
+        add("secondaryVideoChange", UO_SEC_VIDEO);
         out
     }
 
@@ -543,6 +572,10 @@ impl Core {
             return p;
         }
         self.touch_menu_state();
+        self.here = a.position_sec;
+        if a.kind != "tick" {
+            note(NAV, || format!("the player: {} {} at {:.1} s", word(&a.kind), word(&a.key), a.position_sec));
+        }
         let cur = self.current.clone();
         match a.kind.as_str() {
             "tick" => self.cur(),
@@ -624,6 +657,7 @@ impl Core {
                 }
                 self.cur()
             }
+            "secondaryAudio" | "secondaryVideo" => self.choose_second(&a),
             _ => self.cur(),
         }
     }
@@ -674,6 +708,10 @@ impl Session for Core {
 
     fn do_action(&mut self, a: Action) -> Presentation {
         self.act(a)
+    }
+
+    fn upcoming(&mut self) -> Option<Media> {
+        self.next_menu_clip()
     }
 
     fn locate(&mut self, sec: f64) -> Result<Location, BoxError> {
@@ -822,6 +860,10 @@ impl Session for BluraySession {
     }
     fn do_action(&mut self, a: Action) -> Presentation {
         self.with(|c| c.do_action(a))
+    }
+    // Not `with`: nothing changes, and looking ahead isn't somebody watching.
+    fn upcoming(&mut self) -> Option<Media> {
+        self.lock().upcoming()
     }
     fn locate(&mut self, sec: f64) -> Result<Location, BoxError> {
         self.lock().locate(sec)

@@ -11,11 +11,11 @@ repository = "https://github.com/wittywilla/WittyBluray"
 publish = false
 
 [workspace.dependencies]
-witty-isofs = { git = "https://github.com/wittywilla/WittyDisc", rev = "6f168e2e401845c3057bfd72fff2713d1583dbfd" }
-witty-disc-fs = { git = "https://github.com/wittywilla/WittyDisc", rev = "6f168e2e401845c3057bfd72fff2713d1583dbfd" }
-witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc", rev = "6f168e2e401845c3057bfd72fff2713d1583dbfd" }
-witty-disc-routes = { git = "https://github.com/wittywilla/WittyDisc", rev = "6f168e2e401845c3057bfd72fff2713d1583dbfd" }
-witty-disc-check = { git = "https://github.com/wittywilla/WittyDisc", rev = "6f168e2e401845c3057bfd72fff2713d1583dbfd" }
+witty-isofs = { git = "https://github.com/wittywilla/WittyDisc", rev = "30ae828cad85b9a95d18c8092d73341afb2090d5" }
+witty-disc-fs = { git = "https://github.com/wittywilla/WittyDisc", rev = "30ae828cad85b9a95d18c8092d73341afb2090d5" }
+witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc", rev = "30ae828cad85b9a95d18c8092d73341afb2090d5" }
+witty-disc-routes = { git = "https://github.com/wittywilla/WittyDisc", rev = "30ae828cad85b9a95d18c8092d73341afb2090d5" }
+witty-disc-check = { git = "https://github.com/wittywilla/WittyDisc", rev = "30ae828cad85b9a95d18c8092d73341afb2090d5" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

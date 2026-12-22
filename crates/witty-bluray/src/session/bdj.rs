@@ -19,12 +19,13 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
+use witty_disc_session::log::{BDJ, note_apart, word};
 use witty_disc_session::{Action, Bdj, BdjPoll, BdjView, Media, Menu, Presentation};
 
 use super::Core;
 use crate::bdjo::BDJObject;
 use crate::open::Disc;
-use crate::vm::{PSR_ANGLE, PSR_AUDIO, Registers};
+use crate::vm::{PSR_ANGLE, PSR_AUDIO, PSR_SECONDARY, Registers};
 
 /// Size of the applications' graphics plane.
 pub const BDJ_WIDTH: i64 = 1920;
@@ -237,6 +238,24 @@ impl Link {
     }
 }
 
+/// What a program asked the player for: its numbers only, for its words may be anybody's.
+pub(crate) fn asked_for(e: &JavaEvent) -> String {
+    let numbers: Vec<&str> = e.args.iter().map(String::as_str).filter(|a| a.len() < 24 && a.parse::<f64>().is_ok()).take(8).collect();
+    format!("the Java program asks: {} {}", word(&e.kind), numbers.join(" ")).trim_end().to_string()
+}
+
+/// The fault a printed line tells of: the exception's class, or a line of its stack. What else a program prints (a
+/// film's name, a path, words for the viewer) isn't for the log: `None`.
+pub(crate) fn fault_in(line: &str) -> Option<String> {
+    let name = |s: &str| !s.is_empty() && s.len() <= 200 && s.chars().all(|c| c.is_ascii_alphanumeric() || "._$<>".contains(c));
+    let l = line.trim();
+    if let Some(place) = l.strip_prefix("at ") {
+        let (place, _) = place.split_once('(')?;
+        return name(place).then(|| format!("at {place}"));
+    }
+    l.split([' ', ':', '"']).find(|w| name(w) && w.contains('.') && (w.ends_with("Exception") || w.ends_with("Error"))).map(Into::into)
+}
+
 impl JavaSink for Link {
     fn event(&self, e: JavaEvent) {
         let Some(tx) = lock(&self.tx).clone() else { return };
@@ -261,10 +280,15 @@ impl JavaSink for Link {
     }
 
     fn log(&self, line: &str) {
+        if let Some(f) = fault_in(line) {
+            note_apart(BDJ, || format!("the Java program: {f}"));
+        }
         self.note(line);
     }
 
     fn exit(&self, error: Option<String>, stopped: bool) {
+        let how = if stopped { "was ended" } else { "ended by itself" };
+        note_apart(BDJ, || format!("the Java process {how}{}", if error.is_some() { ", with an error" } else { "" }));
         if let Some(e) = error
             && !stopped
         {
@@ -433,6 +457,7 @@ impl Core {
     /// checked like any other disc data.
     pub(crate) fn bdj_event(&mut self, e: &JavaEvent) {
         let a = &e.args;
+        note_apart(BDJ, || asked_for(e));
         match e.kind.as_str() {
             "play" => self.bdj_play(arg_int(a, 0), arg_int(a, 1), arg_int(a, 2), arg_float(a, 3)),
             "stop" => {
@@ -499,7 +524,7 @@ impl Core {
                     let changed = regs.psr[n] != v;
                     regs.psr[n] = v;
                     if changed
-                        && (n == PSR_AUDIO || n == PSR_ANGLE)
+                        && matches!(n, PSR_AUDIO | PSR_ANGLE | PSR_SECONDARY)
                         && self.current.as_ref().is_some_and(|c| c.kind == "title")
                         && let Some(st) = self.step.clone()
                     {

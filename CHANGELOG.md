@@ -12,6 +12,14 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 - **New: Check this disc.** An administrator can check a disc from its page, and the host's library check looks at up to 20 Blu-rays. It reports encryption, damage, structure, the ranking, clips and Java menus, and presses every menu button to list the dead ends. Asked to, it reads every sector to find what can't be read, empty stretches and broken stream packets. One check runs at a time and a few wait.
 - **New: diagnose a Blu-ray that isn't in a library.** An administrator picks a folder or a disc image, and WittyBluray says what is on it, what is damaged, and whether it is copy-protected.
 - **New settings:** low power (cheaper picture handling for a small computer), country, and a language each for audio, subtitles and menus (each person's own). Region is A, B or C.
+- **Menus go on without a gap.** The menu that follows a disc's intro is prepared while the intro still plays.
+- **What is on the disc.** When an administrator says in "Disc settings" that a disc is a movie or a TV series, it is said on its item too, and a library can be grouped by it.
+- **A change of someone's limits counts at once.** A disc they may no longer see is closed, and its stream ended. The module asks for `users.read` for it.
+- **Fewer requests.** A disc read from one place on is read ahead by up to half a megabyte, one such piece for all its files, and a jump drops it.
+- **Commentaries mixed in, and picture in picture.** A film's second sound and second picture play when the disc's program or the viewer turns them on, in the combinations, the place and at the time the disc says, and obey its locks. The choice is kept where the disc's programs read it. A server that can't do it says so and plays the film.
+- **A viewer can choose what happens to an HDR picture:** keep it, or make it one for an ordinary screen. Left alone, the server goes by the screen. Chapter pictures of HDR films are made for an ordinary screen.
+- **A pop-up menu's sound, angle and subtitle buttons** take effect at once.
+- **The log topics work.** Turned on, they say every step of the navigator, each menu read and button pressed, and what a disc's Java asks for, with no path, title or name in them.
 - **HDR and picture height** are told to the player for each playlist, and a slideshow's music plays beside its pictures. A text subtitle's outline colour is kept.
 - **The command line** is the same program as the module. A bare start is the module; `info`, `rank`, `playlist`, `menu`, `walk`, `render`, `bdj` and `version` run as before, with the same output. `render` now says so and exits 1 when a menu page has nothing to draw.
 - **Memory:** opening and ranking a 2,000-playlist disc holds 36.7 MiB at most, and a test counts it. The module's limit is 96 MB.
@@ -30,7 +38,7 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 
 ### Gaps
 
-- Secondary audio and picture in picture are recorded, not mixed in; a 3D disc plays its 2D view.
+- A 3D disc plays its 2D view. Picture in picture stays in the place it has when it starts, without its own subtitles.
 
 The full list, with the reasons, is in [docs/RUST-PORT.md](docs/RUST-PORT.md).
 

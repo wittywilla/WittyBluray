@@ -7,15 +7,19 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use witty_disc_session::{ButtonView, Menu as MenuView, Presentation};
+use witty_disc_session::{ButtonView, Media, Menu as MenuView, Presentation};
+
+use witty_disc_session::log::{MENUS, note, quietly};
 
 use super::Core;
+use super::layout::Laid;
 use super::png::encode;
 use crate::graphics::{Nrgba, Rect};
 use crate::ig::{Button, ButtonState, Menu, NO_BUTTON, Page};
+use crate::mpls::{PlayItem, Playlist, Stream};
 use crate::nav::{Step, StepKind};
 use crate::sound::NO_SOUND;
-use crate::vm::{Effects, PSR_BUTTON};
+use crate::vm::{Effects, PSR_ANGLE, PSR_AUDIO, PSR_BUTTON, PSR_PG, PSR_SECONDARY};
 use crate::{Error, Result};
 
 /// The largest menu that is drawn: a Ultra HD frame.
@@ -130,23 +134,68 @@ impl Core {
         let Some((_, page)) = self.menu_page() else { return cur };
         let Some(b) = page.button(n - 1) else { return cur };
         let (id, cmds) = (b.id, b.commands.clone());
+        note(MENUS, || format!("button {n} pressed, with {} commands", cmds.len()));
         if let Some(ms) = self.menu.as_mut() {
             ms.selected = id;
         }
         self.touch_menu_state();
+        let before = self.chosen_streams();
         let st = self.nav.press_button(&cmds);
         self.sync_timer();
         if st.kind != StepKind::Stay {
             return self.show(st);
         }
         let fx = st.effects.unwrap_or_default();
-        let mut out = self.press_effects(&fx, cur);
+        let now = self.chosen_streams();
+        let mut out = if cur.kind == "title" && before.1 != now.1 {
+            self.streams_chosen(&fx)
+        } else if before.0 != now.0 {
+            // Subtitles need no other stream: the film just goes on.
+            let cur = self.subtitles_chosen(cur);
+            self.press_effects(&fx, cur)
+        } else {
+            self.press_effects(&fx, cur)
+        };
         // The player is told once, in this answer, whichever way it ends. What the session keeps never
         // says it, or the next answer would say it again.
         if let Some(still) = fx.still {
             out.pause = Some(still);
         }
         out
+    }
+
+    /// The registers of the streams playing: the subtitles', then sound, angle and the second streams.
+    fn chosen_streams(&self) -> (u32, [u32; 3]) {
+        let r = &self.nav.registers().psr;
+        (r[PSR_PG], [r[PSR_AUDIO], r[PSR_ANGLE], r[PSR_SECONDARY]])
+    }
+
+    /// A title that shows the subtitles the registers say now.
+    fn subtitles_chosen(&mut self, mut p: Presentation) -> Presentation {
+        let pg = self.nav.registers().psr[PSR_PG];
+        if let Some(tv) = p.title.as_mut() {
+            let n = i64::from(pg & 0xfff) - 1;
+            if n >= 0 && n < tv.subtitles.len() as i64 {
+                tv.sub_n = if pg >> 31 == 1 { n } else { -1 };
+                tv.forced_stream = n;
+                self.current = Some(p.clone());
+            }
+        }
+        p
+    }
+
+    /// A pop-up menu's button chose another sound, angle or second stream: the film goes on from where it is, with it.
+    fn streams_chosen(&mut self, fx: &Effects) -> Presentation {
+        self.apply_effects(fx);
+        self.seek_to = self.here;
+        let st = self.step.clone().unwrap_or_default();
+        let mut p = self.present(st, true);
+        if fx.popup_off
+            && let Some(m) = p.menu.as_mut()
+        {
+            m.closed = true;
+        }
+        p
     }
 
     fn press_effects(&mut self, fx: &Effects, cur: Presentation) -> Presentation {
@@ -313,15 +362,9 @@ impl Core {
         } else {
             self.menu = None;
         }
-        let laid = self.layout(&pl, Self::one_item(st));
-        let (_, audio) = self.audio_for(it);
-        let mut m = self.build_media(&laid, it, audio)?;
+        let (laid, audio, m) = self.menu_media(st, &pl, it)?;
         p.music = self.music_for(&pl, audio);
         p.kind = "menu".to_string();
-        // A menu loops only if the disc's program plays it again when it ends; a menu that moves on by
-        // itself (to the film, after a while) must get to.
-        m.r#loop = st.still_sec == 0.0 && self.nav.loops_at_end(Some(st));
-        m.still_sec = st.still_sec;
         p.media = Some(m);
         let Some(menu) = menu else {
             p.menu = Some(MenuView {
@@ -356,6 +399,48 @@ impl Core {
             }
         }
         Ok(())
+    }
+
+    /// The stream of a step that shows as a menu, with how it is laid out and its sound.
+    fn menu_media<'a>(&mut self, st: &Step, pl: &Arc<Playlist>, it: &'a PlayItem) -> Result<(Laid, Option<&'a Stream>, Media)> {
+        let laid = self.layout(pl, Self::one_item(st));
+        let (_, audio) = self.audio_for(it);
+        let mut m = self.build_media(&laid, it, audio)?;
+        // A menu loops only if the disc's program plays it again when it ends; a menu that moves on by
+        // itself (to the film, after a while) must get to.
+        m.r#loop = st.still_sec == 0.0 && self.nav.loops_at_end(Some(st));
+        m.still_sec = st.still_sec;
+        Ok((laid, audio, m))
+    }
+
+    /// The menu clip that plays when the one showing has ended, found by a copy of the navigator so that
+    /// nothing changes (Go: `prefetchNext`). A clip that loops or waits for the viewer has none, and what a
+    /// Java program does next isn't known. The next menu's graphics are read on the way and kept.
+    pub(crate) fn next_menu_clip(&mut self) -> Option<Media> {
+        let p = self.current.as_ref().filter(|p| p.kind == "menu" && p.bdj.is_none())?;
+        let m = p.media.as_ref()?;
+        if m.r#loop || m.still_sec < 0.0 {
+            return None;
+        }
+        let mut ahead = self.nav.clone();
+        let st = quietly(|| ahead.playlist_ended());
+        if st.kind != StepKind::Play {
+            return None;
+        }
+        let pl = st.playlist.clone()?;
+        let it = pl.items.get(st.item)?;
+        // As `present` tells a menu from a title.
+        let graphics = if st.menu { self.load_menu(&st) } else { None };
+        let on = graphics.as_ref().is_some_and(|m| !m.popup);
+        let asked = self.asked.as_ref().is_some_and(|a| Arc::ptr_eq(a, &pl));
+        if !on && (asked || !matches!(st.title, 0 | 0xffff)) {
+            return None;
+        }
+        // Built as it will be then, with the registers as the disc leaves them.
+        let now = std::mem::replace(&mut self.nav, ahead);
+        let built = self.menu_media(&st, &pl, it);
+        self.nav = now;
+        built.ok().map(|(_, _, m)| m)
     }
 
     /// Fills `p.menu` with the current page of a menu. `popup` marks a menu the player shows only on
