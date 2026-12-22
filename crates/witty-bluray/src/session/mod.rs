@@ -17,7 +17,7 @@ pub(crate) mod png;
 mod subs;
 mod title;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -32,7 +32,6 @@ pub use bdj::{BDJ_HEIGHT, BDJ_IDLE, BDJ_WIDTH, JavaEvent, JavaHost, JavaLauncher
 pub use encrypted::scrambled;
 pub use guide::{Choice, Guide, MAX_OTHERS};
 
-use crate::graphics::Nrgba;
 use crate::heuristics::{RankOptions, Ranking};
 use crate::ig::Menu;
 use crate::mpls::Playlist;
@@ -178,9 +177,7 @@ pub(crate) struct Core {
     menus: HashMap<i64, Art>,
     art_seq: i64,
     menu_cache: HashMap<String, Option<Arc<Menu>>>,
-    sub_pics: HashMap<String, Nrgba>,
-    /// The subtitle pictures in the order they were kept: the oldest go first when there are too many.
-    sub_order: VecDeque<String>,
+    sub_pics: subs::SubPics,
     text_cues: HashMap<String, Vec<TextCue>>,
     /// Seconds into the playlist: continue here after a stream change.
     seek_to: f64,
@@ -214,8 +211,7 @@ impl Core {
             menus: HashMap::new(),
             art_seq: 0,
             menu_cache: HashMap::new(),
-            sub_pics: HashMap::new(),
-            sub_order: VecDeque::new(),
+            sub_pics: subs::SubPics::default(),
             text_cues: HashMap::new(),
             seek_to: 0.0,
             start_at: None,
@@ -698,7 +694,7 @@ impl Session for Core {
     }
 
     fn sub_pic(&mut self, key: &str) -> Option<Vec<u8>> {
-        png::encode(self.sub_pics.get(key)?)
+        self.sub_pics.get(key).filter(|p| !p.is_empty()).map(<[u8]>::to_vec)
     }
 
     fn bdj(&self) -> Option<Arc<dyn Bdj>> {
