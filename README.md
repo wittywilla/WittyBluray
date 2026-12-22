@@ -159,7 +159,7 @@ wittybluray rank <disc> --libbluray target/release/wittybluray-libbluray
 
 Playlists, lengths, chapters, angles and the title it would play are compared with WittyBluray's. Disagreements are listed and lower the ranking's confidence; WittyBluray's own answer is never replaced. It never decrypts: a disc is only handed over when its streams are clear and it has no `AACS` and no `BDSVM` folder, no key file is given, and the parts of libbluray that load a decryption library or start Java aren't in the program.
 
-libbluray is VideoLAN's, under the LGPL 2.1 or later. Its source is in `crates/wittybluray-libbluray/vendor`, with one fix for damaged discs, so you can build the program with a version of your own.
+libbluray is VideoLAN's, under the LGPL 2.1 or later. Its source is in `crates/wittybluray-libbluray/vendor`, with fixes for damaged discs, so you can build the program with a version of your own.
 
 ### As a library
 

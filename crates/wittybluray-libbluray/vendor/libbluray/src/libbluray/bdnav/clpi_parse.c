@@ -16,6 +16,9 @@
  * You should have received a copy of the GNU Lesser General Public
  * License along with this library. If not, see
  * <http://www.gnu.org/licenses/>.
+ *
+ * Changed for WittyBluray on 2026-12-22: the numbers an EP map and a playlist give are checked before they are used
+ * (_parse_ep_map_stream, clpi_find_stc_spn, clpi_lookup_spn).
  */
 
 #if HAVE_CONFIG_H
@@ -363,6 +366,13 @@ _parse_ep_map_stream(BITSTREAM *bits, CLPI_EP_MAP_ENTRY *ee)
         fine[ii].pts_ep                = bs_read(bits, 11);
         fine[ii].spn_ep                = bs_read(bits, 17);
     }
+
+    for (ii = 0; ii < ee->num_ep_coarse; ii++) {
+        if (coarse[ii].ref_ep_fine_id < 0 || coarse[ii].ref_ep_fine_id >= ee->num_ep_fine) {
+            BD_DEBUG(DBG_HDMV|DBG_CRIT, "clpi_parse: EP coarse entry without a fine entry\n");
+            return 0;
+        }
+    }
     return 1;
 }
 
@@ -426,7 +436,7 @@ clpi_find_stc_spn(const CLPI_CL *cl, uint8_t stc_id)
 
     for (ii = 0; ii < cl->sequence.num_atc_seq; ii++) {
         atc = &cl->sequence.atc_seq[ii];
-        if (stc_id < atc->offset_stc_id + atc->num_stc_seq) {
+        if (stc_id >= atc->offset_stc_id && stc_id < atc->offset_stc_id + atc->num_stc_seq) {
             return atc->stc_seq[stc_id - atc->offset_stc_id].spn_stc_start;
         }
     }
@@ -534,6 +544,9 @@ done:
             return cl->clip.num_source_packets;
         }
         jj = entry->coarse[ii].ref_ep_fine_id;
+    }
+    if (jj < 0 || jj >= entry->num_ep_fine) {
+        return before ? 0 : cl->clip.num_source_packets;
     }
     spn = (entry->coarse[ii].spn_ep & ~0x1FFFF) + entry->fine[jj].spn_ep;
     return spn;

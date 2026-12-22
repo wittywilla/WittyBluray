@@ -27,6 +27,6 @@ Third-party components:
 
 - libbluray 1.5.0 (LGPL-2.1-or-later, https://www.videolan.org/developers/libbluray.html),
   built into the separate program wittybluray-libbluray, which gives a second
-  opinion on a disc's titles. Its source, with one fix described in
+  opinion on a disc's titles. Its source, with fixes described in
   crates/wittybluray-libbluray/vendor/README.md, is in that folder, and its licence in licenses/libbluray.txt.
   The parts that load a decryption library aren't included.

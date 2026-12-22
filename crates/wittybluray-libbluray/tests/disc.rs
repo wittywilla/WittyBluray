@@ -61,8 +61,10 @@ fn damaged_files_are_an_answer() {
 }
 
 fn damage(dir: &Path, cut: bool, next: &mut impl FnMut() -> usize) {
-    for e in std::fs::read_dir(dir).unwrap() {
-        let p = e.unwrap().path();
+    // In one order on every system, so that each tries the same damage.
+    let mut paths: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
+    paths.sort();
+    for p in paths {
         if p.is_dir() {
             damage(&p, cut, next);
             continue;
@@ -88,6 +90,8 @@ fn damage(dir: &Path, cut: bool, next: &mut impl FnMut() -> usize) {
 fn it_can_load_no_decryption_library() {
     let program = std::fs::read(env!("CARGO_BIN_EXE_wittybluray-libbluray")).unwrap();
     for name in ["libaacs", "libbdplus", "libmmbd", "LIBAACS_PATH", "LIBBDPLUS_PATH", "libjvm"] {
-        assert!(!program.windows(name.len()).any(|w| w == name.as_bytes()), "{name} is in the program");
+        // The whole string, as a loader is given it: a debug build also holds the names of the header's fields.
+        let text = format!("{name}\0");
+        assert!(!program.windows(text.len()).any(|w| w == text.as_bytes()), "{name} is in the program");
     }
 }
