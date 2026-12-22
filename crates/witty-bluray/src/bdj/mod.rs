@@ -12,25 +12,27 @@
 //! the disc's own areas; the process has a memory limit and dies with the session; and it stays off
 //! until the owner turns it on.
 //!
-//! The process runs in the program that holds the session, with std only: no namespaces (the host's
-//! sandbox confines a module's children), and its limits are watched from this side of the pipe.
+//! The process is in a box of the system's as well ([`outer_box`]), and its limits are watched from this side of the
+//! pipe.
 
 pub(crate) mod check;
 pub(crate) mod confine;
+mod here;
 pub(crate) mod host;
 pub(crate) mod limits;
 pub(crate) mod link;
 pub(crate) mod local;
-mod proc;
+pub(crate) mod proc;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 pub use check::{jdk_classes, missing_classes};
-pub use confine::confined;
+pub use confine::{OuterBox, outer_box};
+pub use here::{Here, Why, here};
 pub use host::{Event, Host, Options, export_program, sync_lines, title_lines};
 pub use limits::{Limits, ProcUsage};
 pub use link::{LinkMsg, LinkOpener, LinkOut, LinkServer, RemoteJava, serve_link};
@@ -57,13 +59,6 @@ pub struct Java {
 
 fn exe_name() -> &'static str {
     if cfg!(windows) { "java.exe" } else { "java" }
-}
-
-/// Looks a program up in the PATH.
-pub(crate) fn look_path(name: &str) -> Option<PathBuf> {
-    let paths = std::env::var_os("PATH")?;
-    let exe = if cfg!(windows) && !name.contains('.') { format!("{name}.exe") } else { name.to_string() };
-    std::env::split_paths(&paths).map(|d| d.join(&exe)).find(|p| p.is_file())
 }
 
 /// Where the package's Java runtime is, when the program was told ([`set_bundled_java`]).
@@ -125,10 +120,9 @@ impl Java {
     /// and reports its version. `cache_dir` is where the runtime's jar is written.
     pub fn probe(&mut self, cache_dir: &Path) -> Result<String> {
         let jar = write_runtime(cache_dir)?;
-        let mut cmd = Command::new(&self.path);
-        cmd.args(jvm_args(&jar)).args(["witty.bdj.Main", ".", ".", ".", "probe"]);
-        let out =
-            run_capture(cmd, None, Duration::from_secs(20)).map_err(|e| Error::other(format!("this Java cannot run BD-J ({e}): ")))?;
+        let out = self
+            .ask(cache_dir, &jar, "probe", None, Duration::from_secs(20))
+            .map_err(|e| Error::other(format!("this Java cannot run BD-J ({e}): ")))?;
         if !out.ok {
             return Err(Error::other(format!("this Java cannot run BD-J ({}): {}", out.status, last_line(&out.stderr))));
         }
@@ -144,14 +138,26 @@ impl Java {
     /// list lives in the runtime, so Java answers.
     pub fn refused(&self, cache_dir: &Path, names: &[String]) -> Result<Vec<String>> {
         let jar = write_runtime(cache_dir)?;
-        let mut cmd = Command::new(&self.path);
-        cmd.args(jvm_args(&jar)).args(["witty.bdj.Main", ".", ".", ".", "refused"]);
         let input = format!("{}\n", names.join("\n")).into_bytes();
-        let out = run_capture(cmd, Some(input), Duration::from_secs(30))?;
+        let out = self.ask(cache_dir, &jar, "refused", Some(input), Duration::from_secs(30))?;
         if !out.ok {
             return Err(Error::other(format!("Java stopped: {}", out.status)));
         }
         Ok(out.stdout.lines().filter_map(|l| l.trim().strip_prefix("refused ").map(str::to_string)).collect())
+    }
+
+    /// Asks the runtime something, in the box a disc's programs run in: a Java that can't run there can't run them.
+    fn ask(&self, cache_dir: &Path, jar: &Path, what: &str, input: Option<Vec<u8>>, limit: Duration) -> Result<Captured> {
+        static ASKED: AtomicU64 = AtomicU64::new(0);
+        let n = ASKED.fetch_add(1, Ordering::Relaxed);
+        let dir = std::path::absolute(cache_dir)?.join(format!("ask-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        let places = confine::Places { jar: std::path::absolute(jar)?, disc: dir.clone(), temp: dir.clone(), store: dir.clone() };
+        let mut args = jvm_args(&places.jar);
+        args.extend(["witty.bdj.Main", ".", ".", ".", what].map(str::to_string));
+        let out = proc::start(&self.path, &args, &places, None).map_err(Error::from).and_then(|s| run_capture(s, input, limit));
+        let _ = std::fs::remove_dir_all(&dir);
+        out
     }
 }
 
@@ -205,17 +211,13 @@ pub(crate) struct Captured {
     pub stderr: String,
 }
 
-/// Runs a program to its end, within `limit`, feeding it `input`. A program that hangs is killed.
-pub(crate) fn run_capture(mut cmd: Command, input: Option<Vec<u8>>, limit: Duration) -> Result<Captured> {
-    proc::hide(&mut cmd);
-    cmd.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = cmd.spawn()?;
-    if let (Some(data), Some(mut stdin)) = (input, child.stdin.take()) {
-        std::thread::spawn(move || {
-            use std::io::Write;
-            let _ = stdin.write_all(&data);
-        });
-    }
+/// Follows a program to its end, within `limit`, feeding it `input`. A program that hangs is killed.
+fn run_capture(started: proc::Started, input: Option<Vec<u8>>, limit: Duration) -> Result<Captured> {
+    let proc::Started { mut process, mut stdin, stdout, stderr } = started;
+    std::thread::spawn(move || {
+        use std::io::Write;
+        let _ = stdin.write_all(&input.unwrap_or_default()); // then it is closed
+    });
     fn drain(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
         std::thread::spawn(move || {
             let mut b = Vec::new();
@@ -223,22 +225,18 @@ pub(crate) fn run_capture(mut cmd: Command, input: Option<Vec<u8>>, limit: Durat
             b
         })
     }
-    let out = child.stdout.take().map(drain);
-    let err = child.stderr.take().map(drain);
+    let (out, err) = (drain(stdout), drain(stderr));
     let end = Instant::now() + limit;
-    let status = loop {
-        if let Some(s) = child.try_wait()? {
+    let ended = loop {
+        if let Some(s) = process.try_wait()? {
             break s;
         }
         if Instant::now() >= end {
-            proc::kill_tree(&mut child);
-            let _ = child.wait();
+            let _ = process.end();
             return Err(Error::other("it did not answer in time"));
         }
-        std::thread::sleep(Duration::from_millis(10));
+        std::thread::sleep(proc::LOOK);
     };
-    let text = |h: Option<std::thread::JoinHandle<Vec<u8>>>| {
-        h.and_then(|h| h.join().ok()).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
-    };
-    Ok(Captured { ok: status.success(), status: status.to_string(), stdout: text(out), stderr: text(err) })
+    let text = |h: std::thread::JoinHandle<Vec<u8>>| h.join().map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    Ok(Captured { ok: ended.ok, status: ended.text, stdout: text(out), stderr: text(err) })
 }

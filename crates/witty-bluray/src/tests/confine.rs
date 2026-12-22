@@ -1,75 +1,166 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! What the namespaces promise: the process a disc's code runs in
-//! has no network beyond a loopback of its own, no shared IPC, and only the server's own id mapped. Linux only; skipped (with a line saying so) where unprivileged user namespaces are
-//! refused, unless WITTY_REQUIRE_NAMESPACES is set, as on CI.
+//! What the outer box promises, tried from inside it by the system's own shell in Java's place: it reaches its own
+//! places and nothing else. Skipped (with a line saying so) for what this system hasn't, unless WITTY_REQUIRE_BOX is
+//! set, as on CI.
 
-use std::net::TcpListener;
-use std::process::Command;
+use std::io::Read;
+use std::path::Path;
+use std::time::{Duration, Instant};
 
-use crate::bdj::confine::{confine, linux};
+use crate::bdj::confine::Places;
+use crate::bdj::{outer_box, proc};
+use crate::synth::TempDir;
 
-fn allowed() -> bool {
-    if linux::allowed() {
-        return true;
+fn there(has: bool, what: &str) -> bool {
+    if !has {
+        assert!(std::env::var_os("WITTY_REQUIRE_BOX").is_none(), "this run requires the box, and this system's has no part for {what}");
+        eprintln!("skipped: no box for {what} here");
     }
-    assert!(std::env::var_os("WITTY_REQUIRE_NAMESPACES").is_none(), "user namespaces are refused here, and the run requires them");
-    eprintln!("skipped: user namespaces aren't allowed here");
-    false
+    has
 }
 
-fn confined_sh(script: &str) -> String {
-    let mut cmd = Command::new("/bin/sh");
-    cmd.args(["-c", script]);
-    assert!(confine(&mut cmd), "namespaces are allowed, and weren't used");
-    let out = cmd.output().expect("the confined shell runs");
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    String::from_utf8_lossy(&out.stdout).into_owned()
+struct Room {
+    dir: TempDir,
+    places: Places,
 }
 
-// TestConfinedHasNoNetwork: what runs a disc's code has no network beyond a loopback of its own, so even a
-// way out of the runtime couldn't reach the server, the home network or the internet.
+fn room() -> Room {
+    let dir = TempDir::new();
+    let at = |n: &str| dir.path().join(n);
+    for d in ["disc", "temp", "store"] {
+        std::fs::create_dir(at(d)).unwrap();
+    }
+    std::fs::write(at("jar"), "jar").unwrap();
+    std::fs::write(at("disc/file"), "disc").unwrap();
+    std::fs::write(at("secret"), "TOPSECRET").unwrap();
+    let places = Places { jar: at("jar"), disc: at("disc"), temp: at("temp"), store: at("store") };
+    Room { dir, places }
+}
+
+/// Runs a line of the shell's own commands in the box, and gives what it printed.
+fn boxed(places: &Places, line: &str) -> String {
+    let (shell, flag) = if cfg!(windows) {
+        (format!("{}\\System32\\cmd.exe", std::env::var("SystemRoot").unwrap()), "/c")
+    } else {
+        ("/bin/dash".to_string(), "-c")
+    };
+    let shell = if Path::new(&shell).exists() { shell } else { "/bin/sh".to_string() };
+    let mut s = proc::start(Path::new(&shell), &[flag.to_string(), line.to_string()], places, None).expect("the shell starts in the box");
+    drop(s.stdin);
+    let end = Instant::now() + Duration::from_secs(20);
+    while s.process.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < end, "it did not end");
+        std::thread::sleep(proc::LOOK);
+    }
+    let mut out = String::new();
+    s.stdout.read_to_string(&mut out).unwrap();
+    s.stderr.read_to_string(&mut out).unwrap();
+    out
+}
+
 #[test]
-fn confined_has_no_network() {
-    if !allowed() {
+fn it_uses_its_own_places_only() {
+    if !there(outer_box().files, "files") {
         return;
     }
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
-    let out = confined_sh("cat /proc/net/dev; echo ==; cat /proc/net/tcp");
-    let (dev, tcp) = out.split_once("==").unwrap();
+    let r = room();
+    let at = |n: &str| r.dir.path().join(n).display().to_string();
+    let read = |f: &str| if cfg!(windows) { format!("type \"{f}\"") } else { format!("read l < '{f}'; echo \"got $l\"") };
+    let write = |f: &str| if cfg!(windows) { format!("echo x> \"{f}\"") } else { format!("echo x > '{f}'") };
+    // Files written without a line's end: `read` gives what it got all the same.
+    assert!(boxed(&r.places, &read(&at("disc/file"))).contains("disc"), "its disc");
+    boxed(&r.places, &write(&at("temp/a")));
+    boxed(&r.places, &write(&at("store/a")));
+    assert!(Path::new(&at("temp/a")).exists() && Path::new(&at("store/a")).exists(), "its own places");
+    assert!(!boxed(&r.places, &read(&at("secret"))).contains("TOPSECRET"), "a file outside was read");
+    for f in ["secret", "new", "disc/file", "disc/new", "jar"] {
+        boxed(&r.places, &write(&at(f)));
+    }
+    assert!(!Path::new(&at("new")).exists() && !Path::new(&at("disc/new")).exists(), "a file was made outside");
+    for (f, held) in [("secret", "TOPSECRET"), ("disc/file", "disc"), ("jar", "jar")] {
+        assert_eq!(std::fs::read_to_string(at(f)).unwrap(), held, "{f} was changed");
+    }
+}
+
+/// Only a folder that is a Java's is opened to the box: never the disk's root, or `/usr`, for a program found there.
+#[test]
+fn only_a_javas_own_folder_is_opened() {
+    let dir = TempDir::new();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    std::fs::create_dir_all(root.join("bin")).unwrap();
+    std::fs::write(root.join("bin/java"), "").unwrap();
+    let home = |p: &Path| crate::bdj::confine::java_home(p);
+    if cfg!(unix) {
+        assert_eq!(home(&root.join("bin/java")), root.join("bin/java"), "no Java there");
+        std::fs::create_dir(root.join("lib")).unwrap();
+        std::fs::write(root.join("lib/modules"), "").unwrap();
+        assert_eq!(home(&root.join("bin/java")), root);
+        assert_ne!(home(Path::new("/bin/sh")), Path::new("/"));
+    }
+}
+
+#[test]
+fn it_starts_no_program() {
+    if !there(outer_box().programs, "programs") {
+        return;
+    }
+    let r = room();
+    let line = if cfg!(windows) { "%SystemRoot%\\System32\\whoami.exe && echo STARTED" } else { "/bin/ls / && echo STARTED" };
+    let out = boxed(&r.places, line);
+    assert!(!out.contains("STARTED"), "{out}");
+}
+
+#[cfg(unix)]
+#[test]
+fn it_signals_no_other_process() {
+    if !there(outer_box().others, "other programs") {
+        return;
+    }
+    let r = room();
+    let out = boxed(&r.places, &format!("kill -0 {} && echo REACHED; kill -0 $$ && echo itself", std::process::id()));
+    assert!(!out.contains("REACHED") && out.contains("itself"), "{out}");
+}
+
+/// The filter knows the process's own number only once the child puts it in.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_filter_takes_the_childs_number() {
+    let [mut first, second] = crate::bdj::confine::linux::filters().unwrap().expect("this processor has filters");
+    let calls = if cfg!(target_arch = "x86_64") { 4 } else { 2 }; // kill and tgkill, and once more for x32
+    assert_eq!(crate::bdj::confine::linux::own(&mut first, 7), calls);
+    assert_eq!(crate::bdj::confine::linux::own(&mut first, 7), 0);
+    assert!(!second.is_empty());
+}
+
+/// Where the system lets it have namespaces, it has a network and user of its own too.
+#[cfg(target_os = "linux")]
+#[test]
+fn it_has_a_network_and_user_of_its_own() {
+    if !crate::bdj::confine::linux::namespaces() {
+        assert!(std::env::var_os("WITTY_REQUIRE_NAMESPACES").is_none(), "user namespaces are refused here, and the run requires them");
+        eprintln!("skipped: user namespaces aren't allowed here");
+        return;
+    }
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let r = room();
+    let show = |f: &str| boxed(&r.places, &format!("while read -r l; do echo \"$l\"; done < {f}"));
+    let dev = show("/proc/net/dev");
+    assert!(dev.contains("lo:"), "{dev}");
     for line in dev.lines().skip(2) {
         if let Some((name, _)) = line.trim().split_once(':') {
-            assert_eq!(name, "lo", "the confined process sees the network interface {name:?}");
+            assert_eq!(name, "lo", "it sees the network interface {name:?}");
         }
     }
     // The listener above is in the server's network: the confined process can't see it.
     let port = format!(":{:04X} ", l.local_addr().unwrap().port());
-    assert!(!tcp.contains(&port), "the confined process sees the server's own sockets");
-}
-
-/// Its own IPC and network namespaces (not the server's), and a user namespace that maps only the server's
-/// own ids, with setgroups refused.
-#[test]
-fn confined_has_its_own_ipc_and_user() {
-    if !allowed() {
-        return;
-    }
-    let ns = |n: &str| std::fs::read_link(format!("/proc/self/ns/{n}")).unwrap().display().to_string();
-    let out = confined_sh(
-        "readlink /proc/self/ns/ipc; readlink /proc/self/ns/net; readlink /proc/self/ns/user; \
-         cat /proc/self/uid_map /proc/self/gid_map /proc/self/setgroups",
-    );
-    let lines: Vec<&str> = out.lines().map(str::trim).collect();
-    assert_ne!(lines[0], ns("ipc"), "the server's IPC namespace");
-    assert_ne!(lines[1], ns("net"), "the server's network namespace");
-    assert_ne!(lines[2], ns("user"), "the server's user namespace");
-    // The server's own ids, from /proc.
+    assert!(!show("/proc/net/tcp").contains(&port), "it sees the server's own sockets");
     let me = std::fs::read_to_string("/proc/self/status").unwrap();
     let id = |key: &str| me.lines().find(|l| l.starts_with(key)).unwrap().split_whitespace().nth(1).unwrap().to_string();
-    let (uid, gid) = (id("Uid:"), id("Gid:"));
-    let map = |l: &str| l.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
-    assert_eq!(map(lines[3]), [uid.clone(), uid, "1".into()], "only the server's user is mapped");
-    assert_eq!(map(lines[4]), [gid.clone(), gid, "1".into()], "only the server's group is mapped");
-    assert_eq!(lines[5], "deny", "the process can't take on other groups");
+    for (file, id) in [("/proc/self/uid_map", id("Uid:")), ("/proc/self/gid_map", id("Gid:"))] {
+        let map = show(file);
+        assert_eq!(map.split_whitespace().collect::<Vec<_>>(), [&id, &id, "1"], "only the server's own is mapped");
+    }
+    assert_eq!(show("/proc/self/setgroups").trim(), "deny", "it can't take on other groups");
 }
