@@ -335,7 +335,7 @@ fn kind_sentence(fs: &dyn DiscFs) -> String {
 }
 
 /// An open disc file system shared by the check and the engine, which wants to own one.
-struct SharedFs(Arc<dyn DiscFs>);
+pub struct SharedFs(pub Arc<dyn DiscFs>);
 
 impl DiscFs for SharedFs {
     fn label(&self) -> &str {

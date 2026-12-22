@@ -82,15 +82,17 @@ A 5xx from the host is returned as an error. The tests are `tests::describe_sets
 
 The module offers WittyDisc's `disc.playback` 1.2.0 (what WittyTV's disc channels and previews call: titles with their scenes' ends and pictures, and a title's stream from a chapter or a second, to a second, or as a cheap preview at most 360 lines tall, which goes to the host's transcode as `maxHeight`): `main.rs` wraps the module with `witty_disc_routes::playback::playback`, `witty.json` carries its `provides` and `features.provide`, and `build.rs` writes `disc.playback.json` (ignored by git). Test: `tests::manifest_offers_disc_playback`; the calls are WittyDisc's (`tests/http.rs::another_module_lists_a_discs_titles_and_streams_one_through_disc_playback`).
 
+## Checking a disc
+
+- An administrator's **Check this disc** is the module's own route, `POST /discs/{item}/check`; the host's library check (`extends.checks` `disc`) looks at up to 20 Blu-rays.
+- `wittybluray:diagnose` (`extends.diagnose`) checks a folder or an image an administrator picks by its path, in a library or not. WittyDisc's `check_path` opens it, and the engine's check runs on it, with libbluray's second opinion when that setting is on. Its two options come with WittyDisc's dialogs (`views/disc-settings/diagnose-options.json`): look for damage (on), press every menu button (off).
+
 ## Gaps
 
 - **Linux limits** (`/proc`) are covered by parser tests only; the real-Java tests ran on macOS.
-- **The transcode request** at the pinned SDK has no `hdr` or picture height, so the module does not send them.
-- **Secondary audio and picture in picture** are recorded, not mixed in; the 2D view of a 3D disc plays.
-- **A sub-path audio stream** is laid out as its own `Media`, but a `Presentation` holds one, so only a slideshow's music is carried.
-- **`declares.logTopics`** carries ids only; the topics' labels are in `docs/description.md`.
-
-- **The play address of server-built items (DSC-026, partial).** The page rows go to `/play/disc/wittybluray/{item}?mode=…` and carry it as `playRoute`; the film's row adds `&t=` from a resume point (`tests::rows_that_play_carry_play_route`). Library rows and item pages are built by the server, and the SDK has no hook yet for a module to give them `playRoute`. The `fx=` part waits for the disc settings view.
+- **HDR and picture height** of a playlist are in the session's `Media` and in `StreamOptions`, but the pinned SDK's `TranscodeRequest` and `DiscMedia` have no field for them, so the server doesn't get them. It finds them in the stream. `StreamOptions.length` and `max_height` are sent.
+- **Secondary audio and picture in picture** are recorded, not mixed in: the pinned SDK's `DiscMedia` names one video and one audio stream of one input, with no second input, mixing or placement. The 2D view of a 3D disc plays.
+- **The log topics write nothing.** `nav`, `menus` and `bdj` are declared, but the pinned SDK doesn't tell a module which topics an administrator turned on, and the server keeps every line a module writes at one level. Writing each step always would fill the log.
 
 - **Linux namespaces for Java (BLU-046):** the tests (`tests::confine`) run only on Linux and skip where unprivileged user namespaces are refused (Ubuntu 24.04 refuses them by default through AppArmor). Not yet seen run un-skipped.
 

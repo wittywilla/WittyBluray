@@ -83,6 +83,7 @@ async fn main() -> std::process::ExitCode {
         .event(events::ACTIVITY_CHANGED, activity)
         .uninstall(uninstall)
         .check("disc", check::run_library_check)
+        .diagnose(check::run_diagnose)
         .describe(|cx, d| async move {
             let host = cx.host_as_module().clone();
             let q = &cx;

@@ -31,6 +31,7 @@ It's a module of [WittyMediaServer](https://github.com/wittywilla/WittyMediaServ
 - **Reads copies that went wrong.** Every length in every file is checked, a damaged part of a file is left out and named, each structure falls back on its `BACKUP` copy when it is missing, unreadable or contradicts the rest of the disc, and playlists, clip information and stream file sizes are checked against each other. A copy with no `index.bdmv` or `MovieObject.bdmv` plays from its playlists.
 - **Refuses encrypted discs.** AACS-encrypted discs are refused and BD+ is not run. Nothing is decrypted. The server makes its own check as well, whatever a module says.
 - **Checks a disc.** An administrator's **Check this disc** (and the host's library check) reports what is wrong with a copy, presses every menu button and lists the dead ends.
+- **Diagnoses a folder or an image.** An administrator picks one, in a library or not, and learns what is on it, what is damaged and whether it is copy-protected.
 - **Tells you what's on a disc.** The `wittybluray` command-line tool reports all of this, simulates the menus and draws menu pages.
 
 It doesn't do these yet:

@@ -17,7 +17,7 @@ tokio = { version = "1", features = ["fs", "macros", "rt", "sync"] }
 witty = { git = "https://github.com/wittywilla/WittyModule", rev = "86125d3c35e99d0511fd0cd207973772d66d908d" }
 # The engine, with the questions for the `libbluray` process (wittybluray-libbluray).
 witty-bluray = { path = "../witty-bluray", features = ["libbluray"] }
-witty-disc-check.workspace = true
+witty-disc-check = { workspace = true, features = ["module"] }
 witty-disc-fs.workspace = true
 witty-disc-routes.workspace = true
 witty-disc-session.workspace = true

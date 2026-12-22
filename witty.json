@@ -51,6 +51,10 @@
     {
       "capability": "library.write",
       "why": "Gives each Blu-ray it describes a play address that opens this module's player."
+    },
+    {
+      "capability": "diagnose",
+      "why": "Looks at a Blu-ray folder or image an administrator picks, only for that task, and says what is on it, what is damaged and whether it is copy-protected."
     }
   ],
   "processes": {
@@ -64,7 +68,8 @@
         "store",
         "data",
         "features.provide",
-        "library.write"
+        "library.write",
+        "diagnose"
       ],
       "limits": {
         "memory": "128MB",
@@ -195,7 +200,8 @@
   "events": {
     "subscribe": [
       "library.item.removed",
-      "activity.changed"
+      "activity.changed",
+      "task.cancelled"
     ]
   },
   "data": {
@@ -211,6 +217,24 @@
         "process": "main"
       }
     ],
+    "diagnose": {
+      "process": "main",
+      "kinds": [
+        {
+          "name": "bluray",
+          "title": "Blu-ray",
+          "markers": [
+            "BDMV"
+          ],
+          "extensions": [
+            ".iso",
+            ".img",
+            ".udf"
+          ]
+        }
+      ],
+      "options": "views/disc-settings/diagnose-options.json"
+    },
     "actions": [
       {
         "id": "disc-settings",
