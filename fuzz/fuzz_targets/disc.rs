@@ -17,7 +17,6 @@ use witty_bluray_fuzz::Memory;
 const BASES: &[&[u8]] = &[
     include_bytes!("../bases/synth"),
     include_bytes!("../bases/simple"),
-    include_bytes!("../bases/menu"),
     include_bytes!("../bases/subtitles"),
     include_bytes!("../bases/bdj"),
 ];
@@ -46,7 +45,7 @@ fn look(d: Disc) {
     for p in d.playlists.values().take(3) {
         let _ = p.chapters();
         let _ = d.playlist_duration(p);
-        let Some(item) = p.items.first() else { continue };
+        let Some(item) = p.items.iter().find(|i| !i.ig.is_empty()).or(p.items.first()) else { continue };
         let _ = d.clip_lead(&item.clip, 0x1011, 0, &[]);
         if let Some(s) = item.ig.first() {
             let _ = d.load_menu(&item.clip, s.pid, 4096);

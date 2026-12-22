@@ -11,7 +11,7 @@ use witty_bluray_fuzz::marked;
 fuzz_target!(|data: &[u8]| {
     let b = marked(data, b"MOBJ");
     let Ok(objects) = witty_bluray::parse_movie_objects(&b) else { return };
-    for i in 0..objects.len().min(4) {
-        let _ = witty_bluray::object_targets(&objects, i);
+    for (i, o) in objects.iter().enumerate().take(4) {
+        let _ = witty_bluray::object_targets(o, i);
     }
 });
