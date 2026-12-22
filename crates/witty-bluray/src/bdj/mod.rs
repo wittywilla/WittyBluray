@@ -3,8 +3,8 @@
 
 //! Runs a disc's BD-J applications. They are Java programs, so they need a Java runtime: a small one
 //! comes in the package (`scripts/java-runtime.sh`; see [`bundled_java`]), under OpenJDK's own licence, and
-//! is started as a separate program. A Java of the owner's (8 or newer) runs only when they say where it
-//! is. What is ours is the small platform (`runtime.jar`) that disc applications link against, drawing
+//! is started as a separate program. Another Java (8 or newer) runs only when the program using this engine
+//! names it: the player and the command line can, the server's module never does. What is ours is the small platform (`runtime.jar`) that disc applications link against, drawing
 //! into an off-screen picture and talking to this side over a pipe.
 //!
 //! A disc is untrusted input, and here it is also code. The runtime loads a disc's classes through a
@@ -95,7 +95,7 @@ pub(crate) fn packaged_java(program: &Path) -> Option<PathBuf> {
 }
 
 impl Java {
-    /// The Java to run: the one the owner names (`explicit`: a program, or a folder holding `bin`), else the
+    /// The Java to run: the one the caller names (`explicit`: a program, or a folder holding `bin`), else the
     /// one that comes with this program ([`bundled_java`]). Nothing else on the machine is looked for or used.
     /// The result is checked by [`Java::probe`].
     pub fn find(explicit: &str) -> Result<Java> {
@@ -118,7 +118,7 @@ impl Java {
         if path.is_file() {
             return Ok(Java { path, version: String::new() });
         }
-        Err(Error::other(format!("no Java found at {explicit}: leave the setting empty for the Java that comes with this program")))
+        Err(Error::other(format!("no Java found at {explicit}")))
     }
 
     /// Checks that this Java can run the platform (a stripped-down runtime without graphics cannot),

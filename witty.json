@@ -37,10 +37,9 @@
     },
     {
       "capability": "programs",
-      "why": "Starts the Java that comes with the module for discs with Java (BD-J) menus, only when an administrator turns that on, or a Java of the server's that an administrator names. Only the bdj process, which does nothing else, may.",
+      "why": "Starts the Java that comes with the module for discs with Java (BD-J) menus, only when an administrator turns that on. Only the bdj process, which does nothing else, may.",
       "programs": [
-        "java/bin/java",
-        "tool:java"
+        "java/bin/java"
       ],
       "optional": true
     },

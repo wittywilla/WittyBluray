@@ -19,7 +19,7 @@
 //!   holding the PNG, and `probe {version, path, cantRun}` for a link opened only to try Java.
 //!
 //! The link's query says which session: `session` (the folder's name under `bdj/sessions`), `key`
-//! (the disc's storage, [`storage_key`]) and `java` (the program, empty to find one), or `probe=1`.
+//! (the disc's storage, [`storage_key`]), or `probe=1`. Which Java runs is Java's side's to say, never the link's.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
@@ -113,8 +113,6 @@ fn sessions(data_dir: &Path) -> PathBuf {
 /// program files go in `data_dir`, which the other process must share.
 #[derive(Clone)]
 pub struct RemoteJava {
-    /// The program to use; empty finds one.
-    pub java: String,
     /// The folder both processes write in.
     pub data_dir: PathBuf,
     /// How the link is made.
@@ -124,15 +122,9 @@ pub struct RemoteJava {
 }
 
 impl RemoteJava {
-    /// Java found by the other process, with its files under `data_dir`.
+    /// The other process's Java, with its files under `data_dir`.
     pub fn new(data_dir: impl Into<PathBuf>, link: Arc<dyn LinkOpener>) -> Self {
-        RemoteJava { java: String::new(), data_dir: data_dir.into(), link, ready_within: READY_WITHIN }
-    }
-
-    /// Uses this Java (a program, or a folder holding `bin`).
-    pub fn with_java(mut self, path: &str) -> Self {
-        self.java = path.to_string();
-        self
+        RemoteJava { data_dir: data_dir.into(), link, ready_within: READY_WITHIN }
     }
 
     /// Asks the other process whether its Java can run a disc's programs (see [`LocalJava::probe`]).
@@ -156,7 +148,7 @@ impl RemoteJava {
                 s.1.notify_all();
             }
         };
-        let q = vec![("probe".to_string(), "1".to_string()), ("java".to_string(), self.java.clone())];
+        let q = vec![("probe".to_string(), "1".to_string())];
         let out = self.link.open(q, Box::new(inbox))?;
         let end = Instant::now() + self.ready_within;
         let mut g = lock(&said.0);
@@ -318,11 +310,7 @@ impl JavaLauncher for RemoteJava {
             saw_exit: AtomicBool::new(false),
             closing: AtomicBool::new(false),
         });
-        let q = vec![
-            ("session".to_string(), session.to_string()),
-            ("key".to_string(), storage_key(disc)),
-            ("java".to_string(), self.java.clone()),
-        ];
+        let q = vec![("session".to_string(), session.to_string()), ("key".to_string(), storage_key(disc))];
         let hears = st.clone();
         let out = match self.link.open(q, Box::new(move |m| hears.hear(m))) {
             Ok(o) => o,
@@ -421,9 +409,10 @@ pub struct LinkServer {
 }
 
 /// Answers a link from a session's process (see the module's documentation above). `data_dir` is the
-/// folder both processes share; `limits` holds Java to [`Limits::default`] when `None`. A link opened
+/// folder both processes share; `java` is the program to run, or a folder holding `bin`, and empty is the one that
+/// comes with this program; `limits` holds Java to [`Limits::default`] when `None`. A link opened
 /// only to try Java is answered and closed here.
-pub fn serve_link(data_dir: &Path, limits: Option<Limits>, query: &[(String, String)], out: Arc<dyn LinkOut>) -> LinkServer {
+pub fn serve_link(data_dir: &Path, java: &str, limits: Option<Limits>, query: &[(String, String)], out: Arc<dyn LinkOut>) -> LinkServer {
     let q = |k: &str| query.iter().find(|(n, _)| n == k).map_or("", |(_, v)| v.as_str());
     let fail = |error: String| {
         out.text(json(&Back::Failed { error }));
@@ -434,7 +423,7 @@ pub fn serve_link(data_dir: &Path, limits: Option<Limits>, query: &[(String, Str
         return fail("the Java process has no folder to write to".to_string());
     }
     if q("probe") == "1" {
-        let l = LocalJava { java: q("java").to_string(), data_dir: data_dir.to_path_buf(), limits: None };
+        let l = LocalJava { java: java.to_string(), data_dir: data_dir.to_path_buf(), limits: None };
         return match l.probe() {
             Ok(p) => {
                 out.text(json(&Back::Probe(p)));
@@ -448,7 +437,7 @@ pub fn serve_link(data_dir: &Path, limits: Option<Limits>, query: &[(String, Str
     if !session_ok(session) || !key_ok(key) {
         return fail("the link names no usable session".to_string());
     }
-    let java = match Java::find(q("java")) {
+    let java = match Java::find(java) {
         Ok(j) => j,
         Err(e) => return fail(e.to_string()),
     };

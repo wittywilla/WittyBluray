@@ -45,9 +45,42 @@ async fn start(settings: Value) -> WittyHost {
 }
 
 async fn start_with(settings: Value, more: impl FnOnce(Options) -> Options) -> WittyHost {
+    start_program(env!("CARGO_BIN_EXE_wittybluray").to_owned(), settings, more).await
+}
+
+/// The module's program in a package of its own with this Java in it, where the module looks for its Java
+/// (`bundled/<platform>/java` beside `bin/<platform>`): no setting names one.
+fn packaged(dir: &Path, java: &str) -> String {
+    let exe = Path::new(env!("CARGO_BIN_EXE_wittybluray"));
+    let bin = dir.join("bin/test");
+    std::fs::create_dir_all(&bin).unwrap();
+    let program = bin.join(exe.file_name().unwrap());
+    std::fs::copy(exe, &program).unwrap();
+    // `java` may be a link into the runtime's own folder.
+    let java = std::fs::canonicalize(java).unwrap();
+    copy_all(java.parent().and_then(Path::parent).expect("the runtime's folder"), &dir.join("bundled/test/java"));
+    program.display().to_string()
+}
+
+/// Copies a folder, following links.
+fn copy_all(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let (p, to) = {
+            let e = e.unwrap();
+            (e.path(), to.join(e.file_name()))
+        };
+        if p.is_dir() {
+            copy_all(&p, &to);
+        } else if p.exists() {
+            std::fs::copy(&p, &to).unwrap();
+        }
+    }
+}
+
+async fn start_program(exe: String, settings: Value, more: impl FnOnce(Options) -> Options) -> WittyHost {
     let c = witty_manifest::check(&root(), None);
     assert!(c.found.is_empty(), "{}", c.found.iter().map(ToString::to_string).collect::<String>());
-    let exe = env!("CARGO_BIN_EXE_wittybluray").to_owned();
     let commands = BTreeMap::from([
         ("main".to_owned(), vec![exe.clone()]),
         ("bdj".to_owned(), vec![exe.clone()]),
@@ -116,7 +149,7 @@ async fn drawn(h: &WittyHost, who: &Person, sid: &str) -> bool {
 /// can't run Java itself.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_java_status_is_asked_of_the_bdj_process() {
-    let h = start(json!({"bdj": true, "javaPath": "/no/such/java"})).await;
+    let h = start(json!({"bdj": true})).await;
     assert_eq!(h.processes()["bdj"].state(), State::Stopped);
     let st = json_of(&h, &admin(), "GET", "/bdj/status", None).await;
     assert_eq!(st["enabled"], true, "{st}");
@@ -138,7 +171,7 @@ async fn the_java_status_is_asked_of_the_bdj_process() {
 /// Java menus aren't allowed, in words, and the disc plays without them.
 #[tokio::test(flavor = "multi_thread")]
 async fn without_the_programs_permission_java_menus_are_said_not_to_be_allowed() {
-    let h = start_with(json!({"bdj": true, "javaPath": "/no/such/java"}), |mut o| {
+    let h = start_with(json!({"bdj": true}), |mut o| {
         o.refuse = vec!["programs".into()];
         o
     })
@@ -172,7 +205,8 @@ async fn the_module_follows_whether_anyone_is_playing() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_main_process_goes_on_when_bdj_dies() {
     let Some(j) = java() else { return };
-    let h = start(json!({"bdj": true, "javaPath": j})).await;
+    let package = tempfile::tempdir().unwrap();
+    let h = start_program(packaged(package.path(), &j), json!({"bdj": true}), |o| o).await;
     let who = admin();
     let (sid, p) = open(&h, &who).await;
     assert!(p["bdj"].is_object(), "Java runs: {p}");

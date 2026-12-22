@@ -802,7 +802,7 @@
       "get": {
         "operationId": "bdjStatus",
         "summary": "Whether Java menus (BD-J) can run on this server. Administrators only.",
-        "description": "The setting, the Java found, its version, or the reason it can't be used. While Java menus are off no Java is started: only what is set is told.",
+        "description": "The setting, and the version of the Java that comes with the module, or the reason it can't be used. While Java menus are off no Java is started, and only the setting is told.",
         "x-witty-auth": "admin",
         "responses": {
           "200": {
@@ -848,16 +848,6 @@
             "in": "query",
             "required": false,
             "description": "The disc's storage, kept between sessions.",
-            "schema": {
-              "type": "string",
-              "maxLength": 256
-            }
-          },
-          {
-            "name": "java",
-            "in": "query",
-            "required": false,
-            "description": "The Java program to run; empty finds one.",
             "schema": {
               "type": "string",
               "maxLength": 256
@@ -2123,8 +2113,6 @@
         "type": "object",
         "required": [
           "enabled",
-          "configured",
-          "javaPath",
           "version"
         ],
         "properties": {
@@ -2132,15 +2120,9 @@
             "type": "boolean",
             "description": "The Java menus setting."
           },
-          "configured": {
-            "type": "boolean",
-            "description": "A Java is named in the settings, or one was found."
-          },
-          "javaPath": {
-            "type": "string"
-          },
           "version": {
-            "type": "string"
+            "type": "string",
+            "description": "The version of the module's Java, when it can run a disc's programs."
           },
           "error": {
             "type": "string",

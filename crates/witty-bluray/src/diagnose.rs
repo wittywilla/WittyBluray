@@ -934,7 +934,7 @@ fn bdj_report(job: &dyn Job, d: &Disc, o: &DiscOptions) {
                 "BD-J is on, but there is no Java",
                 "Without Java the disc plays from its playlists, without its Java menus.",
             )
-            .fix("Java comes with the program. If you named a Java of your own under Settings, Playback & discs, correct or empty that setting; otherwise install the program again."),
+            .fix("Java comes with the program: install the program again."),
         );
     } else {
         job.add(Finding::new(

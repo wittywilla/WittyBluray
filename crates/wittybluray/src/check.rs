@@ -193,12 +193,11 @@ impl Checks for Real<'_> {
         let cx = self.0.clone();
         let rt = tokio::runtime::Handle::current();
         let it = item.clone();
-        // The Java menus are on, and which Java, are the administrator's settings.
-        // So is libbluray's second opinion.
+        // Whether the Java menus are on is the administrator's setting, and so is libbluray's second opinion.
         let mut second = false;
         if let Ok(s) = host.get_settings().await {
             let p = Prefs::from_settings(&s);
-            (o.bdj, o.java, second) = (p.bdj, p.java_path, p.libbluray);
+            (o.bdj, second) = (p.bdj, p.libbluray);
         }
         let from = bar(&mut o, damage);
         let told = rt.clone();
@@ -419,11 +418,11 @@ pub fn engine(mut o: DiscOptions, damage: bool, second: bool) -> Engine<'static>
 pub(crate) async fn run_diagnose(cx: Cx, req: DiagnoseRequest) -> Result<DiagnoseReport, Problem> {
     let damage = module::chosen(&req, "damage", true);
     let mut o = DiscOptions { crawl: module::chosen(&req, "crawl", false), ..Default::default() };
-    // The Java menus, which Java, and libbluray's second opinion are the administrator's settings.
+    // The Java menus and libbluray's second opinion are the administrator's settings.
     let mut second = false;
     if let Ok(s) = cx.host_as_module().get_settings().await {
         let p = Prefs::from_settings(&s);
-        (o.bdj, o.java, second) = (p.bdj, p.java_path, p.libbluray);
+        (o.bdj, second) = (p.bdj, p.libbluray);
     }
     let d = Diagnose { want: DiscKind::Bluray, damage, engine: Some(engine(o, damage, second)), no_turn };
     module::diagnose(&cx, &LINE, &req, d).await

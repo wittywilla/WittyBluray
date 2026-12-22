@@ -20,7 +20,7 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 
 ### What changed for users
 
-- **Java comes with the module.** Discs with Java (BD-J) menus need nothing installed: each package has a small Java runtime of its own. The server's own Java is used only when the setting names it.
+- **Java comes with the module.** Discs with Java (BD-J) menus need nothing installed: each package has a small Java runtime of its own. It is the only Java the module starts: the setting that named another is gone, and one still saved is ignored.
 - Java menus are still off until an administrator turns them on. On Linux they still run in namespaces of their own where the system allows them: no network, no shared IPC, only the server's own user.
 - A disc's saved Java scores start again: the Java storage key changed, and there is no migration in alpha.
 - JSON answers write `[]` where they wrote `null` for an empty list.
