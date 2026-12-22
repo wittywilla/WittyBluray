@@ -40,6 +40,10 @@ pub use local::{JavaProbe, LocalJava, storage_key};
 
 use crate::{Error, Result};
 
+/// For a person: Windows' box didn't let Java start, and without the box it isn't started.
+#[cfg(windows)]
+const CANT_RUN_HERE: &str = "Java can't run safely on this computer yet";
+
 /// The platform's jar, written next to the sessions' files for Java to read.
 pub(crate) static RUNTIME_JAR: &[u8] = include_bytes!("../../../../bdj/runtime.jar");
 
@@ -123,6 +127,11 @@ impl Java {
         let out = self
             .ask(cache_dir, &jar, "probe", None, Duration::from_secs(20))
             .map_err(|e| Error::other(format!("this Java cannot run BD-J ({e}): ")))?;
+        // Windows ended it before its first word: the reason is for a person, who can do nothing about the number.
+        #[cfg(windows)]
+        if confine::sys::never_ran(&out.status) {
+            return Err(Error::other(CANT_RUN_HERE));
+        }
         if !out.ok {
             return Err(Error::other(format!("this Java cannot run BD-J ({}): {}", out.status, last_line(&out.stderr))));
         }

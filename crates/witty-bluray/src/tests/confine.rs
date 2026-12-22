@@ -39,25 +39,37 @@ fn room() -> Room {
     Room { dir, places }
 }
 
-/// Runs a line of the shell's own commands in the box, and gives what it printed.
-fn boxed(places: &Places, line: &str) -> String {
-    let (shell, flag) = if cfg!(windows) {
-        (format!("{}\\System32\\cmd.exe", std::env::var("SystemRoot").unwrap()), "/c")
-    } else {
-        ("/bin/dash".to_string(), "-c")
-    };
-    let shell = if Path::new(&shell).exists() { shell } else { "/bin/sh".to_string() };
-    let mut s = proc::start(Path::new(&shell), &[flag.to_string(), line.to_string()], places, None).expect("the shell starts in the box");
+/// Runs a program in the box, in Java's place: how it ended, and what it printed.
+fn runs(places: &Places, program: &Path, args: &[&str]) -> (String, String) {
+    let args: Vec<String> = args.iter().map(ToString::to_string).collect();
+    let mut s = proc::start(program, &args, places, None).expect("the program starts in the box");
     drop(s.stdin);
     let end = Instant::now() + Duration::from_secs(20);
-    while s.process.try_wait().unwrap().is_none() {
+    let ended = loop {
+        if let Some(e) = s.process.try_wait().unwrap() {
+            break e;
+        }
         assert!(Instant::now() < end, "it did not end");
         std::thread::sleep(proc::LOOK);
-    }
+    };
     let mut out = String::new();
     s.stdout.read_to_string(&mut out).unwrap();
     s.stderr.read_to_string(&mut out).unwrap();
-    out
+    (ended.text, out)
+}
+
+/// Runs a line of the shell's own commands in the box, and gives what that printed. The shell has to have run: from
+/// one that never did, nothing missing in its words would mean that anything was refused.
+fn boxed(places: &Places, line: &str) -> String {
+    let (ended, out) = if cfg!(windows) {
+        let shell = format!("{}\\System32\\cmd.exe", std::env::var("SystemRoot").unwrap());
+        runs(places, Path::new(&shell), &["/d", "/c", &format!("echo ALIVE& {line}")])
+    } else {
+        let shell = if Path::new("/bin/dash").exists() { "/bin/dash" } else { "/bin/sh" };
+        runs(places, Path::new(shell), &["-c", &format!("echo ALIVE; {line}")])
+    };
+    let Some(said) = out.strip_prefix("ALIVE") else { panic!("the shell did not run in the box ({ended}): {out}") };
+    said.trim_start().to_owned()
 }
 
 #[test]
@@ -67,16 +79,19 @@ fn it_uses_its_own_places_only() {
     }
     let r = room();
     let at = |n: &str| r.dir.path().join(n).display().to_string();
-    let read = |f: &str| if cfg!(windows) { format!("type \"{f}\"") } else { format!("read l < '{f}'; echo \"got $l\"") };
-    let write = |f: &str| if cfg!(windows) { format!("echo x> \"{f}\"") } else { format!("echo x > '{f}'") };
+    // It runs in `temp`. Windows' shell doesn't read the quotes a program's arguments are given, so there the names go
+    // from that folder and need none.
+    let near = |f: &str| format!("..\\{}", f.replace('/', "\\"));
+    let read = |f: &str| if cfg!(windows) { format!("type {}", near(f)) } else { format!("read l < '{}'; echo \"got $l\"", at(f)) };
+    let write = |f: &str| if cfg!(windows) { format!("echo x> {}", near(f)) } else { format!("echo x > '{}'", at(f)) };
     // Files written without a line's end: `read` gives what it got all the same.
-    assert!(boxed(&r.places, &read(&at("disc/file"))).contains("disc"), "its disc");
-    boxed(&r.places, &write(&at("temp/a")));
-    boxed(&r.places, &write(&at("store/a")));
+    assert!(boxed(&r.places, &read("disc/file")).contains("disc"), "its disc");
+    boxed(&r.places, &write("temp/a"));
+    boxed(&r.places, &write("store/a"));
     assert!(Path::new(&at("temp/a")).exists() && Path::new(&at("store/a")).exists(), "its own places");
-    assert!(!boxed(&r.places, &read(&at("secret"))).contains("TOPSECRET"), "a file outside was read");
+    assert!(!boxed(&r.places, &read("secret")).contains("TOPSECRET"), "a file outside was read");
     for f in ["secret", "new", "disc/file", "disc/new", "jar"] {
-        boxed(&r.places, &write(&at(f)));
+        boxed(&r.places, &write(f));
     }
     assert!(!Path::new(&at("new")).exists() && !Path::new(&at("disc/new")).exists(), "a file was made outside");
     for (f, held) in [("secret", "TOPSECRET"), ("disc/file", "disc"), ("jar", "jar")] {
@@ -90,13 +105,14 @@ fn only_a_javas_own_folder_is_opened() {
     let dir = TempDir::new();
     let root = std::fs::canonicalize(dir.path()).unwrap();
     std::fs::create_dir_all(root.join("bin")).unwrap();
-    std::fs::write(root.join("bin/java"), "").unwrap();
+    let java = root.join("bin").join(if cfg!(windows) { "java.exe" } else { "java" });
+    std::fs::write(&java, "").unwrap();
     let home = |p: &Path| crate::bdj::confine::java_home(p);
+    assert_eq!(home(&java), java, "no Java there");
+    std::fs::create_dir(root.join("lib")).unwrap();
+    std::fs::write(root.join("lib/modules"), "").unwrap();
+    assert_eq!(home(&java), root);
     if cfg!(unix) {
-        assert_eq!(home(&root.join("bin/java")), root.join("bin/java"), "no Java there");
-        std::fs::create_dir(root.join("lib")).unwrap();
-        std::fs::write(root.join("lib/modules"), "").unwrap();
-        assert_eq!(home(&root.join("bin/java")), root);
         assert_ne!(home(Path::new("/bin/sh")), Path::new("/"));
     }
 }
@@ -110,6 +126,90 @@ fn it_starts_no_program() {
     let line = if cfg!(windows) { "%SystemRoot%\\System32\\whoami.exe && echo STARTED" } else { "/bin/ls / && echo STARTED" };
     let out = boxed(&r.places, line);
     assert!(!out.contains("STARTED"), "{out}");
+}
+
+/// Which programs start in Windows' box, the plainest first: one that says a word, the same loading what a window
+/// needs, and Java. All are run before any is judged, so one run tells where it stops.
+#[cfg(windows)]
+#[test]
+fn programs_start_in_the_box() {
+    if !there(outer_box().whole(), "everything") {
+        return;
+    }
+    let mut r = room();
+    let me = std::env::current_exe().unwrap();
+    r.places.jar = me.clone(); // what it may read besides the disc
+    let child = |what: &str| runs(&r.places, &me, &["--exact", &format!("tests::confine::{what}"), "--ignored", "--nocapture"]);
+    let shell = std::path::PathBuf::from(format!("{}\\System32\\cmd.exe", std::env::var("SystemRoot").unwrap()));
+    let mut tried = vec![
+        ("a plain program", "ALIVE", child("child_says_a_word")),
+        ("one that loads user32", "LOADED user32.dll", child("child_loads_a_windows_parts")),
+        ("the shell", "ALIVE", runs(&r.places, &shell, &["/d", "/c", "echo", "ALIVE"])),
+    ];
+    if let Some(home) = std::env::var_os("WMS_TEST_JAVA").map(std::path::PathBuf::from).filter(|h| h.is_dir()) {
+        let java = home.join("bin\\java.exe");
+        tried.push(("java -version", "version", runs(&r.places, &java, &["-version"])));
+        // Now that the box was told of Java's folder: can it be read? Names with their own argument, so quotes are right.
+        let release = home.join("release").display().to_string();
+        tried.push(("Java's folder is read", "JAVA_VERSION", runs(&r.places, &shell, &["/d", "/c", "type", &release])));
+        // One of its libraries, copied byte for byte to the box's own folder. Not `dir`: that asks about the whole drive
+        // too, which the box refuses.
+        let dll = home.join("bin\\jli.dll");
+        let (ended, mut out) = runs(&r.places, &shell, &["/d", "/c", "type", &dll.display().to_string(), ">", "copied.dll"]);
+        if std::fs::read(r.places.temp.join("copied.dll")).ok() == Some(std::fs::read(&dll).unwrap()) {
+            out.push_str("THE SAME");
+        }
+        tried.push(("one of Java's libraries is read", "THE SAME", (ended, out)));
+    }
+    let mut failed = Vec::new();
+    for (name, want, (ended, out)) in tried {
+        // A line of its own for a library, as "NOT LOADED" holds the same words.
+        let ok = if want.starts_with("LOADED") { out.lines().any(|l| l.trim() == want) } else { out.contains(want) };
+        eprintln!("{name}: {} ({ended})\n    {}", if ok { "ran" } else { "DID NOT RUN" }, out.trim().replace('\n', "\n    "));
+        if !ok {
+            failed.push(name);
+        }
+    }
+    assert!(failed.is_empty(), "did not run in the box: {failed:?}");
+}
+
+/// Windows' own word for "it never ran" is told from a program's own end.
+#[cfg(windows)]
+#[test]
+fn a_program_that_never_ran_is_known() {
+    use crate::bdj::confine::sys::never_ran;
+    assert!(never_ran("exit code: 3221225794"));
+    assert!(!never_ran("exit code: 0") && !never_ran("exit code: 1"));
+}
+
+/// What `programs_start_in_the_box` starts there.
+#[cfg(windows)]
+#[test]
+#[ignore = "run in the box by another test"]
+fn child_says_a_word() {
+    println!("ALIVE");
+}
+
+/// The same, with the libraries a Java loads as it starts.
+#[cfg(windows)]
+#[test]
+#[ignore = "run in the box by another test"]
+#[allow(unsafe_code)]
+fn child_loads_a_windows_parts() {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn LoadLibraryW(name: *const u16) -> *mut std::ffi::c_void;
+    }
+    for lib in ["advapi32.dll", "gdi32.dll", "user32.dll", "shell32.dll"] {
+        let w: Vec<u16> = lib.encode_utf16().chain([0]).collect();
+        println!("\nloading {lib}");
+        // SAFETY: a system library's name, ended with a zero.
+        if unsafe { LoadLibraryW(w.as_ptr()) }.is_null() {
+            println!("NOT LOADED {lib}: {}", std::io::Error::last_os_error());
+        } else {
+            println!("LOADED {lib}");
+        }
+    }
 }
 
 #[cfg(unix)]

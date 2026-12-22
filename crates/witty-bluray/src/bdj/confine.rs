@@ -566,8 +566,8 @@ pub(crate) mod macos {
 pub(crate) mod windows {
     use super::{OuterBox, Places, java_home};
     use std::io;
-    use std::path::Path;
-    use std::sync::OnceLock;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, OnceLock, PoisonError};
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
     use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TokenIsAppContainer};
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
@@ -642,18 +642,28 @@ pub(crate) mod windows {
         if which() != Which::Ours {
             return Ok(None);
         }
-        // Java's own folder is told once: it walks every file. One whose permissions can't be changed may still be
+        // A Java's own folder is told once: it walks every file. One whose permissions can't be changed may still be
         // open to every AppContainer, as Program Files is; if not, Java doesn't start, and that is said.
-        static TOLD: OnceLock<()> = OnceLock::new();
-        TOLD.get_or_init(|| {
-            let _ = Sandbox::new(NAME).read(java_home(java)).prepare();
-        });
+        static TOLD: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+        let home = java_home(java);
+        let mut told = TOLD.lock().unwrap_or_else(PoisonError::into_inner);
+        if !told.contains(&home) {
+            let _ = Sandbox::new(NAME).read(&home).prepare();
+            told.push(home);
+        }
+        drop(told);
         let mut s = Sandbox::new(NAME).read(&places.jar).read(&places.disc).write(&places.temp).write(&places.store);
         s.prepare()?;
         if let Some(m) = memory {
             s = s.memory(m);
         }
         Ok(Some(s))
+    }
+
+    /// Whether a program in the box ended because a library of the system's could not start in it
+    /// (`STATUS_DLL_INIT_FAILED`), from how it ended: nothing of the program itself has run then.
+    pub(crate) fn never_ran(status: &str) -> bool {
+        status == format!("exit code: {}", 0xC000_0142_u32)
     }
 
     /// Takes a disc's storage back from the box once its Java has ended, so the next disc's can't read it.
