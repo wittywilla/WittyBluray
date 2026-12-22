@@ -6,7 +6,7 @@
   "publisher": "wittywilla",
   "license": "AGPL-3.0-or-later",
   "repo": "wittywilla/WittyBluray",
-  "status": "incomplete",
+  "status": "beta",
   "api": "7",
   "server": ">=0.10.0-alpha <0.11.0",
   "summary": "Blu-ray images with their menus, including 4K, HDR and 3D discs.",
@@ -145,7 +145,6 @@
       }
     ]
   },
-  "statusNote": "The module's own routes, rows and the disc routes are ported.",
   "events": {
     "subscribe": [
       "library.item.removed",

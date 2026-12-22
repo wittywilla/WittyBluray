@@ -910,9 +910,11 @@ fn ask_helper(d: &Disc, helper: &str) -> Result<libbluray::Info, String> {
         .map_err(|e| e.to_string())
         .and_then(|_| std::process::Command::new(helper).arg(&dir).output().map_err(|e| format!("{helper} couldn't be started: {e}")));
     let _ = std::fs::remove_dir_all(&dir);
-    match serde_json::from_slice(&said?.stdout) {
+    let said = said?;
+    match serde_json::from_slice(&said.stdout) {
         Ok(Said::Info(info)) => Ok(info),
         Ok(Said::Failed { why }) => Err(why),
+        _ if !said.status.success() => Err(format!("{helper} stopped while it read the disc ({})", said.status)),
         _ => Err(format!("{helper} isn't WittyBluray's helper for libbluray")),
     }
 }

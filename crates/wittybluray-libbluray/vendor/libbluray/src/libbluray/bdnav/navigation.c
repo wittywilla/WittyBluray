@@ -16,6 +16,8 @@
  * You should have received a copy of the GNU Lesser General Public
  * License along with this library. If not, see
  * <http://www.gnu.org/licenses/>.
+ *
+ * Changed for WittyBluray on 2026-12-22: _fill_mark() checks that a mark's play item exists before it uses its clip.
  */
 
 #if HAVE_CONFIG_H
@@ -546,6 +548,11 @@ _fill_mark(const NAV_TITLE *title, NAV_MARK *mark, int entry)
 
     mark->mark_type = plm->mark_type;
     mark->clip_ref = plm->play_item_ref;
+    if (mark->clip_ref >= title->clip_list.count) {
+        /* A damaged playlist: there is no such clip. The mark is at the start. */
+        mark->clip_ref = 0;
+        return;
+    }
     clip = &title->clip_list.clip[mark->clip_ref];
     if (clip->cl != NULL && mark->clip_ref < title->pl->list_count) {
         mark->clip_pkt = clpi_lookup_spn(clip->cl, plm->time, 1,
