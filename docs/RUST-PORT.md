@@ -44,7 +44,7 @@ figure); opening and ranking 2,000 playlists took about 48 ms in a release build
 | The operations are the `operationId`s of `api.json` and the buttons of `screens.json`. | The module links the engine in-process; there is no helper process or command list. |
 | A bare binary starts the module. | The command line shares the program, as WittyDVD does. An argument that is not a command is left to the module, so a host that passes arguments keeps working. |
 | The version is 0.10.0, the same as the server's. | The module ships with the server release that brings the Rust modules. |
-| Disc sessions are served by WittyDisc's `witty-disc-routes` (its Decision 8), pinned at rev `08e94274`. | One session contract and one set of routes for every disc module and every app. The module gives it its own opener and streamer. |
+| Disc sessions are served by WittyDisc's `witty-disc-routes` (its Decision 8), pinned at rev `94116169`. | One session contract and one set of routes for every disc module and every app. The module gives it its own opener and streamer. |
 | `witty` (WittyModule) is pinned at rev `86125d3c35e99d0511fd0cd207973772d66d908d`, spelled in full. | It must be the same crate as the one `witty-disc-routes` is built on, so `Cx` and the routes are one type. Another spelling of the same rev counts as a different source. |
 | `Menu`, `Sounds` and `Effect` travel as serde types. | Any serde format works; the checks are made as they are decoded. |
 | A synthetic disc's random numbers are an xorshift. | No `rand` crate is needed, and the discs are the same on every machine. |
@@ -97,7 +97,7 @@ The module offers WittyDisc's `disc.playback` 1.2.0 (what WittyTV's disc channel
 - **Linux namespaces for Java (BLU-046):** the tests (`tests::confine`) run only on Linux and skip where unprivileged user namespaces are refused (Ubuntu 24.04 refuses them by default through AppArmor). Not yet seen run un-skipped.
 
 - **The bundled Java has not been run yet.** The runtime script, `build-bdj.sh`, the font fallback and a package made with them are written, and no package has been built or tried.
-- **A Windows package needs a newer `witty`.** `witty check` and `witty pack` refuse (WM1042) any `.exe` or `.dll` that imports the Visual C++ runtime, and OpenJDK's do. The x64 runtime carries those files beside `java.exe`, and on Arm Windows 10 and later have the rest, so it runs with nothing installed; the SDK's rule has to accept a file the package carries.
+- **A Windows package needs a newer `witty`.** `witty check` and `witty pack` refuse (WM1042) any `.exe` or `.dll` that imports the Visual C++ runtime, and OpenJDK's do. The x64 runtime carries all of it, beside each file that imports it. The Arm one carries `vcruntime140.dll` and `msvcp140.dll`, and uses the `api-ms-win-crt-*` part of Windows itself. The SDK's rule has to accept both.
 
 ## Windows handoff
 
