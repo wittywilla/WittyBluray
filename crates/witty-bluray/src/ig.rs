@@ -216,7 +216,7 @@ where
     if !ics_done {
         return Err(Error::other("no interactive composition in the stream"));
     }
-    m.objects = ods.complete;
+    m.objects = ods.into_pictures();
     m.parse_ic(&ics)?;
     Ok(m)
 }

@@ -167,6 +167,11 @@ pub struct Object {
     pub pixels: Vec<u8>,
 }
 
+/// The most the decoded pictures of one epoch or menu may take. A player's own decoder holds 16 MiB
+/// of them for HD and 64 MiB for Ultra HD, so a disc that asks for more plays nowhere; a few bytes
+/// of run-length code can stand for a whole 4096 by 4096 picture, and there are 65,536 ids.
+pub(crate) const MAX_OBJECT_BYTES: usize = 64 << 20;
+
 /// Puts together pictures that span several ODS segments.
 #[derive(Debug, Default)]
 pub(crate) struct OdsAssembler {
@@ -175,7 +180,9 @@ pub(crate) struct OdsAssembler {
     h: i64,
     want: i64,
     data: Vec<u8>,
-    pub(crate) complete: HashMap<i64, Object>,
+    complete: HashMap<i64, Object>,
+    /// What `complete` takes, for the limit.
+    held: usize,
 }
 
 impl OdsAssembler {
@@ -183,7 +190,24 @@ impl OdsAssembler {
         Self::default()
     }
 
-    /// Adds one ODS segment; a finished picture is stored by id.
+    /// The finished pictures by id.
+    pub(crate) fn pictures(&self) -> &HashMap<i64, Object> {
+        &self.complete
+    }
+
+    /// Gives up the finished pictures.
+    pub(crate) fn into_pictures(self) -> HashMap<i64, Object> {
+        self.complete
+    }
+
+    /// Forgets the finished pictures, as at the start of an epoch.
+    pub(crate) fn forget(&mut self) {
+        self.complete = HashMap::new();
+        self.held = 0;
+    }
+
+    /// Adds one ODS segment; a finished picture is stored by id, unless the pictures held are
+    /// already as many as a disc can have.
     pub(crate) fn feed(&mut self, data: &[u8]) {
         if data.len() < 4 {
             return;
@@ -208,13 +232,15 @@ impl OdsAssembler {
         }
         if flags & 0x40 != 0 || self.data.len() as i64 + 4 >= self.want {
             // last fragment
-            if self.w > 0
-                && self.h > 0
-                && self.w <= 4096
-                && self.h <= 4096
-                && let Ok(pix) = decode_rle(&self.data, self.w, self.h)
-            {
-                self.complete.insert(self.id, Object { id: self.id, width: self.w, height: self.h, pixels: pix });
+            if self.w > 0 && self.h > 0 && self.w <= 4096 && self.h <= 4096 {
+                let old = self.complete.get(&self.id).map_or(0, |o| o.pixels.len());
+                let held = self.held - old + (self.w * self.h) as usize;
+                if held <= MAX_OBJECT_BYTES
+                    && let Ok(pix) = decode_rle(&self.data, self.w, self.h)
+                {
+                    self.held = held;
+                    self.complete.insert(self.id, Object { id: self.id, width: self.w, height: self.h, pixels: pix });
+                }
             }
             self.data.clear();
             self.want = 0;
@@ -488,4 +514,30 @@ pub(crate) fn parse_comp_object(data: &[u8]) -> (CompObject, usize) {
         n = 16;
     }
     (o, n)
+}
+
+#[cfg(test)]
+mod held_tests {
+    use super::*;
+
+    /// Sixteen bytes can say "a picture of 4096 by 4096", and there are 65,536 ids: past what any
+    /// disc's pictures take, more aren't kept, and an epoch's start makes room again.
+    #[test]
+    fn pictures_past_the_decoders_room_are_not_kept() {
+        let ods = |id: u16| {
+            let mut d = vec![(id >> 8) as u8, id as u8, 0, 0xc0, 0, 0, 8, 0x10, 0, 0x10, 0];
+            d.extend_from_slice(&[0, 0]);
+            d
+        };
+        let mut a = OdsAssembler::new();
+        for id in 0..200 {
+            a.feed(&ods(id));
+        }
+        assert_eq!(a.pictures().len(), MAX_OBJECT_BYTES / (4096 * 4096));
+        a.feed(&ods(0));
+        assert!(a.pictures().contains_key(&0), "one sent again replaces itself");
+        a.forget();
+        a.feed(&ods(150));
+        assert!(a.pictures().contains_key(&150), "room again after an epoch starts");
+    }
 }
