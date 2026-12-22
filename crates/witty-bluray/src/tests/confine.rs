@@ -164,7 +164,8 @@ fn without_a_part_of_its_box_nothing_starts() {
             if !calls.is_empty() {
                 let arch = std::env::consts::ARCH.try_into().unwrap();
                 let f = SeccompFilter::new(calls.into_iter().collect(), SeccompAction::Allow, SeccompAction::Errno(38), arch).unwrap();
-                seccompiler::apply_filter(&f.try_into().unwrap()).unwrap();
+                let f: seccompiler::BpfProgram = f.try_into().unwrap();
+                seccompiler::apply_filter(&f).unwrap();
             }
             let line = format!("echo x > '{}'", r.dir.path().join("temp/ran").display());
             let shell = if Path::new("/bin/dash").exists() { "/bin/dash" } else { "/bin/sh" };
