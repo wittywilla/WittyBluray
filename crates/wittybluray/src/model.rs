@@ -363,7 +363,7 @@ pub struct Choice {
     pub ttn: u32,
     /// The account that chose.
     #[serde(default)]
-    pub by: i64,
+    pub by: String,
     /// When, seconds since 1970.
     #[serde(default)]
     pub at: i64,

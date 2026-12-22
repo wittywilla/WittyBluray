@@ -569,6 +569,9 @@ pub fn transcode_body(item: &str, media: &witty_disc_session::Media, o: &witty_d
     if o.start > 0.0 {
         body["start"] = o.start.into();
     }
+    if o.length > 0.0 {
+        body["length"] = o.length.into();
+    }
     if o.audio != 0 {
         body["audio"] = format!("{}", o.audio).into();
     }

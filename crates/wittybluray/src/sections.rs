@@ -369,7 +369,7 @@ impl Rows<'_> {
         if self.who.admin {
             let r = set(row("rank", "Rank again"), "subtitle", json!("Work out which playlist is the film again"));
             out.push(set(set(r, "icon", json!("sparkles")), "action", self.command("rank", None)));
-            // A libbluray the owner installed, asked for a second opinion when the setting is on, the disc isn't
+            // libbluray, asked for a second opinion when the setting is on, the disc isn't
             // encrypted and one can be asked; otherwise the row says why not.
             let st = &self.info.second;
             if !self.info.scrambled && st.enabled && st.available {
@@ -484,5 +484,5 @@ pub fn answer(r: &Rows<'_>) -> SourceAnswer {
     let limit = [r.req.limit.filter(|l| *l > 0).map(|l| l as usize), cap].into_iter().flatten().min();
     let end = limit.map_or(total, |l| total.min(start + l));
     let items = all.into_iter().skip(start).take(end - start).map(|m| m.into_iter().collect()).collect();
-    SourceAnswer { items, next: (end < total).then(|| end.to_string()), total: Some(total as i64) }
+    SourceAnswer { items, next: (end < total).then(|| end.to_string()), total: Some(total as i64), ..Default::default() }
 }

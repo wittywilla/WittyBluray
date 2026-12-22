@@ -2,17 +2,17 @@
 // Copyright (C) 2026 WittyWilla and contributors
 
 //! The libbluray second opinion. The tests hand a fake library
-//! to the same seam the loader fills: a `Lib` that hands back title records as libbluray's are, so
+//! to the same seam the real one fills: a `Lib` that hands back title records as libbluray's are, so
 //! the code that reads the library's answers is the code under test.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::error::{Error, Result};
 use crate::heuristics::RankOptions;
-use crate::libbluray::{self, Lib, LibError, MAX_CHAPTERS, NO_LIBRARY_PATH, TitleRec};
+use crate::libbluray::{self, Lib, LibError, MAX_CHAPTERS, TitleRec};
 use crate::mpls::{AngleClip, Mark, PlayItem, Playlist, Stream};
 use crate::open::{Disc, FileExtent, Source, open};
 use crate::synth::{TempDir, synth_folder};
@@ -34,7 +34,6 @@ struct FakeLib {
     calls: Mutex<Vec<String>>,
     opened: Mutex<String>,
     keyfile: AtomicUsize,
-    env: Mutex<HashMap<String, String>>,
     /// Records handed out and not yet given back.
     live: AtomicUsize,
     freed: AtomicUsize,
@@ -92,9 +91,6 @@ impl FakeLib {
 }
 
 impl Lib for FakeLib {
-    fn path(&self) -> String {
-        "fake".into()
-    }
     fn version(&self) -> (i32, i32, i32) {
         (1, 3, 4)
     }
@@ -128,9 +124,6 @@ impl Lib for FakeLib {
     }
     fn close(&self, _bd: usize) {
         self.note("close");
-    }
-    fn setenv(&self, name: &str, value: &str) {
-        self.env.lock().unwrap().insert(name.into(), value.into());
     }
 }
 
@@ -207,7 +200,7 @@ fn read_through_the_library_seam() {
     let f = agreeing();
     let (d, _dir) = test_disc();
     let c = libbluray::capability(&f);
-    assert!(c.available && c.version == "1.3.4" && c.path == "fake", "capability: {c:?}");
+    assert!(c.available && c.version == "1.3.4", "capability: {c:?}");
     let info = libbluray::read(&f, &d).expect("read");
     assert!(info.version == "1.3.4" && info.main == Some(1) && info.titles.len() == 3, "{info:?}");
     let tt = &info.titles[0];
@@ -228,10 +221,6 @@ fn read_through_the_library_seam() {
         "{} title records not freed",
         f.live.load(Ordering::SeqCst)
     );
-    for k in ["LIBAACS_PATH", "LIBBDPLUS_PATH"] {
-        assert_eq!(f.env.lock().unwrap().get(k).map(String::as_str), Some(NO_LIBRARY_PATH), "{k} in the library's environment");
-        assert_eq!(std::env::var(k).as_deref(), Ok(NO_LIBRARY_PATH), "{k} in the program's");
-    }
     let got = libbluray::cross_check(&f, &d);
     assert!(got.is_empty(), "an agreeing library gave {got:?}");
     let (r, note) = libbluray::analyze(&f, &d, RankOptions::default());
@@ -368,30 +357,6 @@ fn library_failures_are_an_answer() {
     let big = FakeLib { absurd: true, ..agreeing() };
     let info = libbluray::read(&big, &d);
     assert!(info.as_ref().is_ok_and(|i| i.titles[0].chapter_starts.is_empty()), "a billion chapters: {info:?}");
-}
-
-/// A library is loaded only from the full path given: nothing is searched for, and a file that
-/// is not there or is not libbluray is an answer in words, not a crash.
-#[test]
-fn a_library_that_cant_be_loaded_is_an_answer() {
-    for name in ["", "libbluray.so.2", "libbluray-2.dll", "libbluray.2.dylib"] {
-        let why = libbluray::load_path(name).err().unwrap_or_default();
-        assert!(why.contains("not the full path"), "{name:?} was searched for: {why}");
-    }
-    let dir = TempDir::new();
-    let gone = dir.path().join("libbluray.so.2");
-    let why = libbluray::load_path(&gone.to_string_lossy()).err().unwrap_or_default();
-    assert!(why.contains("could not be loaded"), "a file that is not there: {why}");
-    // A file that is no library at all.
-    let text = dir.path().join("libbluray.dll");
-    std::fs::write(&text, "not a library").unwrap();
-    let why = libbluray::load_path(&text.to_string_lossy()).err().unwrap_or_default();
-    assert!(why.contains("could not be loaded"), "a text file: {why}");
-    // A library that is not libbluray is turned down, not crashed on.
-    if cfg!(target_os = "macos") {
-        let why = libbluray::load_path("/usr/lib/libSystem.B.dylib").err().unwrap_or_default();
-        assert!(why.contains("not a usable libbluray"), "another library: {why}");
-    }
 }
 
 /// Every file under a folder, by its path from there with `/`, and its size.

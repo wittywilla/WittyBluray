@@ -165,14 +165,13 @@ Repair, where there is something to repair with: every structure falls back on i
 
 `Confidence` starts at 0.5 and moves with the evidence, each step with its sentence in `Why`: the disc's program playing it (+0.1 to +0.25), the margin over the next different playlist (+0.2 to -0.15), the order evidence inside its cluster (+0.12, or -0.35 when ambiguous), faults in the playlist itself (-0.2), several cuts (-0.05), parts of the program unread (-0.05), a Java program that names nothing (-0.1), and a second opinion (+0.1 agreeing, -0.2 disagreeing). 0.75 and up is `high`, 0.5 and up `medium`.
 
-## Optional: libbluray as a second opinion
+## libbluray as a second opinion
 
-WittyBluray is an original implementation and contains no libbluray code. Built with the crate feature `libbluray`, the engine loads a libbluray shared library the user has installed, from the one file it is told of (`libbluray::load_path`), at run time (`libloading`: nothing at build time), and asks it for its list of playlists with lengths, chapters and angles, and for the title it would play as the feature. The answer is compared with WittyBluray's (`libbluray::analyze`, `cross_check`, `compare`) and surfaces in `Ranking.second_opinion`, `why` and `confidence`. WittyBluray's pick is never replaced by it.
+WittyBluray's reading is an original implementation and uses no libbluray code. The engine's feature `libbluray` holds what is asked of libbluray and what is made of the answers: its list of playlists with lengths, chapters and angles, and the title it would play as the feature. They are compared with WittyBluray's (`libbluray::analyze`, `cross_check`, `compare`) and surface in `Ranking.second_opinion`, `why` and `confidence`. WittyBluray's pick is never replaced.
 
-- **Never required.** `load_path` says why a file can't be used; `libbluray::capability(lib)` gives the version and path of one that can. Nothing searches for one.
-- **Where it runs.** In the module's `libbluray` process, which the host tells where the library is, on a copy of the disc's navigation files (`libbluray::export`, `read_folder`); and on the command line, `wittybluray rank <disc> --libbluray <file>`.
-- **Never for decryption.** A disc is handed over only when its streams are clear and it has no `AACS` and no `BDSVM` folder at all, which is when libbluray has no reason to load libaacs or libbdplus; `LIBAACS_PATH` and `LIBBDPLUS_PATH` are pointed at a path that does not exist besides. No key file is passed. Only eight functions are bound (`bd_get_version`, `bd_init`, `bd_open_disc`, `bd_get_titles`, `bd_get_main_title`, `bd_get_title_info`, `bd_free_title_info`, `bd_close`); `bd_read` cannot be called from this code.
-- **Only on request.** Opening or ranking a disc never loads the library. `wittybluray rank` asks when one is there.
+- **Where it runs.** In the module's `libbluray` process, a program of its own with libbluray built in (`crates/wittybluray-libbluray`), on a copy of the disc's navigation files (`libbluray::export`, `read_folder`). The command line asks the same program: `wittybluray rank <disc> --libbluray <helper>`.
+- **Never for decryption.** A disc is handed over only when its streams are clear and it has no `AACS` and no `BDSVM` folder at all. No key file is passed. The parts of libbluray that load a decryption library aren't compiled in (a test looks for their names in the program), and `bd_read` isn't declared.
+- **Only on request.** Opening or ranking a disc never starts the process.
 
 ## Limits
 

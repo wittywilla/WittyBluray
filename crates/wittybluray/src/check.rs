@@ -164,7 +164,7 @@ impl Checks for Real<'_> {
         let rt = tokio::runtime::Handle::current();
         let it = item.clone();
         // The Java menus are on, and which Java, are the administrator's settings.
-        // So is the second opinion of a libbluray installed on this machine.
+        // So is libbluray's second opinion.
         let mut second = false;
         if let Ok(s) = host.get_settings().await {
             let p = Prefs::from_settings(&s);

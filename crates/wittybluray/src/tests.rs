@@ -9,7 +9,7 @@ use crate::{
     disckey::{self, Cache},
     engine_glue::{self, Engine, Want},
     host::{Server, Who},
-    libbluray_link::{self, Ask, Code, ENCRYPTED, MISSING, OFF, PERMISSION, Said},
+    libbluray_link::{ENCRYPTED, OFF},
     model::*,
     prefs::Prefs,
     reader::{Fetch, Reader, open_with},
@@ -28,6 +28,7 @@ use witty::{
     host::{Item, ItemFile},
     module::SourceRequest,
 };
+use witty_bluray::libbluray::link::{self, Ask, Said};
 use witty_bluray::synth;
 use witty_disc_fs::Image;
 
@@ -40,14 +41,14 @@ struct Fake {
 }
 
 impl Fake {
-    fn as_person(id: i64, admin: bool) -> Self {
-        Self { who: Some(Who { id, admin }), ..Default::default() }
+    fn as_person(id: &str, admin: bool) -> Self {
+        Self { who: Some(Who { id: id.into(), admin }), ..Default::default() }
     }
 }
 
 impl Server for Fake {
     fn who(&self) -> Option<Who> {
-        self.who
+        self.who.clone()
     }
     async fn item(&self, id: &str) -> Result<Item, Problem> {
         let kind = match id {
@@ -55,7 +56,7 @@ impl Server for Fake {
             "8" => "dvd-iso",
             _ => return Err(Problem::new(404, "WM4001", "No such item", id)),
         };
-        if self.who.is_some_and(|w| w.id == 3) {
+        if self.who.as_ref().is_some_and(|w| w.id == "3") {
             return Err(Problem::new(404, "WM4001", "No such item", id));
         }
         Ok(Item { id: id.into(), kind: kind.into(), title: "Film".into(), ..Default::default() })
@@ -131,9 +132,12 @@ fn agreeing() -> SecondOpinion {
     SecondOpinion { source: "libbluray 1.3.4".into(), agrees: true, main: Some(2), ..Default::default() }
 }
 
-/// What the module knows of libbluray when none is installed.
-fn not_installed() -> SecondState {
-    SecondState { reason: MISSING.into(), ..Default::default() }
+/// Why there may be no second opinion.
+const UNREACHED: &str = "the libbluray process couldn't be reached";
+
+/// What the module knows of libbluray when its process can't be asked.
+fn not_reached() -> SecondState {
+    SecondState { reason: UNREACHED.into(), ..Default::default() }
 }
 
 impl Engine for Fixed {
@@ -151,7 +155,7 @@ impl Engine for Fixed {
         false
     }
     async fn second_found(&self, _: bool) -> SecondState {
-        not_installed()
+        not_reached()
     }
 }
 
@@ -201,7 +205,7 @@ impl Engine for Absent {
         false
     }
     async fn second_found(&self, _: bool) -> SecondState {
-        not_installed()
+        not_reached()
     }
 }
 
@@ -244,12 +248,12 @@ async fn labels_clean() {
 // TestPageWithItsNames
 #[tokio::test]
 async fn page_with_its_names() {
-    let admin = Fake::as_person(1, true);
-    let viewer = Fake::as_person(2, false);
-    let outsider = Fake::as_person(3, false);
+    let admin = Fake::as_person("1", true);
+    let viewer = Fake::as_person("2", false);
+    let outsider = Fake::as_person("3", false);
     let body = names(&[("1", "  Making of "), ("x", "no")], &[("2", "2", "The dragon"), ("2", "1", "")]);
     assert_eq!(routes::do_labels(&viewer, "7", body.clone()).await.unwrap_err().status, 403, "a viewer named a playlist");
-    let hidden = Fake::as_person(3, true);
+    let hidden = Fake::as_person("3", true);
     assert_eq!(routes::do_labels(&hidden, "7", body.clone()).await.unwrap_err().status, 404, "a disc the person can't see");
     assert_eq!(routes::do_labels(&admin, "8", body.clone()).await.unwrap_err().status, 404, "another module's disc");
     let _ = routes::do_labels(&admin, "7", body).await.unwrap();
@@ -283,14 +287,14 @@ async fn an_encrypted_disc_is_refused_and_an_unreadable_one_says_so() {
             panic!("libbluray was looked for for an encrypted disc")
         }
     }
-    let s = Fake::as_person(2, false);
+    let s = Fake::as_person("2", false);
     let refused = routes::do_page(&s, &Scrambled, "7").await.unwrap_err();
     assert_eq!(refused.status, 403);
     assert!(refused.detail.contains("encrypted discs aren't supported"), "{}", refused.detail);
     assert_eq!(routes::do_page(&s, &Absent, "7").await.unwrap_err().status, 422);
     assert!(routes::do_analysis(&s, &Scrambled, "7").await.unwrap().0.protected);
     // An administrator is told an encrypted disc isn't compared, and libbluray isn't asked.
-    let a = routes::do_analysis(&Fake::as_person(1, true), &Scrambled, "7").await.unwrap().0;
+    let a = routes::do_analysis(&Fake::as_person("1", true), &Scrambled, "7").await.unwrap().0;
     assert_eq!(a.second_opinion.map(|s| s.reason).as_deref(), Some(ENCRYPTED));
     // An unreadable disc is an analysis with no ranking, and why.
     let a = routes::do_analysis(&s, &Absent, "7").await.unwrap().0;
@@ -300,8 +304,8 @@ async fn an_encrypted_disc_is_refused_and_an_unreadable_one_says_so() {
 // TestAnalysisAndChoice
 #[tokio::test]
 async fn analysis_and_choice() {
-    let admin = Fake::as_person(1, true);
-    let viewer = Fake::as_person(2, false);
+    let admin = Fake::as_person("1", true);
+    let viewer = Fake::as_person("2", false);
     let v = routes::do_analysis(&viewer, &Fixed, "7").await.unwrap().0;
     assert!(v.ranked && v.main == Some(2) && !v.can_choose && v.kind == "bluray");
     assert!(v.second_opinion.is_none(), "a viewer is told nothing of a second opinion");
@@ -309,7 +313,7 @@ async fn analysis_and_choice() {
     let v = routes::do_choose(&admin, &Fixed, "7", ChooseBody { ttn: Some(1) }).await.unwrap().0;
     assert!(v.main == Some(1) && v.chosen_by == "admin" && v.can_choose);
     let c = v.chosen.clone().unwrap();
-    assert_eq!((c.ttn, c.by, c.was), (1, 1, Some(2)));
+    assert_eq!((c.ttn, c.by.as_str(), c.was), (1, "1", Some(2)));
     // A viewer reads the choice but isn't told who chose.
     admin.store.lock().unwrap().clone().into_iter().for_each(|(k, val)| {
         viewer.store.lock().unwrap().insert(k, val);
@@ -356,15 +360,15 @@ async fn analysis_and_choice() {
     // When the engine can't read the disc the choice is kept, and the answer says why it can't be more.
     assert_eq!(routes::do_choose(&admin, &Absent, "7", ChooseBody { ttn: Some(4) }).await.unwrap_err().status, 422);
     let kept = store::choice(&admin, "7").await.unwrap().unwrap();
-    assert_eq!((kept.ttn, kept.by), (4, 1));
+    assert_eq!((kept.ttn, kept.by.as_str()), (4, "1"));
 }
 
 // BLU-004, SET-145: "Compare with libbluray" asks only when the setting is on; off, the answer says so and
 // libbluray isn't asked.
 #[tokio::test]
 async fn a_second_opinion_is_asked_only_when_the_setting_is_on() {
-    let admin = Fake::as_person(1, true);
-    let off = Asked::new(false, not_installed());
+    let admin = Fake::as_person("1", true);
+    let off = Asked::new(false, not_reached());
     let a = routes::do_rank(&admin, &off, "7", RankBody { second_opinion: true }).await.unwrap().0;
     let so = a.rank.unwrap().second_opinion.unwrap();
     assert_eq!((so.source.as_str(), so.agrees, so.main, so.note.as_str()), ("", false, None, OFF));
@@ -396,14 +400,14 @@ async fn a_second_opinion_is_asked_only_when_the_setting_is_on() {
 async fn the_libbluray_status_is_for_administrators() {
     let found = SecondState { available: true, version: "1.3.4".into(), ..Default::default() };
     let e = Asked::new(false, found);
-    let st = routes::do_libbluray(&Fake::as_person(1, true), &e).await.unwrap().0;
+    let st = routes::do_libbluray(&Fake::as_person("1", true), &e).await.unwrap().0;
     assert!(!st.enabled && st.available && st.version == "1.3.4" && st.reason.is_empty(), "{st:?}");
     let v = serde_json::to_value(&st).unwrap();
     assert_eq!(v, json!({"enabled": false, "available": true, "version": "1.3.4"}));
-    let e = Asked::new(true, SecondState { reason: PERMISSION.into(), ..Default::default() });
-    let st = routes::do_libbluray(&Fake::as_person(1, true), &e).await.unwrap().0;
-    assert!(st.enabled && !st.available && st.reason.contains("needs the libbluray permission"), "{st:?}");
-    assert_eq!(routes::do_libbluray(&Fake::as_person(2, false), &e).await.unwrap_err().status, 403);
+    let e = Asked::new(true, SecondState { reason: UNREACHED.into(), ..Default::default() });
+    let st = routes::do_libbluray(&Fake::as_person("1", true), &e).await.unwrap().0;
+    assert!(st.enabled && !st.available && st.reason == UNREACHED, "{st:?}");
+    assert_eq!(routes::do_libbluray(&Fake::as_person("2", false), &e).await.unwrap_err().status, 403);
     assert_eq!(routes::do_libbluray(&Fake::default(), &e).await.unwrap_err().status, 401);
 }
 
@@ -412,11 +416,10 @@ async fn the_libbluray_status_is_for_administrators() {
 fn the_libbluray_link_speaks_small_json() {
     assert_eq!(serde_json::to_value(Ask::Capability).unwrap(), json!({"t": "capability"}));
     assert_eq!(serde_json::to_value(Ask::Read { dir: "a-1".into() }).unwrap(), json!({"t": "read", "dir": "a-1"}));
-    let cap =
-        Said::Cap(witty_bluray::libbluray::Cap { available: true, version: "1.3.4".into(), path: "/x".into(), reason: String::new() });
-    assert_eq!(serde_json::to_value(&cap).unwrap(), json!({"t": "cap", "available": true, "version": "1.3.4", "path": "/x"}));
-    let no = Said::Failed { why: MISSING.into(), code: Code::Missing };
-    assert_eq!(serde_json::to_value(&no).unwrap(), json!({"t": "failed", "why": MISSING, "code": "missing"}));
+    let cap = Said::Cap(witty_bluray::libbluray::Cap { available: true, version: "1.3.4".into(), reason: String::new() });
+    assert_eq!(serde_json::to_value(&cap).unwrap(), json!({"t": "cap", "available": true, "version": "1.3.4"}));
+    let no = Said::failed(UNREACHED);
+    assert_eq!(serde_json::to_value(&no).unwrap(), json!({"t": "failed", "why": UNREACHED}));
     let info = witty_bluray::libbluray::Info {
         version: "1.3.4".into(),
         main: Some(1),
@@ -429,14 +432,14 @@ fn the_libbluray_link_speaks_small_json() {
             ..Default::default()
         }],
     };
-    let said: Said = serde_json::from_str(&libbluray_link::fit(Said::Info(info.clone()))).unwrap();
+    let said: Said = serde_json::from_str(&link::fit(Said::Info(info.clone()))).unwrap();
     assert_eq!(said, Said::Info(info.clone()));
     // Too large for one message: the chapters' times go first, then it is a failure, said.
     let mut big = info;
     big.titles = (0..10_000)
         .map(|n| witty_bluray::libbluray::TitleInfo { playlist: n, chapter_starts: vec![1.5; 8], ..Default::default() })
         .collect();
-    let t = libbluray_link::fit(Said::Info(big));
+    let t = link::fit(Said::Info(big));
     assert!(t.len() <= 1 << 20);
     match serde_json::from_str::<Said>(&t).unwrap() {
         Said::Info(i) => assert!(i.titles.iter().all(|t| t.chapter_starts.is_empty())),
@@ -444,9 +447,9 @@ fn the_libbluray_link_speaks_small_json() {
     }
     // A session's folder is one the main process names: a disc can't name a path.
     for bad in ["", "..", "a/b", "a\\b", "x".repeat(65).as_str()] {
-        assert!(!libbluray_link::valid_name(bad), "{bad}");
+        assert!(!link::valid_name(bad), "{bad}");
     }
-    assert!(libbluray_link::valid_name("18f2a9c-3"));
+    assert!(link::valid_name("18f2a9c-3"));
 }
 
 #[tokio::test]
@@ -472,32 +475,32 @@ impl engine_glue::JavaCheck for FakeJava {
 #[tokio::test]
 async fn bdj_status_is_for_administrators() {
     let found = FakeJava(Ok(("/usr/bin/java".into(), "17.0.2".into())));
-    assert_eq!(routes::do_bdj_status(&Fake::as_person(2, false), &found, true, "").await.unwrap_err().status, 403);
+    assert_eq!(routes::do_bdj_status(&Fake::as_person("2", false), &found, true, "").await.unwrap_err().status, 403);
     assert_eq!(routes::do_bdj_status(&Fake::default(), &found, true, "").await.unwrap_err().status, 401);
-    let st = routes::do_bdj_status(&Fake::as_person(1, true), &found, true, "").await.unwrap().0;
+    let st = routes::do_bdj_status(&Fake::as_person("1", true), &found, true, "").await.unwrap().0;
     assert_eq!(
         serde_json::to_value(&st).unwrap(),
         json!({"enabled": true, "configured": true, "javaPath": "/usr/bin/java", "version": "17.0.2"})
     );
     let missing = FakeJava(Err((String::new(), "no Java found".into())));
-    let st = routes::do_bdj_status(&Fake::as_person(1, true), &missing, false, "").await.unwrap().0;
+    let st = routes::do_bdj_status(&Fake::as_person("1", true), &missing, false, "").await.unwrap().0;
     assert_eq!(
         serde_json::to_value(&st).unwrap(),
         json!({"enabled": false, "configured": false, "javaPath": "", "version": "", "error": "no Java found"})
     );
     let cant = FakeJava(Err(("/x/java".into(), "this Java cannot run BD-J".into())));
-    let st = routes::do_bdj_status(&Fake::as_person(1, true), &cant, true, "/x/java").await.unwrap().0;
+    let st = routes::do_bdj_status(&Fake::as_person("1", true), &cant, true, "/x/java").await.unwrap().0;
     assert!(st.configured && st.version.is_empty() && st.error.contains("cannot run"));
 }
 
 #[tokio::test]
 async fn sources_answer_for_blurays_the_person_may_see() {
     let ask = |item: &str| SourceRequest { params: BTreeMap::from([("item".into(), json!(item))]), ..Default::default() };
-    let viewer = Fake::as_person(2, false);
+    let viewer = Fake::as_person("2", false);
     let rows = sources::answer(&viewer, &Fixed, "wittybluray.why", &ask("7")).await.unwrap();
     assert!(rows.items.len() >= 3, "{rows:?}");
     for nothing in [
-        sources::answer(&Fake::as_person(3, false), &Fixed, "wittybluray.why", &ask("7")).await.unwrap(),
+        sources::answer(&Fake::as_person("3", false), &Fixed, "wittybluray.why", &ask("7")).await.unwrap(),
         sources::answer(&viewer, &Fixed, "wittybluray.why", &ask("8")).await.unwrap(),
         sources::answer(&viewer, &Fixed, "wittybluray.why", &ask("no/such")).await.unwrap(),
         sources::answer(&viewer, &Fixed, "wittybluray.why", &SourceRequest::default()).await.unwrap(),
@@ -511,9 +514,9 @@ async fn sources_answer_for_blurays_the_person_may_see() {
 // TestDual: what the module keeps goes with it only when its data is not kept.
 #[tokio::test]
 async fn data_goes_with_the_module_only_when_not_kept() {
-    let s = Fake::as_person(1, true);
+    let s = Fake::as_person("1", true);
     store::set_labels(&s, "7", &names(&[("1", "a")], &[])).await.unwrap();
-    store::set_choice(&s, "7", &Choice { ttn: 2, by: 1, ..Default::default() }).await.unwrap();
+    store::set_choice(&s, "7", &Choice { ttn: 2, by: "1".into(), ..Default::default() }).await.unwrap();
     let kept = |engine: &str| store::Kept {
         engine: engine.into(),
         disc: "d".into(),
@@ -546,7 +549,14 @@ fn key_follows_the_disc() {
     assert_ne!(k, disckey::of_item("7", &[(0, "a.iso", 10)], "u", "v1"), "a disc that changed kept its key");
     assert_ne!(k, disckey::of_item("8", &[(0, "a.iso", 10)], "t", "v1"));
     let mut item = Item { id: "7".into(), ..Default::default() };
-    item.files.push(ItemFile { index: 0, name: "BDMV/index.bdmv".into(), size: 4, mime: None, path: "BDMV/index.bdmv".into() });
+    item.files.push(ItemFile {
+        index: 0,
+        name: "BDMV/index.bdmv".into(),
+        size: 4,
+        mime: None,
+        path: "BDMV/index.bdmv".into(),
+        modified: None,
+    });
     let a = engine_glue::key(&item);
     item.files[0].size = 5;
     assert_ne!(engine_glue::key(&item), a);
@@ -601,7 +611,7 @@ fn the_reader_reads_by_range() {
 
 #[test]
 fn an_items_files_are_a_disc() {
-    let file = |index, name: &str, size| ItemFile { index, name: name.into(), size, mime: None, path: name.into() };
+    let file = |index, name: &str, size| ItemFile { index, name: name.into(), size, mime: None, path: name.into(), modified: None };
     let item = |files| Item { id: "7".into(), title: "Film".into(), files, ..Default::default() };
     let make = |_: i64, size: u64| -> Arc<dyn Image> { Arc::new(Reader::new(Mem(vec![7; size as usize], Arc::default()), size)) };
     // A folder: the item's own folder name is taken off, and files are found ignoring case.
@@ -660,7 +670,11 @@ fn regions_are_registers() {
     assert_eq!((s.dvd_region, s.dvd_parental), (0, 0), "a Blu-ray's settings are no DVD's");
     assert_eq!(s.audio_language, "nl");
     // Through the host's settings, as the routes get them.
-    let host = witty::host::Settings { values: vals(&[("region", json!("C"))]), person: vals(&[("audioLanguage", json!("de"))]) };
+    let host = witty::host::Settings {
+        values: vals(&[("region", json!("C"))]),
+        person: vals(&[("audioLanguage", json!("de"))]),
+        ..Default::default()
+    };
     let s = engine_glue::session_prefs(&host);
     assert_eq!((s.bluray_region, s.audio_language.as_str()), (4, "de"));
 }
@@ -690,6 +704,7 @@ fn chapter_names_and_the_host_requests() {
         aspect: "16:9".into(),
         low_power: true,
         start: 12.5,
+        length: 30.0,
         angle: 2,
         max_height: 360,
         ..Default::default()
@@ -699,6 +714,7 @@ fn chapter_names_and_the_host_requests() {
     assert_eq!((b["item"].as_str(), b["profile"].as_str(), b["start"].as_f64()), (Some("7"), Some("video-hls"), Some(12.5)));
     assert_eq!(b["media"]["extents"], json!([[0, 0, 6144], [0, -1, 0]]), "the extents went as they are");
     assert_eq!((b["aspect"].as_str(), b["lowPower"].as_bool(), b["angle"].as_i64()), (Some("16:9"), Some(true), Some(2)));
+    assert_eq!(b["length"].as_f64(), Some(30.0), "how long to go on for");
     assert_eq!(b["audio"], "4352");
     assert_eq!(b["output"], json!({"format": "hls", "to": "stream"}));
     // The host's own schema takes it, and nothing it doesn't know is sent.
@@ -709,7 +725,11 @@ fn chapter_names_and_the_host_requests() {
     // Nothing set: only what is needed.
     let plain = engine_glue::transcode_body("7", &media, &witty_disc_routes::StreamOptions::default());
     assert!(
-        plain.get("start").is_none() && plain.get("audio").is_none() && plain.get("lowPower").is_none() && plain.get("maxHeight").is_none()
+        plain.get("start").is_none()
+            && plain.get("length").is_none()
+            && plain.get("audio").is_none()
+            && plain.get("lowPower").is_none()
+            && plain.get("maxHeight").is_none()
     );
     let st = engine_glue::still_body("7", &media, 30.0, "thumbs/7/p00800-g1-30000.jpg");
     assert_eq!(st["still"], true);
@@ -744,23 +764,28 @@ fn rows_of(info: &DiscInfo, labels: &Labels, choice: Option<&Choice>, who: Who, 
     sections::answer(&r).items.into_iter().map(|m| json!(m)).collect()
 }
 
-const ADMIN: Who = Who { id: 1, admin: true };
-const VIEWER: Who = Who { id: 2, admin: false };
+fn an_admin() -> Who {
+    Who { id: "1".into(), admin: true }
+}
+
+fn a_viewer() -> Who {
+    Who { id: "2".into(), admin: false }
+}
 
 // TestSources
 #[test]
 fn sources_rows() {
     let info = Fixed::info(Want { page: true });
     let none = Labels::default();
-    let f = rows_of(&info, &none, None, VIEWER, "wittybluray.feature");
+    let f = rows_of(&info, &none, None, a_viewer(), "wittybluray.feature");
     assert!(f.len() == 2 && f[0]["title"] == "Play the film" && f[0]["route"] == "/play/disc/wittybluray/7?mode=title", "feature: {f:?}");
     assert_eq!(f[0]["subtitle"], "1 hr 30 min");
     assert_eq!(f[1]["subtitle"], "2 chapters");
-    let s = rows_of(&info, &none, None, VIEWER, "wittybluray.scenes");
+    let s = rows_of(&info, &none, None, a_viewer(), "wittybluray.scenes");
     assert!(s.len() == 2 && s[1]["images"]["backdrop"] == "/api/modules/wittybluray/discs/7/thumb/2/2", "scenes: {s:?}");
     assert_eq!(s[0]["title"], "Scene 1");
     assert_eq!(s[1]["route"], "/play/disc/wittybluray/7?mode=title&ttn=2&chapter=2");
-    let why = rows_of(&info, &none, None, ADMIN, "wittybluray.why");
+    let why = rows_of(&info, &none, None, an_admin(), "wittybluray.why");
     assert!(why.len() >= 3 && why[0]["title"] == "Playlist 00002 is the film", "why: {why:?}");
     let op = |r: &Value| r["action"]["op"].as_str().unwrap_or("").to_owned();
     assert!(why.iter().any(|r| op(r) == "wittybluray:choose" && r["action"]["params"]["ttn"] == 1), "no choose: {why:?}");
@@ -770,25 +795,26 @@ fn sources_rows() {
     assert!(!why.iter().any(|r| op(r) == "wittybluray:compare"), "{why:?}");
     let not = why.iter().find(|r| r["id"] == "compare").expect("a row that says why");
     assert_eq!((not["title"].as_str(), not["subtitle"].as_str()), (Some("No comparison with libbluray"), Some(OFF)));
-    for r in rows_of(&info, &none, None, VIEWER, "wittybluray.why") {
+    for r in rows_of(&info, &none, None, a_viewer(), "wittybluray.why") {
         assert!(r["action"].is_null(), "a viewer's row runs {}", op(&r));
     }
-    assert!(rows_of(&info, &none, None, VIEWER, "wittybluray.refusal").is_empty(), "a refusal of a disc that plays");
+    assert!(rows_of(&info, &none, None, a_viewer(), "wittybluray.refusal").is_empty(), "a refusal of a disc that plays");
     // The bonus feature and the menu, with the names given.
     let names = names(&[("1", "Making of")], &[("2", "2", "The dragon")]);
-    let b = rows_of(&info, &names, None, VIEWER, "wittybluray.bonus");
+    let b = rows_of(&info, &names, None, a_viewer(), "wittybluray.bonus");
     assert!(b.len() == 1 && b[0]["title"] == "Making of" && b[0]["subtitle"] == "5 min · playlist 1", "{b:?}");
-    assert_eq!(rows_of(&info, &names, None, VIEWER, "wittybluray.scenes")[1]["title"], "The dragon");
-    let m = rows_of(&info, &none, None, VIEWER, "wittybluray.menus");
+    assert_eq!(rows_of(&info, &names, None, a_viewer(), "wittybluray.scenes")[1]["title"], "The dragon");
+    let m = rows_of(&info, &none, None, a_viewer(), "wittybluray.menus");
     assert!(m.len() == 1 && m[0]["route"] == "/play/disc/wittybluray/7?mode=menu&menu=title" && m[0]["title"] == "Top menu", "{m:?}");
     // A chosen playlist is the film: the engine's pick is another candidate in Why, and the admin may clear.
-    let c = Choice { ttn: 1, by: 1, ..Default::default() };
-    let why = rows_of(&info, &none, Some(&c), ADMIN, "wittybluray.why");
+    let c = Choice { ttn: 1, by: "1".into(), ..Default::default() };
+    let why = rows_of(&info, &none, Some(&c), an_admin(), "wittybluray.why");
     assert_eq!(why[0]["title"], "Playlist 00001 was chosen as the film");
     assert!(why.iter().any(|r| op(r) == "wittybluray:clearChoice"), "{why:?}");
     // Paging.
     let req = SourceRequest { limit: Some(1), ..Default::default() };
-    let r = Rows { source: "wittybluray.why", item: "7", info: &info, labels: &none, choice: None, who: ADMIN, req: &req, disc_query: "" };
+    let r =
+        Rows { source: "wittybluray.why", item: "7", info: &info, labels: &none, choice: None, who: an_admin(), req: &req, disc_query: "" };
     let a = sections::answer(&r);
     assert!(a.items.len() == 1 && a.next.as_deref() == Some("1") && a.total.is_some_and(|t| t >= 3));
 }
@@ -799,23 +825,21 @@ fn sources_rows() {
 fn the_compare_row_is_there_when_a_libbluray_can_be_asked() {
     let mut info = Fixed::info(Want { page: true });
     info.second = SecondState { enabled: true, available: true, version: "1.3".into(), reason: String::new() };
-    let why = rows_of(&info, &Labels::default(), None, ADMIN, "wittybluray.why");
+    let why = rows_of(&info, &Labels::default(), None, an_admin(), "wittybluray.why");
     let compare = why.iter().find(|r| r["id"] == "compare").expect("a compare row");
     assert_eq!(compare["title"], "Compare with libbluray");
     assert_eq!(compare["subtitle"], "libbluray 1.3 · on this server");
     assert_eq!(compare["action"]["op"], "wittybluray:compare");
-    let viewer = rows_of(&info, &Labels::default(), None, VIEWER, "wittybluray.why");
+    let viewer = rows_of(&info, &Labels::default(), None, a_viewer(), "wittybluray.why");
     assert!(!viewer.iter().any(|r| r["id"] == "compare"));
     let why_not = |info: &DiscInfo| {
-        let why = rows_of(info, &Labels::default(), None, ADMIN, "wittybluray.why");
+        let why = rows_of(info, &Labels::default(), None, an_admin(), "wittybluray.why");
         let r = why.iter().find(|r| r["id"] == "compare").expect("a compare row").clone();
         assert!(r["action"].is_null() && r["title"] == "No comparison with libbluray", "{r}");
         r["subtitle"].as_str().unwrap().to_owned()
     };
-    for (reason, said) in [(PERMISSION, "needs the libbluray permission"), (MISSING, "libbluray not installed")] {
-        info.second = SecondState { enabled: true, available: false, version: String::new(), reason: reason.into() };
-        assert!(why_not(&info).contains(said), "{reason}");
-    }
+    info.second = SecondState { enabled: true, available: false, version: String::new(), reason: UNREACHED.into() };
+    assert_eq!(why_not(&info), UNREACHED);
     info.second = SecondState { enabled: false, available: true, version: "1.3".into(), reason: String::new() };
     assert_eq!(why_not(&info), OFF);
     info.second = SecondState { enabled: true, available: true, version: "1.3".into(), reason: String::new() };
@@ -834,9 +858,9 @@ fn the_copy_says_what_was_mended_and_what_a_second_opinion_said() {
         Issue { severity: "warn".into(), kind: "length".into(), ttn: None, what: "A clip is shorter than its information says".into() },
     ];
     rk.padded_sectors = 4;
-    rk.second_opinion = Some(SecondOpinion { main: None, note: MISSING.into(), ..Default::default() });
+    rk.second_opinion = Some(SecondOpinion { main: None, note: UNREACHED.into(), ..Default::default() });
     let none = Labels::default();
-    let copy = rows_of(&info, &none, None, VIEWER, "wittybluray.copy");
+    let copy = rows_of(&info, &none, None, a_viewer(), "wittybluray.copy");
     let id = |i: usize| copy[i]["id"].as_str().unwrap().to_owned();
     assert_eq!((id(0).as_str(), id(1).as_str(), id(2).as_str(), id(3).as_str()), ("repair-0", "repairs-more", "issue-0", "issue-1"));
     assert_eq!(copy[1]["title"], "2 more mended");
@@ -846,9 +870,9 @@ fn the_copy_says_what_was_mended_and_what_a_second_opinion_said() {
     assert_eq!(copy[3]["badges"][0], "Note");
     assert_eq!(copy[4]["title"], "4 unreadable sectors were read as blank");
     assert_eq!(copy[5]["title"], "No second opinion");
-    assert_eq!(copy[5]["subtitle"], MISSING);
+    assert_eq!(copy[5]["subtitle"], UNREACHED);
     assert!(copy.iter().all(|r| r["id"] != "diagnose"), "a viewer isn't offered the diagnosis");
-    assert_eq!(rows_of(&info, &none, None, ADMIN, "wittybluray.copy").last().unwrap()["route"], "/settings/diagnoser?item=7");
+    assert_eq!(rows_of(&info, &none, None, an_admin(), "wittybluray.copy").last().unwrap()["route"], "/settings/diagnoser?item=7");
     // Another reader that read the disc.
     info.rank.as_mut().unwrap().second_opinion = Some(SecondOpinion {
         source: "libbluray 1.3".into(),
@@ -857,12 +881,12 @@ fn the_copy_says_what_was_mended_and_what_a_second_opinion_said() {
         differences: vec!["a".into(), "b".into()],
         ..Default::default()
     });
-    let copy = rows_of(&info, &none, None, VIEWER, "wittybluray.copy");
+    let copy = rows_of(&info, &none, None, a_viewer(), "wittybluray.copy");
     let so = copy.iter().find(|r| r["id"] == "second-opinion").unwrap();
     assert_eq!((so["title"].as_str(), so["subtitle"].as_str()), (Some("libbluray 1.3 reads it differently"), Some("a; b")));
     info.rank.as_mut().unwrap().second_opinion =
         Some(SecondOpinion { source: "libbluray 1.3".into(), agrees: true, main: Some(2), ..Default::default() });
-    let so = rows_of(&info, &none, None, VIEWER, "wittybluray.copy").into_iter().find(|r| r["id"] == "second-opinion").unwrap();
+    let so = rows_of(&info, &none, None, a_viewer(), "wittybluray.copy").into_iter().find(|r| r["id"] == "second-opinion").unwrap();
     assert_eq!((so["title"].as_str(), so["badges"][0].as_str()), (Some("libbluray 1.3 agrees"), Some("Agrees")));
 }
 
@@ -873,7 +897,7 @@ fn an_encrypted_disc_gets_a_plain_refusal() {
     info.label = "FILM_DISC".into();
     info.page = None;
     let none = Labels::default();
-    let r = rows_of(&info, &none, None, VIEWER, "wittybluray.refusal");
+    let r = rows_of(&info, &none, None, a_viewer(), "wittybluray.refusal");
     assert_eq!(r.iter().map(|r| r["id"].as_str().unwrap()).collect::<Vec<_>>(), ["refused", "disc", "film"]);
     assert_eq!(r[0]["badges"][0], "Encrypted");
     assert_eq!(r[1]["title"], "Disc · FILM_DISC");
@@ -886,10 +910,10 @@ fn an_encrypted_disc_gets_a_plain_refusal() {
         "wittybluray.episodes",
         "wittybluray.versions",
     ] {
-        assert!(rows_of(&info, &none, None, ADMIN, s).is_empty(), "{s} of a disc that can't play");
+        assert!(rows_of(&info, &none, None, an_admin(), s).is_empty(), "{s} of a disc that can't play");
     }
     // Nothing to choose among an encrypted disc's playlists, and nothing to play.
-    for r in rows_of(&info, &none, None, ADMIN, "wittybluray.why") {
+    for r in rows_of(&info, &none, None, an_admin(), "wittybluray.why") {
         assert!(r["route"].is_null(), "{r}");
         assert!(r["action"]["op"] != "wittybluray:choose", "{r}");
     }
@@ -940,12 +964,12 @@ fn a_real_disc_is_a_page_and_a_ranking() {
     // Every section answers on a real disc, and a viewer's rows hold no command.
     let none = Labels::default();
     for n in sources::NAMES {
-        for who in [ADMIN, VIEWER] {
+        for who in [an_admin(), a_viewer()] {
             let _ = rows_of(&info, &none, None, who, n);
         }
     }
-    assert_eq!(rows_of(&info, &none, None, VIEWER, "wittybluray.feature").len(), if main.chapters.len() > 1 { 2 } else { 1 });
-    assert_eq!(rows_of(&info, &none, None, VIEWER, "wittybluray.scenes").len(), main.chapters.len());
+    assert_eq!(rows_of(&info, &none, None, a_viewer(), "wittybluray.feature").len(), if main.chapters.len() > 1 { 2 } else { 1 });
+    assert_eq!(rows_of(&info, &none, None, a_viewer(), "wittybluray.scenes").len(), main.chapters.len());
     // The ranking goes to the store and comes back as it was.
     let again: Rank = serde_json::from_value(serde_json::to_value(rank).unwrap()).unwrap();
     assert_eq!(&again, rank);
@@ -973,7 +997,7 @@ fn a_libblurays_second_opinion_reaches_the_ranking_and_the_rows() {
     assert!(so.agrees && so.source == "libbluray 1.3.4" && so.main == Some(800) && so.note.is_empty(), "{so:?}");
     assert_eq!(rank.main, alone_rank.main);
     assert!(rank.confidence >= alone_rank.confidence, "agreement lowered the confidence");
-    let copy = rows_of(&asked, &Labels::default(), None, VIEWER, "wittybluray.copy");
+    let copy = rows_of(&asked, &Labels::default(), None, a_viewer(), "wittybluray.copy");
     let row = copy.iter().find(|r| r["id"] == "second-opinion").unwrap();
     assert_eq!((row["title"].as_str(), row["badges"][0].as_str()), (Some("libbluray 1.3.4 agrees"), Some("Agrees")));
     // One that picks another playlist: the differences are said.
@@ -983,15 +1007,15 @@ fn a_libblurays_second_opinion_reaches_the_ranking_and_the_rows() {
     let asked = engine_glue::analyze(open(), "Film", Some(&differs as &engine_glue::Asker)).unwrap();
     let so = asked.rank.clone().unwrap().second_opinion.unwrap();
     assert!(!so.agrees && so.main == Some(1) && so.differences.iter().any(|d| d.starts_with("disc main: WittyBluray 00800")), "{so:?}");
-    let copy = rows_of(&asked, &Labels::default(), None, VIEWER, "wittybluray.copy");
+    let copy = rows_of(&asked, &Labels::default(), None, a_viewer(), "wittybluray.copy");
     let row = copy.iter().find(|r| r["id"] == "second-opinion").unwrap();
     assert_eq!(row["title"], "libbluray 1.3.4 reads it differently");
     // One that couldn't be asked: the ranking is WittyBluray's own, and says why.
-    let missing = |_: &witty_bluray::Disc| -> Result<witty_bluray::heuristics::SecondOpinion, String> { Err(MISSING.into()) };
+    let missing = |_: &witty_bluray::Disc| -> Result<witty_bluray::heuristics::SecondOpinion, String> { Err(UNREACHED.into()) };
     let asked = engine_glue::analyze(open(), "Film", Some(&missing as &engine_glue::Asker)).unwrap();
     let rank = asked.rank.unwrap();
     assert_eq!(rank.main, alone_rank.main);
-    assert_eq!(rank.second_opinion.map(|s| (s.main, s.note)), Some((None, MISSING.to_owned())));
+    assert_eq!(rank.second_opinion.map(|s| (s.main, s.note)), Some((None, UNREACHED.to_owned())));
 }
 
 #[test]
@@ -1020,7 +1044,7 @@ async fn what_the_engine_says_is_ranked_once_and_kept() {
     let (disc, _) = synth::small_disc(5);
     let (info, _d) = read(&disc);
     let item = Item { id: "7".into(), kind: "bluray-iso".into(), ..Default::default() };
-    let s = Fake::as_person(1, true);
+    let s = Fake::as_person("1", true);
     let k = store::Kept {
         engine: engine_glue::ENGINE.into(),
         disc: engine_glue::digest(&engine_glue::key(&item)),
@@ -1086,11 +1110,11 @@ mod disc_check {
         let k = Fixed(vec![answer(vec![])]);
         let body = || CheckBody { crawl: false, damage: false, run: None };
         let line = Line::new();
-        let a = do_check(&Fake::as_person(1, true), &k, &line, "7", body()).await.expect("an answer");
+        let a = do_check(&Fake::as_person("1", true), &k, &line, "7", body()).await.expect("an answer");
         assert!(a.0.ok);
-        assert_eq!(do_check(&Fake::as_person(2, false), &k, &line, "7", body()).await.err().map(|p| p.status), Some(403));
+        assert_eq!(do_check(&Fake::as_person("2", false), &k, &line, "7", body()).await.err().map(|p| p.status), Some(403));
         assert_eq!(do_check(&Fake::default(), &k, &line, "7", body()).await.err().map(|p| p.status), Some(401));
-        assert_eq!(do_check(&Fake::as_person(1, true), &k, &line, "8", body()).await.err().map(|p| p.status), Some(404));
+        assert_eq!(do_check(&Fake::as_person("1", true), &k, &line, "8", body()).await.err().map(|p| p.status), Some(404));
     }
 
     /// Checks that say what they were asked and how many ran at once.
@@ -1119,7 +1143,7 @@ mod disc_check {
     async fn the_body_asks_for_the_damage_scan() {
         let k = Counted::default();
         let b: CheckBody = serde_json::from_value(json!({"damage": true})).unwrap();
-        let a = do_check(&Fake::as_person(1, true), &k, &Line::new(), "7", b).await.unwrap();
+        let a = do_check(&Fake::as_person("1", true), &k, &Line::new(), "7", b).await.unwrap();
         assert!(a.0.ok && k.damage.load(Ordering::SeqCst));
         let a: Value = serde_json::from_str(include_str!("../../../api.json")).unwrap();
         assert_eq!(a["components"]["schemas"]["CheckRequest"]["properties"]["damage"]["type"], "boolean");
@@ -1140,7 +1164,7 @@ mod disc_check {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn disc_checks_run_one_at_a_time() {
-        let (k, line, admin) = (Counted::default(), Line::new(), Fake::as_person(1, true));
+        let (k, line, admin) = (Counted::default(), Line::new(), Fake::as_person("1", true));
         let one = || do_check(&admin, &k, &line, "7", CheckBody::default());
         let lib = || do_library_check(&k, &line);
         let (a, b, c, d) = tokio::join!(one(), one(), one(), lib());
@@ -1157,14 +1181,14 @@ mod disc_check {
             tokio::task::yield_now().await;
         }
         let k = Counted::default();
-        let p = do_check(&Fake::as_person(1, true), &k, line, "7", CheckBody::default()).await.unwrap_err();
+        let p = do_check(&Fake::as_person("1", true), &k, line, "7", CheckBody::default()).await.unwrap_err();
         assert_eq!((p.status, p.code.as_str()), (429, "WB0429"));
         assert_eq!(do_library_check(&k, line).await.unwrap_err().status, 429);
         drop(running);
         for w in waiting {
             w.await.unwrap().unwrap();
         }
-        assert!(do_check(&Fake::as_person(1, true), &k, line, "7", CheckBody::default()).await.is_ok(), "the line moves on");
+        assert!(do_check(&Fake::as_person("1", true), &k, line, "7", CheckBody::default()).await.is_ok(), "the line moves on");
     }
 
     #[tokio::test]
@@ -1230,6 +1254,7 @@ mod disc_check {
                 size: b.len() as i64,
                 mime: None,
                 path: format!("Disc/{rel}"),
+                modified: None,
             });
             bytes.push(b);
         }
@@ -1353,7 +1378,7 @@ fn rows_that_play_carry_play_route() {
             params.insert("t".into(), t);
         }
         let req = SourceRequest { params, limit: Some(5000), ..Default::default() };
-        let r = Rows { source, item: "7", info: &info, labels: &none, choice: None, who: VIEWER, req: &req, disc_query: q };
+        let r = Rows { source, item: "7", info: &info, labels: &none, choice: None, who: a_viewer(), req: &req, disc_query: q };
         sections::answer(&r).items.into_iter().map(|m| json!(m)).collect::<Vec<Value>>()
     };
     let ask = |t: Option<Value>, source: &str| ask_with(t, source, "");
@@ -1425,7 +1450,7 @@ fn describe_sets_a_blurays_play_route() {
         }
     };
     let none = |_: String| std::future::ready(Ok::<_, Problem>(String::new()));
-    let d = |item: &str, kind: &str| Describe { item: item.into(), library: "films".into(), kind: kind.into() };
+    let d = |item: &str, kind: &str| Describe { item: item.into(), library: "films".into(), kind: kind.into(), path: "Films/Disc".into() };
     for kind in ["bluray-iso", "bluray-folder"] {
         let got = rt.block_on(crate::scan::describe(&d("7", kind), none, set(Ok(()))));
         assert_eq!(got.unwrap(), witty::module::Described::default());
@@ -1473,7 +1498,7 @@ fn describe_on_the_host_sets_or_leaves_the_play_route() {
         // Only what the manifest grants for this: reading items and setting their route.
         let c = h.client_with(None, &["library.read".to_owned(), "library.write".to_owned()]);
         let describe = async |id: &str| {
-            let d = Describe { item: id.into(), library: "films".into(), kind: "bluray-folder".into() };
+            let d = Describe { item: id.into(), library: "films".into(), kind: "bluray-folder".into(), path: "Films/Disc".into() };
             let c = c.clone();
             crate::scan::describe(
                 &d,
@@ -1499,7 +1524,7 @@ fn ranked_rows(rank: crate::model::Rank, source: &str) -> Vec<Value> {
     info.rank = Some(rank);
     let none = Labels::default();
     let req = SourceRequest { params: BTreeMap::from([("item".to_string(), json!("7"))]), limit: Some(5000), ..Default::default() };
-    let r = Rows { source, item: "7", info: &info, labels: &none, choice: None, who: VIEWER, req: &req, disc_query: "" };
+    let r = Rows { source, item: "7", info: &info, labels: &none, choice: None, who: a_viewer(), req: &req, disc_query: "" };
     sections::answer(&r).items.into_iter().map(|m| json!(m)).collect()
 }
 

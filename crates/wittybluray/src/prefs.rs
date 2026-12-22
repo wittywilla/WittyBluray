@@ -33,7 +33,7 @@ pub struct Prefs {
     pub java_path: String,
     /// Cheaper picture handling.
     pub low_power: bool,
-    /// Ask a libbluray the owner installed for a second opinion (`libbluray`).
+    /// Ask libbluray for a second opinion (`libbluray`).
     pub libbluray: bool,
 }
 

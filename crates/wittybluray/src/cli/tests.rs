@@ -150,20 +150,17 @@ fn rank_asks_only_the_libbluray_it_is_told_of() {
     let (s, _) = synth::small_disc(5);
     let dir = s.write_folder();
     let (_, out, _) = go("rank", &[&path(&dir)]);
-    assert!(out.contains("second opinion: none: libbluray: not asked: name the library's file with --libbluray"), "{out}");
-    // A file that is no library: the ranking is the engine's own, and says why.
-    let lib = tempfile::tempdir().unwrap();
-    let file = lib.path().join("libbluray.so.2");
-    std::fs::write(&file, "not a library").unwrap();
+    assert!(out.contains("second opinion: none: libbluray: not asked: name the helper program with --libbluray <helper>"), "{out}");
+    // A file that is no program: the ranking is the engine's own, and says why.
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("helper");
+    std::fs::write(&file, "not a program").unwrap();
     let (code, json, err) = go("rank", &[&path(&dir), "json", "--libbluray", &file.to_string_lossy()]);
     assert_eq!((code, err.as_str()), (0, ""));
     let v: serde_json::Value = serde_json::from_str(&json).expect("json");
     assert_eq!(v["ranking"]["main"], 800);
     assert_eq!(v["libbluray"]["available"], false);
-    assert!(v["libblurayNote"].as_str().is_some_and(|n| n.contains("could not be loaded")), "{v}");
-    // A name, not a path, is never searched for.
-    let (_, out, _) = go("rank", &[&path(&dir), "--libbluray", "libbluray.so.2"]);
-    assert!(out.contains("not the full path"), "{out}");
+    assert!(v["libblurayNote"].as_str().is_some_and(|n| n.contains("couldn't be started")), "{}", v["libblurayNote"]);
 }
 
 #[test]

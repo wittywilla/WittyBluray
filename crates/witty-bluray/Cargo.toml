@@ -11,8 +11,9 @@ publish.workspace = true
 [features]
 # Builders of synthetic discs for tests (here and in other crates).
 synth = []
-# Loads an owner-installed libbluray at run time for a second opinion. The only unsafe code.
-libbluray = ["dep:libloading"]
+# Asks libbluray for a second opinion: the questions, and what is made of its answers. libbluray itself is in
+# wittybluray-libbluray.
+libbluray = []
 
 [dependencies]
 witty-isofs.workspace = true
@@ -24,7 +25,6 @@ thiserror.workspace = true
 png = { version = "0.18", default-features = false }
 # Menus drawn at the size the viewer sees them.
 fast_image_resize = "6.2"
-libloading = { version = "0.9", optional = true }
 miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -44,7 +44,7 @@ name = "memory_budget"
 required-features = ["synth"]
 
 [lints.rust]
-# deny, not forbid: the libbluray feature allows it in that one module.
+# deny, not forbid: bdj/confine.rs allows it for the namespaces round a disc's Java.
 unsafe_code = "deny"
 missing_docs = "warn"
 

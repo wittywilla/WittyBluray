@@ -6,7 +6,7 @@
   "publisher": "wittywilla",
   "license": "AGPL-3.0-or-later",
   "repo": "wittywilla/WittyBluray",
-  "status": "incomplete",
+  "status": "beta",
   "api": "7",
   "server": ">=0.10.0-alpha <0.11.0",
   "summary": "Blu-ray images with their menus, including 4K, HDR and 3D discs.",
@@ -40,14 +40,6 @@
       "why": "Starts Java for discs with Java (BD-J) menus, only when an administrator turns that on. Only the bdj process, which does nothing else, may.",
       "programs": [
         "tool:java"
-      ],
-      "optional": true
-    },
-    {
-      "capability": "libraries",
-      "why": "Load a library installed on this machine (libbluray) for a second opinion on Blu-ray titles.",
-      "libraries": [
-        "libbluray"
       ],
       "optional": true
     },
@@ -93,11 +85,10 @@
     },
     "libbluray": {
       "run": "on-demand",
-      "optIn": "libraries",
+      "helper": true,
       "idleStop": "2m",
       "permissions": [
-        "data",
-        "libraries"
+        "data"
       ],
       "limits": {
         "memory": "64MB",
@@ -116,9 +107,18 @@
     },
     "libbluray": {
       "kind": "rust",
-      "main": "wittybluray"
+      "main": "wittybluray-libbluray"
     }
   },
+  "bundled": [
+    {
+      "name": "libbluray",
+      "version": "1.5.0",
+      "license": "LGPL-2.1-or-later",
+      "source": "https://download.videolan.org/pub/videolan/libbluray/last/libbluray-1.5.0.tar.xz",
+      "text": "licenses/libbluray.txt"
+    }
+  ],
   "routes": "api.json",
   "settings": "settings.json",
   "ui": {
@@ -145,7 +145,6 @@
       }
     ]
   },
-  "statusNote": "The module's own routes, rows and the disc routes are ported.",
   "events": {
     "subscribe": [
       "library.item.removed",

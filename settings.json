@@ -84,7 +84,7 @@
     "libbluray": {
       "type": "boolean",
       "title": "Ask libbluray for a second opinion",
-      "description": "Compare WittyBluray's reading of a Blu-ray's titles with a libbluray installed on the server, when an administrator asks. Needs libbluray on the server, which isn't shipped, and the libbluray permission. Encrypted discs are never compared.",
+      "description": "Compare WittyBluray's reading of a Blu-ray's titles with libbluray's, when an administrator asks. libbluray comes with the module and runs by itself, with only a copy of the disc's navigation files. Encrypted discs are never compared.",
       "default": false
     }
   }
