@@ -12,7 +12,9 @@ import java.util.Map;
  * Rewrites a disc's class file before it is defined: names in the constant pool
  * that have a checked replacement are renamed, and the few virtual calls whose
  * result would escape the sandbox become static calls into witty.shim.Patch.
- * A method a disc may not call gets a name no class has, so calling it fails.
+ * A method or field a disc may not use gets a name no class has, so using it fails.
+ * What a disc's compiler never wrote is refused whole: class files newer than
+ * Java 8's, and constants for method handles and calls worked out at run time.
  * Stack layout and code length do not change, so the rest of the file stands.
  */
 final class ClassPatch {
@@ -20,6 +22,7 @@ final class ClassPatch {
 
     private static final String PATCH = "witty/shim/Patch";
     private static final String REFUSED = "notForDiscApplications";
+    private static final String NEW_INSTANCE = "java/lang/Class.newInstance()Ljava/lang/Object;";
     /** owner.name+descriptor (after renaming); owner "*" = any. */
     private static final Map<String, String> CALLS = new HashMap<String, String>();
     static {
@@ -27,6 +30,7 @@ final class ClassPatch {
         CALLS.put("java/lang/Class.getClassLoader()Lwitty/shim/Loader;", "getClassLoader(Ljava/lang/Class;)Lwitty/shim/Loader;");
         CALLS.put("*.getContextClassLoader()Lwitty/shim/Loader;", "getContextClassLoader(Ljava/lang/Thread;)Lwitty/shim/Loader;");
         CALLS.put("*.getToolkit()Lwitty/shim/Toolkit;", "getToolkit(Ljava/awt/Component;)Lwitty/shim/Toolkit;");
+        CALLS.put(NEW_INSTANCE, "newInstance(Ljava/lang/Class;)Ljava/lang/Object;");
         // AWT would answer "ready" and never call back; see Toolkit.prepareImage.
         CALLS.put("*.prepareImage(Ljava/awt/Image;Ljava/awt/image/ImageObserver;)Z", "prepareImage(Ljava/lang/Object;Ljava/awt/Image;Ljava/awt/image/ImageObserver;)Z");
         CALLS.put("*.prepareImage(Ljava/awt/Image;IILjava/awt/image/ImageObserver;)Z", "prepareImage(Ljava/lang/Object;Ljava/awt/Image;IILjava/awt/image/ImageObserver;)Z");
@@ -41,6 +45,9 @@ final class ClassPatch {
 
     static byte[] patch(byte[] c) {
         if (c.length < 10 || u4(c, 0) != 0xCAFEBABE) throw new IllegalArgumentException("not a class file");
+        int minor = u2(c, 4), major = u2(c, 6);
+        // Before 45.3 a method's code was laid out differently, and patchCode would misread it.
+        if (major < 45 || (major == 45 && minor < 3) || major > 52) throw new IllegalArgumentException("class file version " + major + "." + minor);
         int count = u2(c, 8);
         int[] at = new int[count];
         int[] tag = new int[count];
@@ -56,20 +63,17 @@ final class ClassPatch {
                     utf[i] = utf8(c, p + 3, l);
                     p += 3 + l;
                     break;
-                case 3: case 4: case 9: case 10: case 11: case 12: case 17: case 18:
+                case 3: case 4: case 9: case 10: case 11: case 12:
                     p += 5;
                     break;
                 case 5: case 6:
                     p += 9;
                     i++;
                     break;
-                case 7: case 8: case 16: case 19: case 20:
+                case 7: case 8:
                     p += 3;
                     break;
-                case 15:
-                    p += 4;
-                    break;
-                default:
+                default: // 15 to 20 too: method handles and types, calls and constants worked out at run time, modules
                     throw new IllegalArgumentException("bad constant pool tag " + t);
             }
         }
@@ -102,15 +106,17 @@ final class ClassPatch {
         try {
             DataOutputStream ex = new DataOutputStream(extra);
             for (int i = 1; i < count; i++) {
-                if (tag[i] != 10 && tag[i] != 11) continue;
+                if (tag[i] < 9 || tag[i] > 11) continue;
                 String owner = renamed[u2(c, at[u2(c, at[i] + 1)] + 1)];
                 int nt = u2(c, at[i] + 3);
                 String name = renamed[u2(c, at[nt] + 1)], desc = renamed[u2(c, at[nt] + 3)];
                 String to = CALLS.get(owner + "." + name + desc);
                 if (to == null) to = CALLS.get("*." + name + desc);
-                if (tag[i] == 11) to = null;
-                if (to == null) {
-                    if (!Sandbox.refusedCall(owner, name, desc)) continue;
+                if (tag[i] != 10) to = null;
+                // What the replacement checks must have no other way in, so the call it replaces is refused as well.
+                boolean only = to != null && NEW_INSTANCE.equals(owner + "." + name + desc);
+                if (to == null || only) {
+                    if (!only && !(tag[i] == 9 ? Sandbox.refusedField(owner, desc) : Sandbox.refusedCall(owner, name, desc))) continue;
                     if (refusedName == 0) {
                         ex.writeByte(1);
                         ex.writeUTF(REFUSED);
@@ -120,7 +126,7 @@ final class ClassPatch {
                     ex.writeShort(refusedName);
                     ex.writeShort(u2(c, at[nt] + 3));
                     refused[i] = next++;
-                    continue;
+                    if (!only) continue;
                 }
                 if (patchClass == 0) {
                     ex.writeByte(1);
@@ -239,7 +245,9 @@ final class ClassPatch {
                     b[start + pc + 2] = (byte) (int) to;
                 }
             }
-            pc += length(b, start, pc, op);
+            int l = length(b, start, pc, op);
+            if (l <= 0) throw new IllegalArgumentException("damaged code");
+            pc += l;
         }
     }
 

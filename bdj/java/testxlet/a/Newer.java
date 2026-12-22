@@ -14,5 +14,14 @@ final class Newer {
     static boolean nest() { return java.util.Map.Entry.class.getNestHost() != null; }
     static boolean virtual() { return Thread.startVirtualThread(new Nothing()) != null; }
     static boolean virtualOfOwn() { return Own.startVirtualThread(new Nothing()) != null; }
+    static boolean inherited() { return Own.ofVirtual() != null; }
+    static boolean fileChannel(String p) throws Exception {
+        java.io.FileInputStream in = new java.io.FileInputStream(p);
+        try { return in.getChannel() != null; } finally { in.close(); }
+    }
+    static boolean schema(String at) throws Exception {
+        org.w3c.dom.Document d = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument();
+        return d.getDomConfig().canSetParameter("schema-location", at);
+    }
     static boolean executor() { return java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor() != null; }
 }

@@ -1132,8 +1132,12 @@ fn film_with_seconds(own_clock: bool, cmds: &[crate::mobj::Command]) -> TempDir 
     s.add_clip("00001", 450000, 60.0);
     s.add_clip("00002", 450000, 10.0);
     let mut it = s.item("00001");
-    it.sec_audio = vec![SynSecond { pid: 0x1a00, sub: None, with: vec![0] }, SynSecond { pid: 0x1a01, sub: Some(0), with: vec![] }];
-    it.sec_video = vec![SynSecond { pid: 0x1b00, sub: Some(0), with: vec![1] }];
+    it.sec_audio =
+        vec![SynSecond { pid: 0x1a00, with: vec![0], ..Default::default() }, SynSecond { pid: 0x1a01, sub: Some(0), ..Default::default() }];
+    it.pg = vec!["eng".into()];
+    it.pip_pg = vec!["fra".into(), "deu".into()];
+    // The film's own subtitles, and the second of the picture's.
+    it.sec_video = vec![SynSecond { pid: 0x1b00, sub: Some(0), with: vec![1], with_pg: vec![0, 2] }];
     let m = &s.clips["00002"];
     let sub = SynSubItem { clip: "00002".into(), in_: m.start, out: m.end, sync: (0, 450000 + 20 * 45000), ..Default::default() };
     let sub = SynSubPath { type_: if own_clock { 6 } else { 5 }, repeat: false, items: vec![sub] };
@@ -1209,6 +1213,66 @@ fn a_second_picture_is_placed_as_the_disc_says() {
     assert!(p.media.as_ref().unwrap().second_audio.is_none());
     let q = s.do_action(second("secondaryVideo", 0, false, 41.0));
     assert_eq!(q.media.as_ref().unwrap().token, base.media.as_ref().unwrap().token);
+}
+
+/// Its place is the one it has when it is first seen, whichever clock the disc's times count in.
+#[test]
+fn a_second_picture_starts_where_it_is_first_seen() {
+    use crate::mpls::{Pip, PipPlace, Playlist};
+    let places = [(0, 10), (20, 20), (30, 30)].map(|(s, x)| PipPlace { time: s * 45000, x, y: 0, scale: 1 }).to_vec();
+    let at = |timeline, main: u32, own: u32| {
+        let pip = vec![Pip { timeline, places: places.clone(), ..Default::default() }];
+        Playlist { pip, ..Default::default() }.pip_place(0, 0, main * 45000, own * 45000).unwrap().x
+    };
+    assert_eq!([at(1, 5, 25), at(1, 20, 0), at(1, 40, 0)], [10, 20, 30], "the film's clock");
+    assert_eq!([at(2, 5, 25), at(2, 40, 0)], [20, 10], "its own");
+
+    // Turned on 5 s into the film, it begins 20 s into it, after the disc has moved it.
+    let mut s = new_syn(31);
+    s.add_clip("00001", 450000, 60.0);
+    s.add_clip("00002", 450000, 10.0);
+    let mut it = s.item("00001");
+    it.sec_video = vec![SynSecond { pid: 0x1b00, sub: Some(0), ..Default::default() }];
+    let m = &s.clips["00002"];
+    let sub = SynSubItem { clip: "00002".into(), in_: m.start, out: m.end, sync: (0, 450000 + 20 * 45000), ..Default::default() };
+    let sub = SynSubPath { type_: 5, repeat: false, items: vec![sub] };
+    let places = vec![PipPlace { time: 450000, x: 960, y: 0, scale: 2 }, PipPlace { time: 450000 + 15 * 45000, x: 192, y: 0, scale: 2 }];
+    let pip = vec![Pip { timeline: 1, places, ..Default::default() }];
+    s.pl(1, SynPlaylist { items: vec![it], sub_paths: vec![sub], pip, ..Default::default() });
+    let dir = into_title_disc(s, &[]);
+    let mut s = session_of(&dir, Prefs::default());
+    s.start(&Start::Disc);
+    let p = s.do_action(second("secondaryVideo", 0, true, 5.0));
+    let x = p.media.as_ref().unwrap().second_video.as_ref().expect("the picture").x;
+    assert!((x - 0.1).abs() < 1e-6, "{x}");
+}
+
+/// The subtitles of picture in picture are offered while it is shown, those that go with it only, and stand in for
+/// the film's; without the picture the film's are back.
+#[test]
+fn a_second_picture_has_its_own_subtitles() {
+    use crate::vm::PSR_PG;
+    let dir = film_with_seconds(false, &[]);
+    let mut s = session_of(&dir, Prefs::default());
+    let base = s.start(&Start::Disc);
+    let told = |p: &Presentation| {
+        let tv = p.title.as_ref().unwrap();
+        (tv.subtitles.iter().map(|t| (t.n, t.language.clone(), t.id)).collect::<Vec<_>>(), tv.sub_n)
+    };
+    let film = (0, "eng".to_string(), 0x1200);
+    assert_eq!(told(&base).0, [film.clone()]);
+    let choose = |stream: i64, on: bool| Action { kind: "subtitle".into(), stream, on, position_sec: 21.0, ..Action::default() };
+    s.do_action(choose(0, true));
+    let own = (2, "deu".to_string(), 0x1202);
+    let p = s.do_action(second("secondaryVideo", 0, true, 20.0));
+    assert_eq!(told(&p), (vec![film.clone(), own], 0), "the film's stay on");
+    assert_eq!(told(&s.do_action(choose(2, true))).1, 2);
+    assert_eq!(psr(&s, PSR_PG), 0xc003_0001, "the disc's program can read both");
+    // It holds through a new stream, and ends with the picture.
+    let p = s.do_action(Action { kind: "audio".into(), stream: 1, position_sec: 22.0, ..Action::default() });
+    assert_eq!(told(&p).1, 2);
+    let p = s.do_action(second("secondaryVideo", 0, false, 23.0));
+    assert_eq!(told(&p), (vec![film], 0));
 }
 
 /// A picture on its own clock begins where it is turned on, and stays there when something else changes.

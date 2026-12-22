@@ -154,6 +154,11 @@ impl PlayItem {
         }
         ticks45(self.out - self.in_)
     }
+
+    /// Subtitle stream `n`, from 0: those of picture in picture are numbered on after the film's own.
+    pub fn subtitle(&self, n: usize) -> Option<&Stream> {
+        self.pg.get(n).or_else(|| self.pip_pg.get(n.checked_sub(self.pg.len())?))
+    }
 }
 
 /// One angle's clip.
@@ -365,15 +370,12 @@ impl Playlist {
         &it.clip
     }
 
-    /// Where a second picture lies at a time of the play item's clip (45 kHz): its place then, or its first when the
-    /// disc's times don't count in that clip.
-    pub fn pip_place(&self, item: usize, video: usize, time: u32) -> Option<PipPlace> {
+    /// Where a second picture lies when the play item's clip is at `main` and its own at `own` (45 kHz): the disc's
+    /// times count in one or the other. Its first place before any of them.
+    pub fn pip_place(&self, item: usize, video: usize, main: u32, own: u32) -> Option<PipPlace> {
         let p = self.pip.iter().find(|p| p.item == item && p.video == video)?;
-        let first = p.places.first();
-        if p.timeline == 2 {
-            return first.copied();
-        }
-        p.places.iter().rfind(|x| x.time <= time).or(first).copied()
+        let time = if p.timeline == 2 { own } else { main };
+        p.places.iter().rfind(|x| x.time <= time).or(p.places.first()).copied()
     }
 }
 

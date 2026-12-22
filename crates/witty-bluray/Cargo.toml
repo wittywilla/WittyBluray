@@ -27,13 +27,21 @@ png = { version = "0.18", default-features = false }
 fast_image_resize = "6.2"
 miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 
-[target.'cfg(target_os = "linux")'.dependencies]
-# The Linux namespaces round a disc's Java (bdj/confine.rs).
+[target.'cfg(unix)'.dependencies]
+# The box round a disc's Java (bdj/confine.rs), and ending it with its group.
 libc = "0.2"
+rustix = { version = "1.1", features = ["process"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Which files that Java reaches, and which system calls it may make.
+landlock = "0.4"
+seccompiler = { version = "0.5", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
+# The box round a disc's Java: an AppContainer and a job.
+witty-sandbox = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "34772969b8f5627f186ce9a20e5abcaf39593c90" }
 # What a disc's Java holds and uses, read from Windows itself (bdj/limits.rs).
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 
 [dev-dependencies]
 # Counts the bytes the memory budget test allocates (tests/memory_budget.rs).

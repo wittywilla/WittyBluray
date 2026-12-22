@@ -19,7 +19,8 @@ mkdir -p ../testdata
 # The hostile disc. Its probes name what disc code must not link, so it builds against the full JDK.
 # Newer.java names methods later than Java 8, so it is checked against this JDK's own library.
 "${B}javac" -nowarn -source 8 -target 8 -Xlint:-options -encoding UTF-8 -cp "$T/classes" -d "$T/newer" testxlet/a/Newer.java
-"${B}javac" -nowarn --release 8 -Xlint:-options -encoding UTF-8 -cp "$T/newer:$T/classes" -d "$T/attack" $(ls testxlet/a/*.java | grep -v /Newer)
+"${B}javac" -nowarn --release 8 -Xlint:-options -encoding UTF-8 -cp "$T/newer:$T/classes" -d "$T/attack" $(ls testxlet/a/*.java | grep -v -e /Newer -e /Modern)
+"${B}javac" -nowarn --release 17 -encoding UTF-8 -d "$T/attack" testxlet/a/Modern.java
 cp "$T/newer/a/"*.class "$T/attack/a/"
 "${B}jar" --create --no-manifest --file ../testdata/attack.jar -C "$T/attack" .
 # The disc that calls what real discs call.

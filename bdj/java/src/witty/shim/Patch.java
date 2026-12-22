@@ -25,6 +25,27 @@ public final class Patch {
         }
         return Apps.loader.read(n) == null ? null : new URL(Apps.loader, n);
     }
+    /** Class.newInstance, for the classes a disc may link and its own. */
+    public static Object newInstance(Class<?> c) throws InstantiationException, IllegalAccessException {
+        if (!DiscLoader.mayMake(c)) throw new IllegalAccessException(c.getName() + " is not available to disc applications");
+        boolean own = c.getClassLoader() instanceof DiscLoader;
+        java.lang.reflect.Constructor<?> k;
+        try {
+            k = own ? c.getDeclaredConstructor() : c.getConstructor();
+        } catch (NoSuchMethodException e) {
+            throw new InstantiationException(c.getName());
+        }
+        // A disc's classes make each other's objects within their packages, which this class is outside of.
+        if (own) k.setAccessible(true);
+        try {
+            return k.newInstance();
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            throw Patch.<RuntimeException>as(e.getCause());
+        }
+    }
+    /** What a constructor threw comes out as it was, as Class.newInstance has it. */
+    @SuppressWarnings("unchecked")
+    private static <T extends Throwable> T as(Throwable t) throws T { throw (T) t; }
     public static Loader getClassLoader(Class<?> c) { return c.getClassLoader() instanceof DiscLoader ? loader() : null; }
     public static Loader getContextClassLoader(Thread t) { return loader(); }
     public static Toolkit getToolkit(Component c) { return Toolkit.getDefaultToolkit(); }

@@ -27,7 +27,7 @@ pub struct Prefs {
     pub audio_language: String,
     /// The language of subtitles.
     pub subtitle_language: String,
-    /// Run a disc's Java menus.
+    /// Run a disc's Java menus: `on`, `off`, or, left alone, what [`witty_bluray::bdj::here`] says of this computer.
     pub bdj: bool,
     /// Cheaper picture handling.
     pub low_power: bool,
@@ -44,7 +44,7 @@ impl Default for Prefs {
             menu_language: String::new(),
             audio_language: String::new(),
             subtitle_language: String::new(),
-            bdj: false,
+            bdj: witty_bluray::bdj::here().on,
             low_power: false,
             libbluray: false,
         }
@@ -74,7 +74,7 @@ struct Stored {
     menu_language: Option<String>,
     audio_language: Option<String>,
     subtitle_language: Option<String>,
-    bdj: bool,
+    bdj: String,
     low_power: bool,
     libbluray: bool,
 }
@@ -102,7 +102,11 @@ impl Stored {
             menu_language: language(person.menu_language, self.menu_language),
             audio_language: language(person.audio_language, self.audio_language),
             subtitle_language: language(person.subtitle_language, self.subtitle_language),
-            bdj: self.bdj,
+            bdj: match self.bdj.as_str() {
+                "on" => true,
+                "off" => false,
+                _ => witty_bluray::bdj::here().on,
+            },
             low_power: self.low_power,
             libbluray: self.libbluray,
         }

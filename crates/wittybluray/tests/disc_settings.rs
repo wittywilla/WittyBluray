@@ -55,6 +55,13 @@ async fn saving_a_discs_settings_sets_its_play_route_again() {
     let admin = people().into_iter().find(|p| p.admin).expect("an administrator");
     let route = async || h.client(None).get_item("bd-1", &GetItemParams::default()).await.unwrap().play_route;
 
+    // A viewer gets neither the dialog nor a save, and an administrator both.
+    let viewer = people().into_iter().find(|p| !p.admin).expect("a viewer");
+    for body in [None, Some(json!({"playMode": "title"}))] {
+        assert_eq!(dialog(&h, &viewer, "bd-1", body).await.0, 403);
+    }
+    assert_eq!(dialog(&h, &admin, "bd-1", None).await.0, 200);
+
     let (status, b) = dialog(&h, &admin, "bd-1", Some(json!({"content": "", "playMode": "title", "insertFx": "off"}))).await;
     assert_eq!(status, 200, "{b}");
     assert_eq!(route().await.as_deref(), Some("/play/disc/wittybluray/bd-1?mode=title&fx=off"));

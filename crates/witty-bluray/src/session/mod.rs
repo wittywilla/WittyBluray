@@ -646,7 +646,14 @@ impl Core {
                 if let Some(p) = self.refused("subtitle", "changing the subtitles") {
                     return p;
                 }
-                self.nav.set_subtitle((a.stream + 1) as u32, a.on);
+                let films = self.playlist.as_ref().and_then(|l| l.pl.items.get(self.step.as_ref()?.item)).map_or(0, |it| it.pg.len());
+                if a.on && usize::try_from(a.stream).is_ok_and(|n| n >= films) && self.second_video.is_some() {
+                    // Picture in picture's own, in place of the film's.
+                    self.nav.set_pip_subtitle(Some((a.stream + 1) as u32));
+                } else {
+                    self.nav.set_pip_subtitle(None);
+                    self.nav.set_subtitle((a.stream + 1) as u32, a.on);
+                }
                 if let Some(mut p) = cur.filter(|c| c.kind == "title" && c.title.is_some()) {
                     if let Some(tv) = p.title.as_mut() {
                         tv.sub_n = if a.on { a.stream } else { -1 };

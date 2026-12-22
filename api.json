@@ -982,7 +982,7 @@
       "get": {
         "operationId": "discSettingsDialog",
         "summary": "The Disc settings dialog: its fields, their choices and the saved values.",
-        "description": "Anyone who may see the disc. An item that isn't this module's disc answers 404. The menu start is only among the choices for a disc that has menus.",
+        "description": "Administrators only (403 otherwise). An item that isn't this module's disc answers 404. The menu start is only among the choices for a disc that has menus.",
         "parameters": [
           {
             "name": "item",
@@ -1019,7 +1019,7 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "x-witty-auth": "user"
+        "x-witty-auth": "admin"
       },
       "put": {
         "operationId": "discSettingsSave",
@@ -2118,7 +2118,7 @@
         "properties": {
           "enabled": {
             "type": "boolean",
-            "description": "The Java menus setting."
+            "description": "Java menus are on: turned on, or left alone where they are on by themselves."
           },
           "version": {
             "type": "string",
@@ -2127,6 +2127,10 @@
           "error": {
             "type": "string",
             "description": "Why Java can't be used, when it can't."
+          },
+          "offHere": {
+            "type": "string",
+            "description": "Why Java menus are off on this server unless someone turns them on, in a sentence. Absent where they are on by themselves."
           }
         }
       },

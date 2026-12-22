@@ -185,6 +185,16 @@
     ]
   },
   "declares": {
+    "mediaKinds": [
+      {
+        "id": "movie",
+        "label": "Movie"
+      },
+      {
+        "id": "show",
+        "label": "TV series"
+      }
+    ],
     "logTopics": [
       {
         "id": "nav",
@@ -247,7 +257,7 @@
         "id": "disc-settings",
         "label": "Disc settings",
         "icon": "settings",
-        "admin": false,
+        "admin": true,
         "on": "item",
         "mediaKinds": [
           "bluray-iso",

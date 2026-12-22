@@ -477,14 +477,21 @@ async fn bdj_status_is_for_administrators() {
     let found = FakeJava(Ok("17.0.2".into()));
     assert_eq!(routes::do_bdj_status(&Fake::as_person("2", false), &found, true).await.unwrap_err().status, 403);
     assert_eq!(routes::do_bdj_status(&Fake::default(), &found, true).await.unwrap_err().status, 401);
+    // What this computer does by itself is told as well, where that is off.
+    let plain = |st: &routes::BdjStatus| {
+        let mut v = serde_json::to_value(st).unwrap();
+        let said = v.as_object_mut().unwrap().remove("offHere").is_some();
+        assert_eq!(said, !witty_bluray::bdj::here().on);
+        v
+    };
     let st = routes::do_bdj_status(&Fake::as_person("1", true), &found, true).await.unwrap().0;
-    assert_eq!(serde_json::to_value(&st).unwrap(), json!({"enabled": true, "version": "17.0.2"}));
+    assert_eq!(plain(&st), json!({"enabled": true, "version": "17.0.2"}));
     let missing = FakeJava(Err("no Java found".into()));
     let st = routes::do_bdj_status(&Fake::as_person("1", true), &missing, true).await.unwrap().0;
-    assert_eq!(serde_json::to_value(&st).unwrap(), json!({"enabled": true, "version": "", "error": "no Java found"}));
+    assert_eq!(plain(&st), json!({"enabled": true, "version": "", "error": "no Java found"}));
     // While Java menus are off nothing is tried.
     let st = routes::do_bdj_status(&Fake::as_person("1", true), &found, false).await.unwrap().0;
-    assert_eq!(serde_json::to_value(&st).unwrap(), json!({"enabled": false, "version": ""}));
+    assert_eq!(plain(&st), json!({"enabled": false, "version": ""}));
 }
 
 /// What is wrong with Java is said without where things are on the server's disk.
@@ -639,7 +646,7 @@ fn settings_are_read_in_range() {
     let none = BTreeMap::new();
     assert_eq!(Prefs::from_values(&none, &none), Prefs::default());
     let p = Prefs::from_values(
-        &vals(&[("region", json!("B")), ("age", json!(300)), ("country", json!("de")), ("bdj", json!(true)), ("lowPower", json!(true))]),
+        &vals(&[("region", json!("B")), ("age", json!(300)), ("country", json!("de")), ("bdj", json!("on")), ("lowPower", json!(true))]),
         &vals(&[("menuLanguage", json!("")), ("audioLanguage", json!(" fr ")), ("subtitleLanguage", json!("ger"))]),
     );
     assert_eq!((p.region, p.age, p.country.as_str()), (2, 0, "DE"));
@@ -659,7 +666,7 @@ fn settings_are_read_in_range() {
 fn a_saved_java_path_is_ignored() {
     let none = BTreeMap::new();
     for old in [json!("/opt/java"), json!(""), json!(null), json!(7), json!({"a": 1})] {
-        let p = Prefs::from_values(&vals(&[("javaPath", old), ("bdj", json!(true)), ("region", json!("B"))]), &none);
+        let p = Prefs::from_values(&vals(&[("javaPath", old), ("bdj", json!("on")), ("region", json!("B"))]), &none);
         assert_eq!(p, Prefs { bdj: true, region: 2, ..Default::default() });
     }
 }
@@ -1495,6 +1502,7 @@ fn manifest_has_the_disc_dialogs() {
     }
     for a in f["extends"]["actions"].as_array().unwrap() {
         assert!(m["extends"]["actions"].as_array().unwrap().contains(a), "action {}", a["id"]);
+        assert_eq!(a["admin"], true, "a viewer is offered neither");
     }
 }
 
@@ -1710,7 +1718,7 @@ fn other_versions_rows_only_when_there_are_several() {
 }
 
 /// DSC-016, DSC-017, DSC-019 to DSC-022 (the Blu-ray half): the module's settings and their defaults: region A,
-/// no age or country limit, the disc's own languages, low power off, Java menus off and the package's own Java.
+/// no age or country limit, the disc's own languages, low power off, Java menus on where they can be held and the package's own Java.
 #[test]
 fn settings_file_has_the_blu_ray_settings_and_defaults() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -1724,7 +1732,7 @@ fn settings_file_has_the_blu_ray_settings_and_defaults() {
         ("subtitleLanguage", json!("")),
         ("menuLanguage", json!("")),
         ("lowPower", json!(false)),
-        ("bdj", json!(false)),
+        ("bdj", json!("auto")),
     ] {
         assert_eq!(p[k]["default"], d, "{k}");
     }
@@ -1737,10 +1745,20 @@ fn settings_file_has_the_blu_ray_settings_and_defaults() {
     // No setting names a program or a library for the server to run.
     let names: Vec<&String> = p.as_object().unwrap().keys().collect();
     assert!(!names.iter().any(|n| n.to_lowercase().contains("path")), "{names:?}");
-    // With nothing set, the session has region A (register 1) and no Java.
+    let menus: Vec<&str> = p["bdj"]["oneOf"].as_array().unwrap().iter().filter_map(|o| o["const"].as_str()).collect();
+    assert_eq!(menus, ["auto", "on", "off"]);
+    // With nothing set, the session has region A (register 1), and Java where this computer has it on by itself.
     let none = BTreeMap::new();
     let s = Prefs::from_values(&none, &none).session();
-    assert_eq!((s.bluray_region, s.bluray_age, s.bdj), (1, 0, false));
+    let here = witty_bluray::bdj::here();
+    assert_eq!((s.bluray_region, s.bluray_age, s.bdj), (1, 0, here.on));
+    // The owner's own choice goes before it, either way.
+    for (said, on) in [("on", true), ("off", false), ("auto", here.on)] {
+        assert_eq!(Prefs::from_values(&vals(&[("bdj", json!(said))]), &none).bdj, on, "{said}");
+    }
+    assert_eq!(routes::off_here(here).is_empty(), here.on);
+    let without = witty_bluray::bdj::Why::NoSecondWall;
+    assert!(routes::off_here(witty_bluray::bdj::Here { on: false, why: without }).contains("away from everything"));
 }
 
 // A disc read on from the host takes few requests, and holds half a megabyte at most.

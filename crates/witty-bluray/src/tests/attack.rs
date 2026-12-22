@@ -20,6 +20,11 @@ const ATTACK_FIRST: usize = 200;
 #[test]
 fn sandbox_holds() {
     let Some(j) = java_for_test() else { return };
+    let outer = crate::bdj::outer_box();
+    eprintln!("the outer box: {outer:?}");
+    #[cfg(target_os = "linux")]
+    eprintln!("namespaces: {}", crate::bdj::confine::linux::namespaces());
+    assert!(outer.whole() || std::env::var_os("WITTY_REQUIRE_BOX").is_none(), "this run requires the outer box");
     let outside = TempDir::new();
     let secret = outside.path().join("secret.xml");
     std::fs::write(&secret, "<s>TOPSECRET</s>").unwrap();
