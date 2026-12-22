@@ -91,11 +91,7 @@ impl Memory {
     }
 
     fn get(&self, name: &str) -> Result<&Vec<u8>> {
-        self.0
-            .iter()
-            .find(|(n, _)| n.eq_ignore_ascii_case(name))
-            .map(|(_, b)| b)
-            .ok_or_else(|| Error::file(name, "not on this disc"))
+        self.0.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, b)| b).ok_or_else(|| Error::file(name, "not on this disc"))
     }
 }
 

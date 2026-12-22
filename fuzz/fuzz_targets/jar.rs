@@ -8,5 +8,5 @@
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
-    let _ = witty_bluray::bdj::check::jdk_classes(data);
+    let _ = witty_bluray::bdj::jdk_classes(data);
 });
