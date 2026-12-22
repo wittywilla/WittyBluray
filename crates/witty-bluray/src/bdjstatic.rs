@@ -301,7 +301,7 @@ impl<'a> Zip<'a> {
         }
         let dir_size = i64::try_from(dir_size).ok()?;
         let dir_off = i64::try_from(dir_off).ok()?;
-        let mut base = dir_end as i64 - dir_size - dir_off;
+        let mut base = (dir_end as i64).checked_sub(dir_size)?.checked_sub(dir_off)?;
         let start = base + dir_off;
         if start < 0 || start >= len as i64 {
             return None;
