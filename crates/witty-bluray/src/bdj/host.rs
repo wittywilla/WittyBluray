@@ -72,6 +72,9 @@ struct Shared {
     changes: i64,
     png: Option<(Vec<u8>, i64)>,
     ready: bool,
+    /// It ended before its first word: the box didn't let it start.
+    #[cfg(windows)]
+    never_ran: bool,
     done: bool,
 }
 
@@ -212,6 +215,10 @@ impl Host {
                 return Ok(h);
             }
             if g.done {
+                #[cfg(windows)]
+                if g.never_ran {
+                    return Err(Error::other(super::CANT_RUN_HERE));
+                }
                 drop(g);
                 return Err(Error::other("the Java runtime exited at once"));
             }
@@ -427,6 +434,10 @@ fn reap(mut process: proc::Process, krx: Receiver<()>, i: &Arc<Inner>, work_dir:
     // The process is gone: so is whatever reads it.
     {
         let mut g = i.lock();
+        #[cfg(windows)]
+        {
+            g.never_ran = err.as_deref().is_some_and(super::confine::sys::never_ran);
+        }
         g.done = true;
     }
     i.notify();
