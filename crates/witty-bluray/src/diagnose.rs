@@ -921,20 +921,20 @@ fn bdj_report(job: &dyn Job, d: &Disc, o: &DiscOptions) {
     if !o.bdj {
         let mut what = "It's off here, so the disc plays from its playlists, without its Java menus.".to_string();
         if java.is_err() {
-            what += " Java wasn't found on this machine either.";
+            what += " The Java it needs is missing from this copy too.";
         }
         job.add(
             Finding::new(Severity::Info, "BD-J is turned off", what)
-                .fix("To try the disc's own menus, install Java and turn BD-J on under Settings, Playback & discs. It's off by default because it runs the disc's code."),
+                .fix("To try the disc's own menus, turn BD-J on under Settings, Playback & discs. It's off by default because it runs the disc's code."),
         );
     } else if java.is_err() {
         job.add(
             Finding::new(
                 Severity::Warn,
-                "BD-J is on, but Java wasn't found",
+                "BD-J is on, but there is no Java",
                 "Without Java the disc plays from its playlists, without its Java menus.",
             )
-            .fix("Install any Java 8 or newer, or set where it is under Settings, Playback & discs."),
+            .fix("Java comes with the program. If you named a Java of your own under Settings, Playback & discs, correct or empty that setting; otherwise install the program again."),
         );
     } else {
         job.add(Finding::new(

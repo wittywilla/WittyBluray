@@ -152,9 +152,27 @@ impl LinkOpener for SocketLink {
     }
 }
 
+/// The package's Java runtime, as `witty.json`'s `programs` names it (the host's names have no `.exe`).
+pub const BUNDLED_JAVA: &str = "java/bin/java";
+
 /// The `bdj` process: answers each link with Java on the session's program files.
 pub async fn run_bdj() -> std::process::ExitCode {
-    witty::Module::new().socket(LINK_OPERATION, answer).run().await
+    witty::Module::new()
+        .start(|cx| async move {
+            // The host says where the package's Java is. When it doesn't, the engine looks in the package itself.
+            match cx.host_as_module().list_tools().await {
+                Ok(t) => {
+                    if let Some(j) = t.tools.into_iter().find(|t| t.name == BUNDLED_JAVA) {
+                        witty_bluray::bdj::set_bundled_java(j.path.into());
+                    }
+                }
+                Err(p) => eprintln!("wittybluray: the host didn't say where the package's Java is: {p}"),
+            }
+            Ok(())
+        })
+        .socket(LINK_OPERATION, answer)
+        .run()
+        .await
 }
 
 /// One link, on `bdj`'s side.

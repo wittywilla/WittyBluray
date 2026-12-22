@@ -29,7 +29,7 @@ pub struct Prefs {
     pub subtitle_language: String,
     /// Run a disc's Java menus.
     pub bdj: bool,
-    /// The Java program, or a Java's folder; empty finds one.
+    /// An administrator's own Java (a program, or a folder); empty is the one in the package.
     pub java_path: String,
     /// Cheaper picture handling.
     pub low_power: bool,

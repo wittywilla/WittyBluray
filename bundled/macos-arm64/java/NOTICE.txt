@@ -1,0 +1,7 @@
+The Java runtime that a Blu-ray's Java (BD-J) menus run on. scripts/java-runtime.sh makes it, with jlink, from the
+OpenJDK build that scripts/java-runtime.lock names (Eclipse Temurin). The source of that build is in the same
+release: https://github.com/adoptium/temurin21-binaries/releases
+
+OpenJDK: GNU General Public License, version 2, with the Classpath Exception. The licence, the exception and the
+notices of the libraries in it are in legal/.
+IBM Plex Sans, in the Linux runtime only: SIL Open Font License 1.1, in legal/fonts/.

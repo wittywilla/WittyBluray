@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! Runs a disc's BD-J applications. They are Java programs, so they need a Java runtime, which this
-//! project does not ship: the owner installs any Java 8 or newer they choose, under that Java's own
-//! licence, and this module starts it as a separate program. What is ours is the small platform
-//! (`runtime.jar`) that disc applications link against, drawing into an off-screen picture and talking
-//! to this side over a pipe.
+//! Runs a disc's BD-J applications. They are Java programs, so they need a Java runtime: a small one
+//! comes in the package (`scripts/java-runtime.sh`; see [`bundled_java`]), under OpenJDK's own licence, and
+//! is started as a separate program. A Java of the owner's (8 or newer) runs only when they say where it
+//! is. What is ours is the small platform (`runtime.jar`) that disc applications link against, drawing
+//! into an off-screen picture and talking to this side over a pipe.
 //!
 //! A disc is untrusted input, and here it is also code. The runtime loads a disc's classes through a
 //! default-deny list, with no network, processes, native code or reflection and file access only to
@@ -26,6 +26,7 @@ mod proc;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 pub use check::{jdk_classes, missing_classes};
@@ -45,7 +46,7 @@ pub const WIDTH: usize = 1920;
 /// Frame size of the graphics plane.
 pub const HEIGHT: usize = 1080;
 
-/// A Java runtime found on this machine.
+/// A Java runtime to start.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Java {
     /// The program.
@@ -65,81 +66,59 @@ pub(crate) fn look_path(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&paths).map(|d| d.join(&exe)).find(|p| p.is_file())
 }
 
-/// Expands a pattern in which a whole path segment may be `*`, sorted.
-pub(crate) fn glob(pattern: &Path) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = vec![PathBuf::new()];
-    for comp in pattern.components() {
-        let seg = comp.as_os_str();
-        let mut next = Vec::new();
-        for base in &out {
-            if seg == "*" {
-                let dir = if base.as_os_str().is_empty() { PathBuf::from(".") } else { base.clone() };
-                if let Ok(rd) = std::fs::read_dir(&dir) {
-                    let mut names: Vec<_> = rd.filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
-                    names.sort();
-                    next.extend(names.into_iter().map(|n| base.join(n)));
-                }
-            } else {
-                next.push(base.join(seg));
-            }
-        }
-        out = next;
-    }
-    out.retain(|p| p.exists());
-    out
+/// Where the package's Java runtime is, when the program was told ([`set_bundled_java`]).
+static BUNDLED: OnceLock<PathBuf> = OnceLock::new();
+
+/// Says where the Java runtime that comes with this program is (its `java`), for a program that isn't where a
+/// module's package has it. The first one said is kept.
+pub fn set_bundled_java(program: PathBuf) {
+    let _ = BUNDLED.set(program);
 }
 
-fn install_globs() -> Vec<PathBuf> {
-    if cfg!(windows) {
-        // Every vendor keeps its runtimes in a folder of its own: look one level down in each.
-        let mut out = Vec::new();
-        for var in ["ProgramFiles", "ProgramFiles(x86)"] {
-            if let Some(base) = std::env::var_os(var).filter(|b| !b.is_empty()) {
-                out.push(Path::new(&base).join("*").join("*"));
-            }
-        }
-        out
-    } else if cfg!(target_os = "macos") {
-        ["/Library/Java/JavaVirtualMachines/*/Contents/Home", "/opt/homebrew/opt/openjdk", "/usr/local/opt/openjdk"]
-            .iter()
-            .map(PathBuf::from)
-            .collect()
-    } else {
-        ["/usr/lib/jvm/*", "/usr/java/*", "/opt/java/*"].iter().map(PathBuf::from).collect()
+/// The Java runtime that comes with this program: the one it was told of, else the one in the module's
+/// package it runs from. `None` when neither is there, as in a build without one.
+pub fn bundled_java() -> Option<PathBuf> {
+    let told = BUNDLED.get().filter(|p| p.is_file()).cloned();
+    told.or_else(|| packaged_java(&std::env::current_exe().ok()?))
+}
+
+/// The runtime of the package a program is in: `bundled/<platform>/java/bin/java` for one at
+/// `bin/<platform>/<program>`. Nowhere else is looked.
+pub(crate) fn packaged_java(program: &Path) -> Option<PathBuf> {
+    let platform = program.parent()?;
+    let bin = platform.parent()?;
+    if bin.file_name()? != "bin" {
+        return None;
     }
+    let java = bin.parent()?.join("bundled").join(platform.file_name()?).join("java").join("bin").join(exe_name());
+    java.is_file().then_some(java)
 }
 
 impl Java {
-    /// Looks for Java: the path given (the setting; a folder means its `bin`), then JAVA_HOME, then
-    /// the PATH, then the usual install folders. The result is checked by [`Java::probe`].
+    /// The Java to run: the one the owner names (`explicit`: a program, or a folder holding `bin`), else the
+    /// one that comes with this program ([`bundled_java`]). Nothing else on the machine is looked for or used.
+    /// The result is checked by [`Java::probe`].
     pub fn find(explicit: &str) -> Result<Java> {
-        let exe = exe_name();
-        let mut tried: Vec<PathBuf> = Vec::new();
-        if !explicit.is_empty() {
-            let mut p = PathBuf::from(explicit);
-            if p.is_dir() {
-                p = p.join("bin").join(exe);
-            }
-            tried.push(p);
-        } else {
-            if let Some(h) = std::env::var_os("JAVA_HOME").filter(|h| !h.is_empty()) {
-                tried.push(Path::new(&h).join("bin").join(exe));
-            }
-            if let Some(p) = look_path("java") {
-                tried.push(p);
-            }
-            for pat in install_globs() {
-                for m in glob(&pat).into_iter().rev() {
-                    tried.push(m.join("bin").join(exe));
-                }
-            }
+        Self::choose(explicit, bundled_java())
+    }
+
+    /// [`Java::find`], with the runtime that comes with the program.
+    pub(crate) fn choose(explicit: &str, bundled: Option<PathBuf>) -> Result<Java> {
+        if explicit.is_empty() {
+            return match bundled {
+                Some(path) => Ok(Java { path, version: String::new() }),
+                None => Err(Error::other("no Java found: the one that comes with this program is missing from this copy")),
+            };
         }
-        for p in tried {
-            if p.is_file() {
-                return Ok(Java { path: p, version: String::new() });
-            }
+        let mut path = PathBuf::from(explicit);
+        if path.is_dir() {
+            path = path.join("bin").join(exe_name());
         }
-        Err(Error::other("no Java found: install any Java 8 or newer (an OpenJDK build), with its graphics libraries"))
+        // A Java that was named and isn't there is said, never quietly swapped for another.
+        if path.is_file() {
+            return Ok(Java { path, version: String::new() });
+        }
+        Err(Error::other(format!("no Java found at {explicit}: leave the setting empty for the Java that comes with this program")))
     }
 
     /// Checks that this Java can run the platform (a stripped-down runtime without graphics cannot),

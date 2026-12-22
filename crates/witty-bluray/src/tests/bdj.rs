@@ -53,7 +53,7 @@ fn object_playlist_names() {
 /// WMS_REQUIRE_JAVA says these tests must run.
 pub(super) fn java_for_test() -> Option<Java> {
     let cache = TempDir::new();
-    let found = Java::find(&std::env::var("WMS_TEST_JAVA").unwrap_or_default()).and_then(|mut j| j.probe(cache.path()).map(|_| j));
+    let found = Java::find(&crate::synth::test_java()).and_then(|mut j| j.probe(cache.path()).map(|_| j));
     match found {
         Ok(j) => Some(j),
         Err(e) => {
@@ -432,7 +432,7 @@ fn java_is_found_where_told() {
     let j = Java::find(&dir.path().join("bin").join(exe).display().to_string()).unwrap();
     assert_eq!(j.path, dir.path().join("bin").join(exe));
     let err = Java::find(&dir.path().join("nothing").display().to_string()).unwrap_err().to_string();
-    assert!(err.contains("no Java found"), "{err}");
+    assert!(err.contains("no Java found") && err.contains("nothing"), "{err}");
     let found = LocalJava::new(dir.path()).with_java(&dir.path().display().to_string()).find().unwrap();
     assert!(found.cant_run.is_empty() && found.path.ends_with(exe));
     let json =
@@ -440,15 +440,41 @@ fn java_is_found_where_told() {
     assert_eq!(json, r#"{"version":"21","path":"p","cantRun":"no"}"#);
 }
 
+/// The Java that comes with the program is used unless the owner names one; one that is named and isn't there is an
+/// error, never swapped for another.
 #[test]
-fn globs_expand_whole_segments() {
-    let d = TempDir::new();
-    for p in ["a/x/bin", "a/y/bin", "a/z"] {
-        std::fs::create_dir_all(d.path().join(p)).unwrap();
+fn the_bundled_java_is_used_unless_one_is_named() {
+    let dir = TempDir::new();
+    let exe = if cfg!(windows) { "java.exe" } else { "java" };
+    let own = dir.path().join("own").join("bin").join(exe);
+    let bundled = dir.path().join("bundled").join(exe);
+    for p in [&own, &bundled] {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, b"").unwrap();
     }
-    let g = crate::bdj::glob(&d.path().join("a").join("*").join("bin"));
-    assert_eq!(g, vec![d.path().join("a/x/bin"), d.path().join("a/y/bin")]);
-    assert!(crate::bdj::glob(&d.path().join("nope").join("*")).is_empty());
+    assert_eq!(Java::choose("", Some(bundled.clone())).unwrap().path, bundled);
+    assert_eq!(Java::choose(&dir.path().join("own").display().to_string(), Some(bundled.clone())).unwrap().path, own);
+    assert!(Java::choose("/no/such/java", Some(bundled)).is_err());
+    // With neither, nothing is looked for on the machine, whatever it has installed.
+    let err = Java::choose("", None).unwrap_err().to_string();
+    assert!(err.contains("no Java found"), "{err}");
+}
+
+/// The package's runtime is found from the module's program, and from nowhere else.
+#[test]
+fn the_packages_java_is_found_from_the_modules_program() {
+    use crate::bdj::packaged_java;
+    let dir = TempDir::new();
+    let exe = if cfg!(windows) { "java.exe" } else { "java" };
+    let program = dir.path().join("bin").join("linux-x64").join("wittybluray");
+    assert_eq!(packaged_java(&program), None, "a package without one");
+    let java = |platform: &str| dir.path().join("bundled").join(platform).join("java").join("bin").join(exe);
+    std::fs::create_dir_all(java("linux-x64").parent().unwrap()).unwrap();
+    std::fs::write(java("linux-x64"), b"").unwrap();
+    assert_eq!(packaged_java(&program), Some(java("linux-x64")));
+    assert_eq!(packaged_java(&dir.path().join("bin").join("macos-x64").join("wittybluray")), None, "another platform's");
+    assert_eq!(packaged_java(&dir.path().join("target").join("linux-x64").join("wittybluray")), None, "not a package");
+    assert_eq!(packaged_java(std::path::Path::new("wittybluray")), None);
 }
 
 /// `Java::probe` and the host cope with a "Java" that is no Java: the error says why.

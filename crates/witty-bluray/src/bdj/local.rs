@@ -17,7 +17,7 @@ use crate::open::Disc;
 use crate::session::{JavaHost, JavaLauncher, JavaSink};
 use crate::vm::Registers;
 
-/// Whether this machine's Java can run a disc's programs (what a settings page shows).
+/// Whether the Java chosen can run a disc's programs (what a settings page shows).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct JavaProbe {
@@ -34,7 +34,7 @@ pub struct JavaProbe {
 /// is given to write to.
 #[derive(Debug, Clone)]
 pub struct LocalJava {
-    /// The program to use; empty finds one.
+    /// The owner's own Java; empty is the one that comes with the program ([`super::bundled_java`]).
     pub java: String,
     /// The folder this may write to.
     pub data_dir: PathBuf,
@@ -43,7 +43,7 @@ pub struct LocalJava {
 }
 
 impl LocalJava {
-    /// Java found by itself, with its files under `data_dir`. Working folders left by a run that did
+    /// The Java that comes with the program, with its files under `data_dir`. Working folders left by a run that did
     /// not end well are cleared.
     pub fn new(data_dir: impl Into<PathBuf>) -> Self {
         let l = LocalJava { java: String::new(), data_dir: data_dir.into(), limits: None };

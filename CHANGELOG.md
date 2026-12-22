@@ -19,7 +19,8 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 
 ### What changed for users
 
-- Java menus are still off until an administrator turns them on and a Java is found. On Linux they still run in namespaces of their own where the system allows them: no network, no shared IPC, only the server's own user.
+- **Java comes with the module.** Discs with Java (BD-J) menus need nothing installed: each package has a small Java runtime of its own. The server's own Java is used only when the setting names it.
+- Java menus are still off until an administrator turns them on. On Linux they still run in namespaces of their own where the system allows them: no network, no shared IPC, only the server's own user.
 - A disc's saved Java scores start again: the Java storage key changed, and there is no migration in alpha.
 - JSON answers write `[]` where they wrote `null` for an empty list.
 - The command line asks libbluray when told where the helper program is: `wittybluray rank <disc> --libbluray <helper>`. `WITTYBLURAY_LIBBLURAY` is gone, and nothing searches for a library.

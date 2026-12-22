@@ -14,3 +14,7 @@ go.work.sum
 target/
 views/
 disc.playback.json
+
+# The Java runtimes scripts/java-runtime.sh makes; only their notices are kept here, so witty check finds the folders.
+bundled/*/java/*
+!bundled/*/java/NOTICE.txt

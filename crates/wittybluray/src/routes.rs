@@ -251,7 +251,7 @@ pub async fn do_labels<S: Server>(s: &S, id: &str, body: Labels) -> Result<Json<
 pub struct BdjStatus {
     /// The `bdj` setting is on.
     pub enabled: bool,
-    /// A Java was found (by the `javaPath` setting, or on the machine).
+    /// There is a Java: the package's own, or the one the `javaPath` setting names.
     pub configured: bool,
     /// Where it is.
     pub java_path: String,

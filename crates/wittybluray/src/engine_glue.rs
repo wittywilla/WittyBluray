@@ -660,13 +660,12 @@ impl witty_disc_routes::Streamer for HostStream {
 
 /// Finds out whether a Java can run a disc's programs.
 pub trait JavaCheck: Send + Sync {
-    /// The Java the setting names (empty: one found on the machine): where it is and its version, or where it is
+    /// The Java the setting names (empty: the package's own): where it is and its version, or where it is
     /// (empty when none was found) and why it can't be used.
     fn check(&self, java_path: &str) -> impl Future<Output = Result<(String, String), (String, String)>> + Send;
 }
 
-/// The Java of this machine. What a Java said is believed for five minutes: someone may install one while the
-/// server runs, and probing starts a program.
+/// The Java that would run. What it said is believed for five minutes: probing starts a program.
 pub struct RealJava;
 
 type JavaAnswer = Result<(String, String), (String, String)>;

@@ -41,11 +41,17 @@ pub fn usage() -> String {
   wittybluray walk      <disc> [button...] simulate inserting the disc, then pressing menu buttons by id
   wittybluray render    <disc> <out-dir>  save the first menu's pages as PNG files
   wittybluray bdj       <disc> [seconds [picture.png [key...]]]  BD-J titles and what their code needs; with Java, run them
+                                          (the package's Java, or the one WITTYBLURAY_JAVA names)
 
 <disc> is an .iso/.img image, or a folder that contains BDMV. Encrypted (AACS) discs are refused.
 ",
         v = env!("CARGO_PKG_VERSION")
     )
+}
+
+/// The Java a person names for the `bdj` command, in `WITTYBLURAY_JAVA`; empty is the package's own.
+pub fn own_java() -> String {
+    std::env::var("WITTYBLURAY_JAVA").unwrap_or_default()
 }
 
 /// Whether an argument is one of the commands.
@@ -751,7 +757,7 @@ impl Cli<'_> {
         if seconds <= 0 {
             return 0;
         }
-        let mut java = match Java::find("") {
+        let mut java = match Java::find(&own_java()) {
             Ok(j) => j,
             Err(e) => {
                 say!(self, "{e}");

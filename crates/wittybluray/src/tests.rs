@@ -1597,7 +1597,7 @@ fn other_versions_rows_only_when_there_are_several() {
 }
 
 /// DSC-016, DSC-017, DSC-019 to DSC-022 (the Blu-ray half): the module's settings and their defaults: region A,
-/// no age or country limit, the disc's own languages, low power off, Java menus off and Java found by itself.
+/// no age or country limit, the disc's own languages, low power off, Java menus off and the package's own Java.
 #[test]
 fn settings_file_has_the_blu_ray_settings_and_defaults() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

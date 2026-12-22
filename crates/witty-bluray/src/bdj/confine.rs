@@ -7,6 +7,10 @@
 //! nobody brought up), no other process's System V shared memory or message queues (an IPC namespace), and
 //! runs as a user of its own namespace (only the server's own id mapped into it, groups dropped).
 //!
+//! The walls hold whichever Java it is, the one in the package or one an administrator names: they take nothing
+//! away from the files it may read, so the package's own runtime needs no exception, and nothing is let
+//! through by its path.
+//!
 //! It dies with the server without a parent-death signal (`PR_SET_PDEATHSIG`): on Linux that fires when the
 //! *thread* that started the child ends, and the module opens discs on worker threads that come and go, so
 //! it would kill Java at random. The runtime ends when its stdin closes, which happens when the server goes
