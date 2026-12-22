@@ -84,7 +84,7 @@ pub async fn second_state<E: Engine>(e: &E, scrambled: bool) -> SecondState {
 }
 
 /// Fills in whether a libbluray can be asked, when an administrator is told.
-async fn with_second<E: Engine>(e: &E, mut info: DiscInfo, who: Who) -> DiscInfo {
+async fn with_second<E: Engine>(e: &E, mut info: DiscInfo, who: &Who) -> DiscInfo {
     if who.admin {
         info.second = second_state(e, info.scrambled).await;
     }
@@ -93,7 +93,7 @@ async fn with_second<E: Engine>(e: &E, mut info: DiscInfo, who: Who) -> DiscInfo
 
 /// Which playlist is the film and why, for one person. An administrator is also told whether a libbluray can
 /// be asked for a second opinion (`info.second`).
-pub fn analysis(info: &DiscInfo, choice: Option<&Choice>, who: Who) -> Analysis {
+pub fn analysis(info: &DiscInfo, choice: Option<&Choice>, who: &Who) -> Analysis {
     Analysis {
         kind: "bluray".into(),
         ranked: info.rank.is_some(),
@@ -150,8 +150,8 @@ pub async fn do_page<S: Server, E: Engine>(s: &S, e: &E, id: &str) -> Result<Jso
 pub async fn do_analysis<S: Server, E: Engine>(s: &S, e: &E, id: &str) -> Result<Json<Analysis>, Problem> {
     let w = who(s)?;
     let item = disc(s, id).await?;
-    let info = with_second(e, unreadable_is_an_answer(e.disc(&item, Want::default()).await)?, w).await;
-    Ok(Json(analysis(&info, store::choice(s, id).await?.as_ref(), w)))
+    let info = with_second(e, unreadable_is_an_answer(e.disc(&item, Want::default()).await)?, &w).await;
+    Ok(Json(analysis(&info, store::choice(s, id).await?.as_ref(), &w)))
 }
 
 /// A disc the engine can't read is no failure of the route: the analysis says it has no ranking, and why.
@@ -168,7 +168,7 @@ fn unreadable_is_an_answer(r: Result<DiscInfo, Problem>) -> Result<DiscInfo, Pro
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RankBody {
-    /// Ask the libbluray the owner installed to compare ("Compare with libbluray"): only when the setting
+    /// Ask libbluray to compare ("Compare with libbluray"): only when the setting
     /// `libbluray` is on. The ranking's second opinion says what it said, or why it said nothing.
     #[serde(default)]
     pub second_opinion: bool,
@@ -184,8 +184,8 @@ pub async fn do_rank<S: Server, E: Engine>(s: &S, e: &E, id: &str, body: RankBod
     if off && let Some(r) = info.rank.as_mut() {
         r.second_opinion = Some(SecondOpinion { note: OFF.into(), ..Default::default() });
     }
-    let info = with_second(e, info, w).await;
-    Ok(Json(analysis(&info, store::choice(s, id).await?.as_ref(), w)))
+    let info = with_second(e, info, &w).await;
+    Ok(Json(analysis(&info, store::choice(s, id).await?.as_ref(), &w)))
 }
 
 /// What PUT /discs/{item}/choice says.
@@ -208,10 +208,10 @@ pub async fn do_choose<S: Server, E: Engine>(s: &S, e: &E, id: &str, body: Choos
         return Err(Problem::mismatch("This disc has no such playlist."));
     }
     let was = info.as_ref().ok().and_then(|i| i.engine_main);
-    let choice = Choice { ttn, by: w.id, at: now(), was };
+    let choice = Choice { ttn, by: w.id.clone(), at: now(), was };
     store::set_choice(s, id, &choice).await?;
-    let info = with_second(e, info?, w).await;
-    Ok(Json(analysis(&info, Some(&choice), w)))
+    let info = with_second(e, info?, &w).await;
+    Ok(Json(analysis(&info, Some(&choice), &w)))
 }
 
 fn now() -> i64 {
@@ -232,8 +232,8 @@ pub async fn do_clear_choice<S: Server, E: Engine>(s: &S, e: &E, id: &str) -> Re
     let w = admin(s)?;
     let item = disc(s, id).await?;
     store::clear_choice(s, id).await?;
-    let info = with_second(e, e.disc(&item, Want::default()).await?, w).await;
-    Ok(Json(analysis(&info, None, w)))
+    let info = with_second(e, e.disc(&item, Want::default()).await?, &w).await;
+    Ok(Json(analysis(&info, None, &w)))
 }
 
 /// PUT /discs/{item}/labels: the names of a disc's playlists and chapters, for everyone. Administrators only.
@@ -287,7 +287,7 @@ pub async fn do_bdj_status<S: Server, J: crate::engine_glue::JavaCheck>(
 }
 
 /// GET /libbluray: whether a libbluray can be asked for a second opinion, for the server's settings: the
-/// setting, and the library found (its version) or why not, asked of the `libbluray` process each time.
+/// setting, and libbluray's version or why it can't be asked, asked of the `libbluray` process each time.
 /// Without the `libraries` permission the process isn't started at all. Administrators only.
 pub async fn do_libbluray<S: Server, E: Engine>(s: &S, e: &E) -> Result<Json<SecondState>, Problem> {
     admin(s)?;

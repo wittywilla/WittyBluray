@@ -1,62 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! The cross-check with a libbluray the user has installed, on real files: a synthetic disc as a
-//! folder and as a UDF image, skipped on a machine without one; and the ranking questions a caller
-//! asks of the engine, on the same disc.
+//! The ranking questions a caller asks of the engine, on a synthetic disc. The comparison with the real
+//! libbluray is `wittybluray-libbluray`'s own test.
 
 use crate::heuristics::{Flag, RankOptions};
 use crate::open::open;
 use crate::synth::synth_folder;
-#[cfg(feature = "libbluray")]
-use crate::synth::synth_image;
-
-#[cfg(feature = "libbluray")]
-use crate::libbluray;
-
-/// The libbluray installed on this machine, if any (`synth::installed_libbluray`).
-#[cfg(feature = "libbluray")]
-fn installed_libbluray() -> Option<std::sync::Arc<dyn libbluray::Lib>> {
-    let path = crate::synth::installed_libbluray()?;
-    let near = crate::synth::decryption_libraries_near(&path);
-    assert!(near.is_empty(), "the libbluray tested against must have no decryption library it could load: {near:?}");
-    Some(libbluray::load_path(path.to_str()?).unwrap_or_else(|e| panic!("{path:?} is installed but doesn't load: {e}")))
-}
-
-#[cfg(feature = "libbluray")]
-#[test]
-fn cross_check_with_installed_libbluray() {
-    let Some(lib) = installed_libbluray() else {
-        eprintln!("skipped the comparison: no libbluray in the usual places on this machine");
-        return;
-    };
-    let cap = libbluray::capability(lib.as_ref());
-    let (dir, feature) = synth_folder(41);
-    let (_idir, img, _) = synth_image(41);
-    for path in [dir.path().to_path_buf(), img] {
-        let d = open(&path).expect("open");
-        let (r, note) = libbluray::analyze(lib.as_ref(), &d, RankOptions::default());
-        assert_eq!(r.main, Some(feature), "{path:?}: main {:05}, want {feature:05}", crate::tests::Pl(r.main));
-        // With the library: it must have been asked, on the folder and on the UDF image, and every
-        // playlist it lists must agree with this engine on length, chapters, chapter times and angles.
-        // It may pick the feature or keep playlists by its own rules ("main", "present").
-        let loaded = crate::synth::decryption_libraries_loaded();
-        assert!(loaded.is_empty(), "a decryption library was loaded: {loaded:?}");
-        let so = r.second_opinion.as_ref().unwrap_or_else(|| panic!("{path:?}: libbluray {} was not asked: {note}", cap.version));
-        assert!(note.is_empty(), "{path:?}: libbluray {} was not asked: {note}", cap.version);
-        for x in &so.disagreements {
-            assert!(matches!(x.field.as_str(), "main" | "present"), "{path:?}: libbluray {} disagrees: {x:?}", cap.version);
-        }
-        eprintln!(
-            "{path:?}: libbluray {} picks {:05} (agrees: {}); confidence {:.2}",
-            cap.version,
-            crate::tests::Pl(so.main),
-            so.agrees_on_main,
-            r.confidence
-        );
-    }
-}
-
 /// The engine's answers a caller builds on: the ranking with and without a second opinion, the
 /// chapters, a limit, and the consistency of the copy.
 #[test]

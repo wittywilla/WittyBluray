@@ -44,14 +44,6 @@
       "optional": true
     },
     {
-      "capability": "libraries",
-      "why": "Load a library installed on this machine (libbluray) for a second opinion on Blu-ray titles.",
-      "libraries": [
-        "libbluray"
-      ],
-      "optional": true
-    },
-    {
       "capability": "features.provide",
       "why": "Lets TV channels and previews play a disc's titles."
     },
@@ -93,11 +85,10 @@
     },
     "libbluray": {
       "run": "on-demand",
-      "optIn": "libraries",
+      "helper": true,
       "idleStop": "2m",
       "permissions": [
-        "data",
-        "libraries"
+        "data"
       ],
       "limits": {
         "memory": "64MB",
@@ -116,9 +107,18 @@
     },
     "libbluray": {
       "kind": "rust",
-      "main": "wittybluray"
+      "main": "wittybluray-libbluray"
     }
   },
+  "bundled": [
+    {
+      "name": "libbluray",
+      "version": "1.5.0",
+      "license": "LGPL-2.1-or-later",
+      "source": "https://download.videolan.org/pub/videolan/libbluray/last/libbluray-1.5.0.tar.xz",
+      "text": "licenses/libbluray.txt"
+    }
+  ],
   "routes": "api.json",
   "settings": "settings.json",
   "ui": {

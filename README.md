@@ -37,7 +37,7 @@ It doesn't do these yet:
 
 | Not yet | What happens instead |
 |---|---|
-| A second opinion from an installed libbluray | Yes, when the setting is on and the libbluray permission granted; never for an encrypted disc |
+| A second opinion from libbluray | Yes, when the setting is on; it comes with the module; never for an encrypted disc |
 | Java menus in a process of their own | They run inside the module's process until the host offers a way to start a second one |
 | Secondary audio, picture in picture | The disc's choice is recorded, not mixed in |
 | The second view of a 3D disc | The 2D view plays, and the second view is reported |
@@ -55,7 +55,7 @@ An admin adds it from the module store inside WittyMediaServer: **Settings, Modu
 - [WittyDisc](https://github.com/wittywilla/WittyDisc)'s crates, which read the images (`witty-isofs`, `witty-disc-fs`) and serve the disc session's routes (`witty-disc-session`, `witty-disc-routes`). They are built in.
 - No media comes with it.
 
-It's written in Rust, from the published disc structure, and contains no code from other players. The engine has no network code. Its only `unsafe` code is the libbluray loader, which runs only in the module's `libbluray` process.
+It's written in Rust, from the published disc structure, and contains no code from other players. The engine has no network code. The calls into libbluray are in a program of their own, `wittybluray-libbluray`, which runs as the module's `libbluray` process.
 
 ## Settings
 
@@ -93,7 +93,8 @@ A Blu-ray's page in every WittyMediaServer app comes from this module's `screens
 
 | Path | What it is |
 |---|---|
-| `crates/witty-bluray` | The engine: the disc's files, its program, the virtual machine, menus, subtitles, which playlist is the film, the disc check, the Java host, the disc session (`witty_bluray::session`), and the libbluray loader (feature `libbluray`) |
+| `crates/witty-bluray` | The engine: the disc's files, its program, the virtual machine, menus, subtitles, which playlist is the film, the disc check, the Java host, the disc session (`witty_bluray::session`), and what is asked of libbluray (feature `libbluray`) |
+| `crates/wittybluray-libbluray` | The module's `libbluray` process, with libbluray's source built in |
 | `crates/wittybluray` | The module and the command-line tool, one program: its routes, a disc's page, the store, settings, the disc check and `cli.rs` |
 | `bdj/` | The Java side of the Java menus: `java/` is the source, `runtime.jar` is built from it and embedded in the engine, `testdata/` holds test JARs |
 | `witty.json`, `api.json`, `settings.json`, `screens.json` | The manifest, the routes, the settings and the page's sections |
@@ -148,15 +149,17 @@ cargo run -p wittybluray -- info MY_DISC.iso
 
 With no command the program is the module, so a host can start it.
 
-### libbluray as a second opinion (optional)
+### libbluray as a second opinion
 
-No libbluray code is in WittyBluray or shipped with it. The module can ask a libbluray you installed on the server: turn on "Ask libbluray for a second opinion" and grant the libbluray permission. It runs in a process of its own, which the server tells where the library is and which sees only a copy of the disc's navigation files. The command line asks the one you name:
+WittyBluray's own reading uses no libbluray code. For a second opinion the module ships a separate program, `wittybluray-libbluray`, with libbluray 1.5.0 built in, so there is nothing to install. Turn on "Ask libbluray for a second opinion", and an administrator's "Compare with libbluray" asks it. The program sees only a copy of the disc's navigation files. The command line asks the program you name:
 
 ```bash
-wittybluray rank <disc> --libbluray /usr/lib/x86_64-linux-gnu/libbluray.so.2
+wittybluray rank <disc> --libbluray target/release/wittybluray-libbluray
 ```
 
-Either loads it at run time and compares its playlists, lengths, chapters and angles, and the title it would play, with WittyBluray's. Disagreements are listed and lower the ranking's confidence; WittyBluray's own answer is never replaced. Nothing searches for the library. It is never used to decrypt: a disc is only handed over when its streams are clear and it has no `AACS` and no `BDSVM` folder, no key file is given, and `bd_read` isn't bound.
+Playlists, lengths, chapters, angles and the title it would play are compared with WittyBluray's. Disagreements are listed and lower the ranking's confidence; WittyBluray's own answer is never replaced. It never decrypts: a disc is only handed over when its streams are clear and it has no `AACS` and no `BDSVM` folder, no key file is given, and the parts of libbluray that load a decryption library or start Java aren't in the program.
+
+libbluray is VideoLAN's, under the LGPL 2.1 or later. Its source is in `crates/wittybluray-libbluray/vendor`, unchanged, so you can build the program with a version of your own.
 
 ### As a library
 

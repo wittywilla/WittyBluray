@@ -64,10 +64,6 @@ async fn main() -> std::process::ExitCode {
     if std::env::var(witty::env::PROCESS).is_ok_and(|p| p == "bdj") {
         return java_link::run_bdj().await;
     }
-    // The third asks a libbluray the owner installed for a second opinion, and nothing else.
-    if std::env::var(witty::env::PROCESS).is_ok_and(|p| p == libbluray_link::PROCESS) {
-        return libbluray_link::run_libbluray().await;
-    }
     let mut module = witty::Module::new()
         .start(|cx| async move {
             java_link::remember_host(&cx);

@@ -1,52 +1,37 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! Asks a libbluray that the user has installed for a second opinion on a disc's navigation, and
-//! compares it with WittyBluray's own reading.
+//! Asks libbluray for a second opinion on a disc's navigation, and compares it with WittyBluray's own reading.
 //!
-//! WittyBluray is an original implementation and contains no libbluray code; none is bundled,
-//! linked or copied here either. The caller names the one library file to load ([`load_path`]):
-//! the module's `libbluray` process is told where it is by the host, and the command line by the
-//! person running it. Nothing here searches for one. It is loaded at run time (dlopen or
-//! LoadLibrary, through `libloading`: nothing is linked at build time) and asked only for what it
-//! reads from the disc's unencrypted navigation files: the list of playlists with their lengths,
-//! chapters and angles, and which one it would play as the feature. Where it disagrees with
-//! WittyBluray, the disagreement is reported; WittyBluray's answer is never replaced by it.
-//!
-//! It is never required, and exists only with the crate feature `libbluray`.
+//! WittyBluray is an original implementation and contains no libbluray code. libbluray is built into a
+//! program of its own, `wittybluray-libbluray`, which the module runs as a separate process: this module
+//! holds the questions, the answers ([`link`]) and what is made of them. It is asked only for what it reads
+//! from the disc's unencrypted navigation files: the list of playlists with their lengths, chapters and
+//! angles, and which one it would play as the feature. Where it disagrees with WittyBluray, the disagreement
+//! is reported; WittyBluray's answer is never replaced by it.
 //!
 //! Policy, which this module enforces rather than merely documents:
 //!
-//! - Nothing is decrypted, and no decryption library is involved. A disc is only handed to
-//!   libbluray when WittyBluray has found its streams clear AND it has no AACS and no BDSVM folder
-//!   at all. libbluray loads libaacs or libbdplus only for a disc that has those folders, so with
-//!   this rule it never has a reason to; a decrypted copy that kept its AACS folder is refused
-//!   here too, and is simply not cross-checked. `LIBAACS_PATH` and `LIBBDPLUS_PATH` are also
-//!   pointed at a path that does not exist while libbluray is in use.
+//! - Nothing is decrypted. A disc is only handed to libbluray when WittyBluray has found its streams clear AND
+//!   it has no AACS and no BDSVM folder at all; a decrypted copy that kept its AACS folder is refused too, and
+//!   is simply not compared. The build of libbluray has no code that loads a decryption library.
 //! - No key file is ever passed, and no key database is read or shipped.
-//! - `bd_read` and the other stream-reading calls are not bound at all: the only functions this
-//!   module can call are `bd_get_version`, `bd_init`, `bd_open_disc`, `bd_get_titles`,
-//!   `bd_get_main_title`, `bd_get_title_info`, `bd_free_title_info` and `bd_close`.
-//! - The module never hands libbluray the disc itself: its main process copies the disc's
-//!   navigation files ([`export`]: never a stream, never an AACS, BD+ or certificate file) into a
-//!   folder, and the `libbluray` process opens that folder ([`read_folder`]).
-//!
-//! This is the one module of the crate that may use `unsafe`: calling into a C library cannot be
-//! done without it. The unsafe code is in `load.rs` (the binding and the reading of the library's
-//! records) and in one call that sets an environment variable; each block says why it is sound.
-#![allow(unsafe_code)]
+//! - The only functions of libbluray that are called are `bd_get_version`, `bd_init`, `bd_open_disc`,
+//!   `bd_get_titles`, `bd_get_main_title`, `bd_get_title_info`, `bd_free_title_info` and `bd_close`.
+//! - The module never hands libbluray the disc itself: its main process copies the disc's navigation files
+//!   ([`export`]: never a stream, never an AACS, BD+ or certificate file) into a folder, and the `libbluray`
+//!   process opens that folder ([`read_folder`]).
 
 use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Component, Path};
-use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
 use crate::heuristics::{RankOptions, Ranking, SecondOpinion, SecondOpinionTitle};
 use crate::open::Disc;
 
-mod load;
+pub mod link;
 
 /// Why libbluray was not asked, or failed.
 #[derive(Debug, thiserror::Error)]
@@ -59,15 +44,11 @@ pub enum LibError {
     Failed(String),
 }
 
-/// Where `LIBAACS_PATH` and `LIBBDPLUS_PATH` point while libbluray is in use: a path that does not
-/// exist.
-pub const NO_LIBRARY_PATH: &str = "/nonexistent/wittybluray-loads-no-decryption-library";
-
 // Limits on what is taken from the library's answers, which come from a library this project doesn't control.
 /// The most titles asked of the library: the same bound the engine keeps on a disc's playlists.
 const MAX_TITLES: u32 = 20000;
 /// The most chapters taken from one title: as many marks as the engine reads from one playlist.
-pub(crate) const MAX_CHAPTERS: u32 = 10000;
+pub const MAX_CHAPTERS: u32 = 10000;
 
 fn is_empty_str(s: &str) -> bool {
     s.is_empty()
@@ -81,14 +62,11 @@ fn is_empty<T>(v: &[T]) -> bool {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Cap {
-    /// One was loaded.
+    /// It can be asked.
     pub available: bool,
     /// Its version.
     #[serde(default, skip_serializing_if = "is_empty_str")]
     pub version: String,
-    /// The library that was loaded.
-    #[serde(default, skip_serializing_if = "is_empty_str")]
-    pub path: String,
     /// Why not, when not available.
     #[serde(default, skip_serializing_if = "is_empty_str")]
     pub reason: String,
@@ -178,11 +156,9 @@ pub trait TitleRec {
     fn chapter_starts(&self, n: usize) -> Vec<u64>;
 }
 
-/// The handful of libbluray functions this module may call. The loader fills it from the shared
-/// library; tests fill it with a fake.
+/// The handful of libbluray functions that may be called: the helper program's own library, and a fake in
+/// tests.
 pub trait Lib: Send + Sync {
-    /// The file that was loaded.
-    fn path(&self) -> String;
     /// `bd_get_version`.
     fn version(&self) -> (i32, i32, i32);
     /// `bd_init`; 0 on failure.
@@ -197,23 +173,11 @@ pub trait Lib: Send + Sync {
     fn title_info(&self, bd: usize, index: u32, angle: u32) -> Option<Box<dyn TitleRec + '_>>;
     /// `bd_close`.
     fn close(&self, bd: usize);
-    /// Sets a variable in the C library's own environment, where libbluray looks, when that is not
-    /// the one the program's `std::env` sets.
-    fn setenv(&self, _name: &str, _value: &str) {}
-}
-
-/// Serialises use of the library: libbluray reads the environment when it opens a disc.
-static MU: Mutex<()> = Mutex::new(());
-
-/// Loads the libbluray at `path`, which must be a full path: nothing is searched for. The error
-/// says, for a person, why it can't be used.
-pub fn load_path(path: &str) -> Result<Arc<dyn Lib>, String> {
-    load::load(path)
 }
 
 /// Says which libbluray this is.
 pub fn capability(lib: &dyn Lib) -> Cap {
-    Cap { available: true, version: lib_version(lib), path: lib.path(), reason: String::new() }
+    Cap { available: true, version: lib_version(lib), reason: String::new() }
 }
 
 fn lib_version(a: &dyn Lib) -> String {
@@ -229,8 +193,7 @@ pub fn allowed(d: &Disc) -> Result<(), LibError> {
 
 /// Asks libbluray for the disc's titles. The disc must be one that policy allows (see
 /// [`allowed`]); its source must be an image file or a folder libbluray can open by path. This is
-/// the command line's way, on a disc a person named; the module uses [`export`] and
-/// [`read_folder`].
+/// for a program that has the library and the disc; the module uses [`export`] and [`read_folder`].
 pub fn read(a: &dyn Lib, d: &Disc) -> Result<Info, LibError> {
     allowed(d)?;
     let path = d.source.as_ref().map(|s| s.describe()).unwrap_or_default();
@@ -240,7 +203,6 @@ pub fn read(a: &dyn Lib, d: &Disc) -> Result<Info, LibError> {
     if let Err(e) = std::fs::metadata(&path) {
         return Err(LibError::Failed(format!("libbluray: the disc is not a file or folder it can open: {e}")));
     }
-    let _g = MU.lock().unwrap_or_else(|e| e.into_inner());
     read_with(a, &path, &lib_version(a))
 }
 
@@ -262,7 +224,6 @@ pub fn read_folder(a: &dyn Lib, dir: &Path) -> Result<Info, LibError> {
         return Err(LibError::Failed("libbluray: the disc's files have no BDMV folder".into()));
     }
     let path = dir.to_string_lossy().into_owned();
-    let _g = MU.lock().unwrap_or_else(|e| e.into_inner());
     read_with(a, &path, &lib_version(a))
 }
 
@@ -341,14 +302,6 @@ impl Drop for Closer<'_> {
 
 /// Opens the path, lists the titles and closes it again.
 pub(crate) fn read_with(a: &dyn Lib, path: &str, version: &str) -> Result<Info, LibError> {
-    for k in ["LIBAACS_PATH", "LIBBDPLUS_PATH"] {
-        // SAFETY: `set_var` is unsafe because another thread may read the environment as it is
-        // written. This runs under `MU`, which every use of the library takes, and the program's
-        // own threads do not read these two names; libbluray reads them in `bd_open_disc`, below,
-        // on this thread.
-        unsafe { std::env::set_var(k, NO_LIBRARY_PATH) };
-        a.setenv(k, NO_LIBRARY_PATH);
-    }
     let bd = a.init();
     if bd == 0 {
         return Err(LibError::Failed("libbluray: bd_init failed".into()));

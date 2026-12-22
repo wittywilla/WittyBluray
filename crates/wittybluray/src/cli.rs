@@ -9,7 +9,7 @@
 //! Every command is a function of its arguments and two writers ([`run_with`]), so it is tested without a
 //! subprocess.
 //!
-//! `rank` asks a libbluray for a second opinion when it is told where one is (`--libbluray <file>`): nothing
+//! `rank` asks a libbluray for a second opinion when it is told where one is (`--libbluray <helper>`): nothing
 //! searches for one.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use witty_bluray::bdj::{self, Java};
 use witty_bluray::ig::{Menu, NO_BUTTON};
-use witty_bluray::libbluray::{self, Cap};
+use witty_bluray::libbluray::{self, Cap, link::Said};
 use witty_bluray::vm::{RegisterOptions, Registers, decode};
 use witty_bluray::{BDJObject, Disc, IndexObject, Nav, NavOptions, ObjectKind, Playlist, Step, StepKind, Stream};
 
@@ -35,7 +35,7 @@ pub fn usage() -> String {
         "wittybluray {v}: inspect Blu-ray images and BDMV folders
 
   wittybluray info      <disc>            titles, the disc's program, playlists, clips and streams
-  wittybluray rank      <disc> [json] [--libbluray <file>]  which playlist is the feature and why: every playlist scored, editions, episodes, chapters, what disagrees; with a libbluray's second opinion
+  wittybluray rank      <disc> [json] [--libbluray <helper>]  which playlist is the feature and why: every playlist scored, editions, episodes, chapters, what disagrees; with a libbluray's second opinion
   wittybluray playlist  <disc> <number>   every item, stream and chapter of one playlist
   wittybluray menu      <disc> <playlist>   a playlist's menu: pages, buttons and every command
   wittybluray walk      <disc> [button...] simulate inserting the disc, then pressing menu buttons by id
@@ -888,19 +888,32 @@ fn describe(st: &Step) -> String {
     }
 }
 
-/// A libbluray's second opinion when the person named the library's file; the note says why there is none
-/// otherwise.
-fn second_opinion(d: &Disc, lib: Option<&str>) -> (witty_bluray::Ranking, String, Cap) {
-    let alone = |why: String| {
-        (d.analyze(&witty_bluray::RankOptions::default()), format!("libbluray: {why}"), Cap { reason: why, ..Default::default() })
-    };
-    let Some(path) = lib else { return alone("not asked: name the library's file with --libbluray <file>".into()) };
-    match libbluray::load_path(path) {
-        Err(why) => alone(why),
-        Ok(l) => {
-            let (r, note) = libbluray::analyze(l.as_ref(), d, witty_bluray::RankOptions::default());
-            (r, note, libbluray::capability(l.as_ref()))
+/// libbluray's second opinion, from the helper program the person named (`wittybluray-libbluray`); the note says
+/// why there is none otherwise.
+fn second_opinion(d: &Disc, helper: Option<&str>) -> (witty_bluray::Ranking, String, Cap) {
+    match helper.map_or_else(|| Err("not asked: name the helper program with --libbluray <helper>".into()), |h| ask_helper(d, h)) {
+        Ok(info) => {
+            let cap = Cap { available: true, version: info.version.clone(), ..Default::default() };
+            let opt = witty_bluray::RankOptions { second_opinion: Some(info.second_opinion()), ..Default::default() };
+            (d.analyze(&opt), String::new(), cap)
         }
+        Err(why) => {
+            (d.analyze(&witty_bluray::RankOptions::default()), format!("libbluray: {why}"), Cap { reason: why, ..Default::default() })
+        }
+    }
+}
+
+/// Runs the helper once, on a copy of the disc's navigation files.
+fn ask_helper(d: &Disc, helper: &str) -> Result<libbluray::Info, String> {
+    let dir = std::env::temp_dir().join(format!("wittybluray-{}", std::process::id()));
+    let said = libbluray::export(d, &dir)
+        .map_err(|e| e.to_string())
+        .and_then(|_| std::process::Command::new(helper).arg(&dir).output().map_err(|e| format!("{helper} couldn't be started: {e}")));
+    let _ = std::fs::remove_dir_all(&dir);
+    match serde_json::from_slice(&said?.stdout) {
+        Ok(Said::Info(info)) => Ok(info),
+        Ok(Said::Failed { why }) => Err(why),
+        _ => Err(format!("{helper} isn't WittyBluray's helper for libbluray")),
     }
 }
 

@@ -426,7 +426,7 @@
     {
       "op": "wittybluray:compare",
       "label": "Compare with libbluray",
-      "description": "An administrator has a libbluray installed on the server compare its reading of the disc (item); the server's setting has to allow it."
+      "description": "An administrator has libbluray compare its reading of the disc (item); the module's setting has to allow it."
     }
   ]
 }

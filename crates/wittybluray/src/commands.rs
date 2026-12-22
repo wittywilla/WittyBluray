@@ -7,7 +7,7 @@
 
 use serde_json::{Value, json};
 use witty::Problem;
-use witty::module::{CommandAnswer, CommandRequest};
+use witty::module::{Answer, CommandRequest};
 
 use crate::engine_glue::Engine;
 use crate::host::Server;
@@ -16,12 +16,12 @@ use crate::routes::{self, ChooseBody, RankBody};
 /// The commands, as the host calls them (screens.json's ops without `wittybluray:`).
 pub const NAMES: [&str; 4] = ["choose", "clearChoice", "rank", "compare"];
 
-fn answer(v: Value) -> CommandAnswer {
+fn answer(v: Value) -> Answer {
     serde_json::from_value(v).unwrap_or_default()
 }
 
 /// Nothing more to say: the page reads its sections again.
-pub fn done() -> CommandAnswer {
+pub fn done() -> Answer {
     answer(json!({"refresh": true}))
 }
 
@@ -35,7 +35,7 @@ fn ttn(req: &CommandRequest) -> Option<u32> {
 }
 
 /// Runs one command for the person asking.
-pub async fn run<S: Server, E: Engine>(s: &S, e: &E, name: &str, req: &CommandRequest) -> Result<CommandAnswer, Problem> {
+pub async fn run<S: Server, E: Engine>(s: &S, e: &E, name: &str, req: &CommandRequest) -> Result<Answer, Problem> {
     let id = req.item.as_deref().filter(|i| !i.is_empty()).ok_or_else(|| Problem::missing("item"))?;
     match name {
         "choose" => {
