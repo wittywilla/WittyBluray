@@ -258,7 +258,7 @@ fn the_synthetic_menu_stream_is_a_stream() {
 /// WMS_REQUIRE_JAVA says it must run. A test run isn't a package, so WITTYBLURAY_JAVA says which Java.
 #[test]
 fn bdj_runs_the_java_titles_with_a_real_java() {
-    if let Err(e) = witty_bluray::bdj::Java::find(&own_java()) {
+    if let Err(e) = witty_bluray::bdj::Java::find(&super::own_java()) {
         assert!(std::env::var_os("WMS_REQUIRE_JAVA").is_none_or(|v| v.is_empty()), "this test must run here: {e}");
         eprintln!("no Java on this machine: {e}");
         return;
