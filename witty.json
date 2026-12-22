@@ -185,6 +185,16 @@
     ]
   },
   "declares": {
+    "mediaKinds": [
+      {
+        "id": "movie",
+        "label": "Movie"
+      },
+      {
+        "id": "show",
+        "label": "TV series"
+      }
+    ],
     "logTopics": [
       {
         "id": "nav",

@@ -16,8 +16,8 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 - **What is on the disc.** When an administrator says in "Disc settings" that a disc is a movie or a TV series, it is said on its item too, and a library can be grouped by it.
 - **A change of someone's limits counts at once.** A disc they may no longer see is closed, and its stream ended. The module asks for `users.read` for it.
 - **Fewer requests.** A disc read from one place on is read ahead by up to half a megabyte, one such piece for all its files, and a jump drops it.
-- **Tighter sandbox for the programs on discs**, held on Java 21 and 25.
-- **Commentaries mixed in, and picture in picture.** A film's second sound and second picture play when the disc's program or the viewer turns them on, in the combinations, the place and at the time the disc says, and obey its locks. The choice is kept where the disc's programs read it. A server that can't do it says so and plays the film.
+- **A tighter sandbox for disc programs.** What a disc's Java may use is narrower, and the process it runs in is closed off by the system too, on Linux, macOS and Windows: it sees the disc's program files, its own storage and Java, has no network, and starts nothing.
+- **Commentaries mixed in, and picture in picture.** A film's second sound and second picture play when the disc's program or the viewer turns them on, in the combinations, the place and at the time the disc says, and obey its locks. The choice is kept where the disc's programs read it. Picture in picture's own subtitles can be chosen while it is shown. A server that can't do it says so and plays the film.
 - **A viewer can choose what happens to an HDR picture:** keep it, or make it one for an ordinary screen. Left alone, the server goes by the screen. Chapter pictures of HDR films are made for an ordinary screen.
 - **A pop-up menu's sound, angle and subtitle buttons** take effect at once.
 - **The log topics work.** Turned on, they say every step of the navigator, each menu read and button pressed, and what a disc's Java asks for, with no path, title or name in them.
@@ -25,6 +25,7 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 - **The command line** is the same program as the module. A bare start is the module; `info`, `rank`, `playlist`, `menu`, `walk`, `render`, `bdj` and `version` run as before, with the same output. `render` now says so and exits 1 when a menu page has nothing to draw.
 - **Memory:** opening and ranking a 2,000-playlist disc holds 36.7 MiB at most, and a test counts it. The module's limit is 96 MB.
 - **A second opinion from libbluray, with nothing to install.** libbluray 1.5.0 comes with the module, in a program of its own that only ever sees the disc's navigation files. Turn on "Ask libbluray for a second opinion", and an administrator's "Compare with libbluray" asks it. Encrypted discs are never compared, and the program can't load a decryption library.
+- **Java menus are on by themselves only where the computer can hold them.** Left alone, the setting is on where the system keeps a disc's programs in a box that has been tested, and off elsewhere: the disc then plays its film and says why. Turning them on or off yourself always counts.
 - **Java menus in a process of their own.** A disc's Java runs in the module's second process, `bdj`, which the server starts when a disc's menu needs Java and stops two minutes after the last one. If a disc's code or Java goes wrong, only that process ends: the disc's page and the player go on, and the disc plays its main feature. Only `bdj` may start Java.
 
 ### What changed for users
