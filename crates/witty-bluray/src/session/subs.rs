@@ -14,8 +14,39 @@ use crate::graphics::Rgba;
 use crate::mpls::{Playlist, Stream, SubPlayItem};
 use crate::{Error, Result};
 
-/// How many subtitle pictures are kept for a player to ask for; past this the oldest go, one for each new one.
-const MAX_SUB_PICS: usize = 3000;
+/// How much of a disc's subtitle pictures is kept for a player to ask for, as PNGs; past this the
+/// oldest go. A picture is some 10 KB, so this is hours of subtitles.
+const MAX_SUB_BYTES: usize = 32 << 20;
+
+/// The subtitle pictures a player may still ask for, by id, already PNGs: as pixels a film's would
+/// take gigabytes.
+#[derive(Default)]
+pub(crate) struct SubPics {
+    pics: HashMap<String, Vec<u8>>,
+    order: VecDeque<String>,
+    bytes: usize,
+}
+
+impl SubPics {
+    /// Keeps a picture; past `most` bytes the oldest kept go, so the pictures of what is playing now
+    /// are always there.
+    fn keep(&mut self, id: String, png: Vec<u8>, most: usize) {
+        self.bytes += png.len();
+        match self.pics.insert(id.clone(), png) {
+            Some(old) => self.bytes -= old.len(),
+            None => self.order.push_back(id),
+        }
+        while self.bytes > most && self.order.len() > 1 {
+            let Some(old) = self.order.pop_front() else { break };
+            self.bytes -= self.pics.remove(&old).map_or(0, |p| p.len());
+        }
+    }
+
+    /// A picture still kept.
+    pub(crate) fn get(&self, id: &str) -> Option<&[u8]> {
+        self.pics.get(id).map(Vec::as_slice)
+    }
+}
 
 /// Finds the sub play item that goes with a main-path item.
 fn sub_play_item<'a>(pl: &'a Playlist, st: &Stream, item: usize) -> Option<&'a SubPlayItem> {
@@ -61,32 +92,27 @@ impl Core {
             // The window is capped at the play item's end.
             let end = to.min(pi.start + pi.duration);
             let to_pts = ((end - clip_base).max(0.0) * 45000.0) as u32;
-            let win = self.disc.subtitles_in(&clip, st.pid, stc, from_pts, to_pts)?;
-            for (k, sub) in win.subtitles.iter().enumerate() {
+            let mut win = self.disc.subtitles_made(&clip, st.pid, stc, from_pts, to_pts, |image| {
+                (image.rect.dx(), image.rect.dy(), super::png::encode(&image).unwrap_or_default())
+            })?;
+            for k in 0..win.subtitles.len() {
+                let next = win.subtitles.get(k + 1).map(|s| s.start);
+                let sub = &mut win.subtitles[k];
                 let start = clip_base + f64::from(sub.start) / 45000.0;
                 let mut stop = start + 5.0;
                 if sub.end > sub.start {
                     stop = clip_base + f64::from(sub.end) / 45000.0;
-                } else if let Some(next) = win.subtitles.get(k + 1) {
-                    stop = clip_base + f64::from(next.start) / 45000.0;
+                } else if let Some(next) = next {
+                    stop = clip_base + f64::from(next) / 45000.0;
                 }
                 stop = stop.min(pi.start + pi.duration);
                 if stop < from || start > to {
                     continue;
                 }
                 let id = format!("{clip}-{:x}-{}-{k}", st.pid, sub.start);
-                keep(&mut self.sub_pics, &mut self.sub_order, id.clone(), sub.image.clone(), MAX_SUB_PICS);
-                out.push(SubEvent {
-                    start,
-                    end: stop,
-                    x: sub.x,
-                    y: sub.y,
-                    w: sub.image.rect.dx(),
-                    h: sub.image.rect.dy(),
-                    forced: sub.forced,
-                    pic: id,
-                    ..SubEvent::default()
-                });
+                let (w, h, png) = std::mem::take(&mut sub.image);
+                self.sub_pics.keep(id.clone(), png, MAX_SUB_BYTES);
+                out.push(SubEvent { start, end: stop, x: sub.x, y: sub.y, w, h, forced: sub.forced, pic: id, ..SubEvent::default() });
             }
         }
         Ok(out)
@@ -132,33 +158,23 @@ impl Core {
     }
 }
 
-/// Keeps a subtitle picture for the player; past `max` the oldest kept goes, so the pictures of what is playing
-/// now are always there.
-fn keep<P>(pics: &mut HashMap<String, P>, order: &mut VecDeque<String>, id: String, pic: P, max: usize) {
-    if pics.insert(id.clone(), pic).is_none() {
-        order.push_back(id);
-    }
-    while pics.len() > max {
-        let Some(old) = order.pop_front() else { break };
-        pics.remove(&old);
-    }
-}
-
 #[cfg(test)]
 mod keep_tests {
     use super::*;
 
-    /// Past the limit the oldest pictures go, one at a time: the newest are all still there.
+    /// Past the limit the oldest pictures go: the newest are all still there.
     #[test]
     fn the_oldest_subtitle_pictures_go_first() {
-        let (mut pics, mut order) = (HashMap::new(), VecDeque::new());
-        for n in 0..MAX_SUB_PICS + 10 {
-            keep(&mut pics, &mut order, format!("p{n}"), n, MAX_SUB_PICS);
+        let mut p = SubPics::default();
+        for n in 0..110 {
+            p.keep(format!("p{n}"), vec![0; 10], 1000);
         }
-        assert_eq!((pics.len(), order.len()), (MAX_SUB_PICS, MAX_SUB_PICS));
-        assert!(!pics.contains_key("p0") && !pics.contains_key("p9"), "the oldest went");
-        assert!(pics.contains_key("p10") && pics.contains_key(&format!("p{}", MAX_SUB_PICS + 9)), "the newest stayed");
-        keep(&mut pics, &mut order, "p10".into(), 0, MAX_SUB_PICS);
-        assert_eq!(order.len(), MAX_SUB_PICS, "a picture kept again isn't counted twice");
+        assert_eq!((p.pics.len(), p.order.len(), p.bytes), (100, 100, 1000));
+        assert!(p.get("p0").is_none() && p.get("p9").is_none(), "the oldest went");
+        assert!(p.get("p10").is_some() && p.get("p109").is_some(), "the newest stayed");
+        p.keep("p10".into(), vec![0; 4], 1000);
+        assert_eq!((p.order.len(), p.bytes), (100, 994), "a picture kept again isn't counted twice");
+        p.keep("big".into(), vec![0; 5000], 1000);
+        assert!(p.get("big").is_some() && p.pics.len() == 1, "the one being shown is always kept");
     }
 }

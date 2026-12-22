@@ -23,7 +23,7 @@ fn root() -> PathBuf {
 async fn dialog(h: &WittyHost, who: &Person, item: &str, body: Option<Value>) -> (u16, String) {
     let r = Request::builder()
         .method(if body.is_some() { "PUT" } else { "GET" })
-        .uri(format!("/views/disc-settings/{item}"))
+        .uri(format!("/dialogs/disc-settings/{item}"))
         .header("content-type", "application/json")
         .body(body.as_ref().map_or_else(Body::empty, |b| Body::from(b.to_string())))
         .unwrap();

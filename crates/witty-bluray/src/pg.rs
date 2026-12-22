@@ -17,7 +17,7 @@ use crate::transfer::MAX_PICTURE_SIDE;
 
 /// One subtitle picture and when it shows.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Subtitle {
+pub struct Subtitle<P = Nrgba> {
     /// 45 kHz, in the clip's time base.
     pub start: u32,
     /// 45 kHz; 0 = until the next.
@@ -26,21 +26,21 @@ pub struct Subtitle {
     pub x: i64,
     /// Top edge on the video frame.
     pub y: i64,
-    /// The picture.
-    pub image: Nrgba,
+    /// The picture, or what the reader made of it.
+    pub image: P,
     /// The disc wants it shown even with subtitles off (a translation of on-screen text).
     pub forced: bool,
 }
 
 /// What `subtitles` returns: the pictures and the frame size they are placed on.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SubtitleWindow {
+pub struct SubtitleWindow<P = Nrgba> {
     /// Frame width.
     pub width: i64,
     /// Frame height.
     pub height: i64,
     /// The pictures.
-    pub subtitles: Vec<Subtitle>,
+    pub subtitles: Vec<Subtitle<P>>,
 }
 
 struct Pending {
@@ -58,7 +58,17 @@ pub fn subtitles<R>(read: R, from: u32, to: u32) -> Result<SubtitleWindow>
 where
     R: FnOnce(&mut dyn FnMut(&[u8], u64) -> bool) -> Result<()>,
 {
-    let mut w = SubtitleWindow::default();
+    subtitles_as(read, from, to, |image| image)
+}
+
+/// `subtitles`, with each picture handed to `make` as soon as it is drawn and only what it answers
+/// kept. A picture is megabytes of pixels and a window can hold hundreds, so a reader that wants
+/// them small never has them all at once.
+pub fn subtitles_as<R, P>(read: R, from: u32, to: u32, mut make: impl FnMut(Nrgba) -> P) -> Result<SubtitleWindow<P>>
+where
+    R: FnOnce(&mut dyn FnMut(&[u8], u64) -> bool) -> Result<()>,
+{
+    let mut w = SubtitleWindow { width: 0, height: 0, subtitles: Vec::new() };
     let mut palettes: HashMap<i64, Palette> = HashMap::new();
     let mut ods = OdsAssembler::new();
     let mut windows: Vec<Window> = Vec::new();
@@ -88,7 +98,7 @@ where
                     if s.data[7] & 0x80 != 0 {
                         // An epoch starts: nothing from the last one can be used again, so it need
                         // not be kept.
-                        ods.complete = HashMap::new();
+                        ods.forget();
                         palettes = HashMap::new();
                     }
                     let mut p = Pending { pts, palette: i64::from(s.data[9]), objects: Vec::new() };
@@ -124,9 +134,9 @@ where
                         for forced in [true, false] {
                             let part: Vec<CompObject> = c.objects.iter().copied().filter(|o| o.forced == forced).collect();
                             let pal = palettes.get(&c.palette).copied().unwrap_or_default();
-                            if let Some(mut sub) = compose(&part, &windows, &pal, &ods.complete, w.width, w.height) {
-                                sub.start = c.pts;
-                                w.subtitles.push(sub);
+                            if let Some(sub) = compose(&part, &windows, &pal, ods.pictures(), w.width, w.height) {
+                                let Subtitle { end, x, y, image, forced, .. } = sub;
+                                w.subtitles.push(Subtitle { start: c.pts, end, x, y, image: make(image), forced });
                             }
                         }
                         open_from = first;
@@ -204,6 +214,19 @@ impl crate::open::Disc {
     /// `subtitles` within one time base of the clip (-1 = all). The read starts a little before
     /// `from`, since a picture is stored ahead of the time it shows.
     pub fn subtitles_in(&self, clip: &str, pid: u16, stc: i32, from: u32, to: u32) -> Result<SubtitleWindow> {
+        self.subtitles_made(clip, pid, stc, from, to, |image| image)
+    }
+
+    /// `subtitles_in` with each picture handed to `make` as it is drawn (see [`subtitles_as`]).
+    pub fn subtitles_made<P>(
+        &self,
+        clip: &str,
+        pid: u16,
+        stc: i32,
+        from: u32,
+        to: u32,
+        make: impl FnMut(Nrgba) -> P,
+    ) -> Result<SubtitleWindow<P>> {
         let Some(c) = self.clip(clip) else {
             return Err(crate::Error::other(format!("clip {clip}: no clip information")));
         };
@@ -216,6 +239,6 @@ impl crate::open::Disc {
             start = start.max(f);
             stop = t;
         }
-        subtitles(|f| self.read_pid(clip, pid, start, stop, f), from, to)
+        subtitles_as(|f| self.read_pid(clip, pid, start, stop, f), from, to, make)
     }
 }

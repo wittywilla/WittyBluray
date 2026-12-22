@@ -11,11 +11,11 @@ repository = "https://github.com/wittywilla/WittyBluray"
 publish = false
 
 [workspace.dependencies]
-witty-isofs = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
-witty-disc-fs = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
-witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
-witty-disc-routes = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
-witty-disc-check = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
+witty-isofs = { git = "https://github.com/wittywilla/WittyDisc", rev = "c2541a9" }
+witty-disc-fs = { git = "https://github.com/wittywilla/WittyDisc", rev = "c2541a9" }
+witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc", rev = "c2541a9" }
+witty-disc-routes = { git = "https://github.com/wittywilla/WittyDisc", rev = "c2541a9" }
+witty-disc-check = { git = "https://github.com/wittywilla/WittyDisc", rev = "c2541a9" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
