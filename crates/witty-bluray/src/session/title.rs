@@ -8,6 +8,7 @@ use witty_disc_session::{Presentation, TitleView, Track};
 use super::Core;
 use super::lang3;
 use super::layout::frame_size;
+use super::second::{pip_subtitle, subtitle_track};
 use crate::nav::Step;
 use crate::vm::{PSR_ANGLE, PSR_PG};
 use crate::{Error, Result};
@@ -120,14 +121,12 @@ impl Core {
             });
         }
         for (i, sub) in it.pg.iter().enumerate() {
-            let mut t = Track { n: i as i64, language: sub.lang.clone(), id: i64::from(sub.pid), ..Track::default() };
-            if sub.coding == 0x92 || sub.entry_type != 1 {
-                t.id = 0;
-                t.external = true;
-            }
-            tv.subtitles.push(t);
+            tv.subtitles.push(subtitle_track(i, sub));
         }
         self.add_seconds(&laid, st.item, start, &mut m, &mut tv);
+        if let Some(n) = pip_subtitle(it, pg, tv.secondary_video_n) {
+            (tv.sub_n, tv.forced_stream) = (n, n);
+        }
         p.media = Some(m);
         p.title = Some(tv);
         Ok(())

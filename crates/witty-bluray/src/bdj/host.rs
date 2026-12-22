@@ -5,12 +5,12 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, channel, sync_channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use super::confine::Places;
 use super::limits::{self, Limits, Watch};
 use super::{HEIGHT, Java, WIDTH, jvm_args, proc, write_runtime};
 use crate::bdjo::{BDJObject, safe_name};
@@ -164,18 +164,15 @@ impl Host {
             o.persist_dir.display().to_string(),
             tmp.display().to_string(),
         ]);
-        let mut cmd = proc::java_command(&o.java.path, &args);
-        cmd.current_dir(&tmp).env_clear().envs(proc::minimal_env());
-        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = cmd.spawn()?;
-        let pid = child.id();
-        let stdin = child.stdin.take().ok_or_else(|| Error::other("no pipe to the runtime"))?;
-        let stdout = child.stdout.take().ok_or_else(|| Error::other("no pipe from the runtime"))?;
-        let stderr = child.stderr.take().ok_or_else(|| Error::other("no pipe from the runtime"))?;
+        let limits = o.limits.unwrap_or_default();
+        // A little above what the watch allows, so that the watch, which says why, is first.
+        let most = (limits.memory > 0).then(|| limits.memory + limits.memory / 4);
+        let places = Places { jar, disc: vfs, temp: tmp, store: o.persist_dir.clone() };
+        let proc::Started { process, stdin, stdout, stderr } = proc::start(&o.java.path, &args, &places, most)?;
+        let pid = process.id();
         let (tx, rx) = sync_channel::<Msg>(8192);
         let (ktx, krx) = channel::<()>();
         let (wtx, wrx) = channel::<()>();
-        let limits = o.limits.unwrap_or_default();
         let work_dir = o.work_dir.clone();
         let i = Arc::new(Inner {
             o,
@@ -191,7 +188,7 @@ impl Host {
         // The process: ended on request, after a moment's grace, with what it started.
         {
             let i = i.clone();
-            std::thread::spawn(move || reap(child, krx, &i, &work_dir));
+            std::thread::spawn(move || reap(process, krx, &i, &work_dir));
         }
         {
             let i = i.clone();
@@ -398,9 +395,9 @@ pub(crate) fn query_escape(s: &str) -> String {
 }
 
 /// Owns the process: waits for it to end, or for the request to end it.
-fn reap(mut child: std::process::Child, krx: Receiver<()>, i: &Arc<Inner>, work_dir: &std::path::Path) {
+fn reap(mut process: proc::Process, krx: Receiver<()>, i: &Arc<Inner>, work_dir: &std::path::Path) {
     let status = loop {
-        match child.try_wait() {
+        match process.try_wait() {
             Ok(Some(s)) => break Ok(s),
             Err(e) => break Err(e),
             Ok(None) => {}
@@ -410,18 +407,21 @@ fn reap(mut child: std::process::Child, krx: Receiver<()>, i: &Arc<Inner>, work_
             Ok(()) | Err(RecvTimeoutError::Disconnected) => {
                 // `end` was called: it has half a second to leave by itself after "quit".
                 let until = Instant::now() + Duration::from_millis(500);
-                while Instant::now() < until && matches!(child.try_wait(), Ok(None)) {
-                    std::thread::sleep(Duration::from_millis(10));
+                while Instant::now() < until && matches!(process.try_wait(), Ok(None)) {
+                    std::thread::sleep(proc::LOOK);
                 }
-                proc::kill_tree(&mut child);
-                break child.wait();
+                break match process.try_wait() {
+                    Ok(Some(s)) => Ok(s),
+                    _ => process.end(),
+                };
             }
         }
     };
+    drop(process);
     let stopped = i.closed.load(Ordering::SeqCst);
     let err = match status {
-        Ok(s) if s.success() => None,
-        Ok(s) => Some(s.to_string()),
+        Ok(s) if s.ok => None,
+        Ok(s) => Some(s.text),
         Err(e) => Some(e.to_string()),
     };
     // The process is gone: so is whatever reads it.
@@ -438,7 +438,7 @@ fn reap(mut child: std::process::Child, krx: Receiver<()>, i: &Arc<Inner>, work_
     }
 }
 
-fn write_pipe(mut w: std::process::ChildStdin, rx: Receiver<Msg>) {
+fn write_pipe(mut w: impl Write, rx: Receiver<Msg>) {
     while let Ok(m) = rx.recv() {
         match m {
             Msg::Line(l) => {

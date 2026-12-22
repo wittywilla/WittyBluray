@@ -6,9 +6,9 @@
 //! where disc code has no way to interfere. Past any of them the process is ended and the disc plays
 //! from its playlists, as it would have without Java.
 //!
-//! The numbers come from `/proc` on Linux and `ps` on macOS and the BSDs. On Windows they come from
-//! the system's own calls: starting `powershell` every second for each disc would cost more than
-//! the watch it serves.
+//! The numbers come from `/proc` on Linux and `ps` on the BSDs. On Windows and macOS they come from
+//! the system's own calls: starting a program every second for each disc would cost more than
+//! the watch it serves, and in a module's box `ps` can't start at all.
 
 use std::time::Duration;
 
@@ -64,7 +64,11 @@ pub(crate) fn usage(pid: u32) -> Option<ProcUsage> {
     {
         usage_windows(pid)
     }
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(target_os = "macos")]
+    {
+        usage_macos(pid)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         usage_ps(pid)
     }
@@ -102,7 +106,7 @@ pub(crate) fn parse_proc(stat: &str, status: &str) -> Option<ProcUsage> {
 
 /// Asks `ps`, for systems without a `/proc` to read. The thread count is a second question
 /// ([`threads_ps`]), and stays 0 where `ps` has no way to say.
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn usage_ps(pid: u32) -> Option<ProcUsage> {
     let out = std::process::Command::new("ps").args(["-o", "rss=", "-o", "time=", "-p", &pid.to_string()]).output().ok()?;
     let mut u = parse_ps(&String::from_utf8_lossy(&out.stdout))?;
@@ -111,7 +115,7 @@ fn usage_ps(pid: u32) -> Option<ProcUsage> {
 }
 
 /// Parses `ps -o rss= -o time=`: kilobytes, then `[dd-]hh:mm:ss[.cc]` or `mm:ss.cc`.
-#[cfg_attr(any(target_os = "linux", windows), allow(dead_code))] // Linux and Windows read the numbers otherwise; the tests run it everywhere.
+#[cfg_attr(any(target_os = "linux", target_os = "macos", windows), allow(dead_code))] // Linux, macOS and Windows read the numbers otherwise; the tests run it everywhere.
 pub(crate) fn parse_ps(out: &str) -> Option<ProcUsage> {
     let w: Vec<&str> = out.split_whitespace().collect();
     if w.len() != 2 {
@@ -128,26 +132,48 @@ pub(crate) fn parse_ps(out: &str) -> Option<ProcUsage> {
     Some(ProcUsage { memory: kb * 1024, cpu: Duration::from_secs_f64((days * 86400.0 + secs).max(0.0)), threads: 0 })
 }
 
-/// Counts a process's threads with `ps`, which lists one line for each: on a Mac with `-M`, under a
-/// heading, and on FreeBSD with `-H`. Without it the thread limit would never apply there. 0 when
+/// Counts a process's threads with `ps`, which lists one line for each on FreeBSD with `-H`. Without it the thread limit would never apply there. 0 when
 /// `ps` can't say.
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn threads_ps(pid: u32) -> usize {
-    let (args, heading): (Vec<String>, usize) = if cfg!(target_os = "macos") {
-        (vec!["-M".into(), "-p".into(), pid.to_string()], 1)
-    } else if cfg!(any(target_os = "freebsd", target_os = "dragonfly")) {
-        (vec!["-H".into(), "-o".into(), "lwp=".into(), "-p".into(), pid.to_string()], 0)
-    } else {
+    if !cfg!(any(target_os = "freebsd", target_os = "dragonfly")) {
         return 0;
-    };
-    let Ok(out) = std::process::Command::new("ps").args(args).output() else { return 0 };
-    count_lines(&String::from_utf8_lossy(&out.stdout), heading)
+    }
+    let Ok(out) = std::process::Command::new("ps").args(["-H", "-o", "lwp=", "-p", &pid.to_string()]).output() else { return 0 };
+    count_lines(&String::from_utf8_lossy(&out.stdout), 0)
 }
 
 /// The non-blank lines of a listing, less its heading.
-#[cfg_attr(any(target_os = "linux", windows), allow(dead_code))] // Linux and Windows read the numbers otherwise; the tests run it everywhere.
+#[cfg_attr(any(target_os = "linux", target_os = "macos", windows), allow(dead_code))] // Linux, macOS and Windows read the numbers otherwise; the tests run it everywhere.
 pub(crate) fn count_lines(s: &str, heading: usize) -> usize {
     s.lines().filter(|l| !l.trim().is_empty()).count().saturating_sub(heading)
+}
+
+/// Asks macOS itself.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code, deprecated)] // the clock's unit is said by a call libc would rather have in another crate
+fn usage_macos(pid: u32) -> Option<ProcUsage> {
+    let pid = i32::try_from(pid).ok()?;
+    let size = i32::try_from(size_of::<libc::proc_taskinfo>()).ok()?;
+    // SAFETY: both structures are plain numbers, for which all-zero is valid; each call gets one of the size it is told.
+    let (t, unit) = unsafe {
+        let mut t: libc::proc_taskinfo = std::mem::zeroed();
+        if libc::proc_pidinfo(pid, libc::PROC_PIDTASKINFO, 0, (&raw mut t).cast(), size) != size {
+            return None;
+        }
+        let mut unit: libc::mach_timebase_info = std::mem::zeroed();
+        if libc::mach_timebase_info(&mut unit) != 0 || unit.denom == 0 {
+            return None;
+        }
+        (t, unit)
+    };
+    let ticks = u128::from(t.pti_total_user) + u128::from(t.pti_total_system);
+    let nanos = ticks * u128::from(unit.numer) / u128::from(unit.denom);
+    Some(ProcUsage {
+        memory: t.pti_resident_size,
+        cpu: Duration::from_nanos(u64::try_from(nanos).unwrap_or(u64::MAX)),
+        threads: usize::try_from(t.pti_threadnum).unwrap_or(0),
+    })
 }
 
 /// Asks Windows itself: committed memory (not just what is in RAM, so a disc can't get round the

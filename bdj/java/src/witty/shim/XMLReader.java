@@ -41,10 +41,16 @@ public interface XMLReader {
         public void setFeature(String n, boolean v) throws SAXNotRecognizedException, SAXNotSupportedException {
             if (Xml.harmless(n)) real.setFeature(n, v);
         }
-        public Object getProperty(String n) throws SAXNotRecognizedException, SAXNotSupportedException { return real.getProperty(n); }
+        public Object getProperty(String n) throws SAXNotRecognizedException, SAXNotSupportedException {
+            if (!handler(n)) throw new SAXNotRecognizedException(n); // the others hold the parser's own parts
+            return real.getProperty(n);
+        }
+        private static boolean handler(String n) {
+            return "http://xml.org/sax/properties/lexical-handler".equals(n) || "http://xml.org/sax/properties/declaration-handler".equals(n);
+        }
         public void setProperty(String n, Object v) throws SAXNotRecognizedException, SAXNotSupportedException {
             // The two that only add callbacks; the others set what a parser may fetch.
-            if ("http://xml.org/sax/properties/lexical-handler".equals(n) || "http://xml.org/sax/properties/declaration-handler".equals(n)) real.setProperty(n, v);
+            if (handler(n)) real.setProperty(n, v);
         }
         public void setEntityResolver(EntityResolver r) {
             own = r;

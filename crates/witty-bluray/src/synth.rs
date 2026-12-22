@@ -440,6 +440,8 @@ pub struct SynItem {
     pub ig: bool,
     /// Audio streams kept in a sub-path: the sub-path's index and the language of each.
     pub sub_audio: Vec<(usize, String)>,
+    /// The languages of picture in picture's own subtitles, in the item's clip.
+    pub pip_pg: Vec<String>,
     /// Secondary audio streams.
     pub sec_audio: Vec<SynSecond>,
     /// Secondary video streams.
@@ -454,6 +456,8 @@ pub struct SynSecond {
     pub sub: Option<usize>,
     /// The audio streams it goes with, from 0.
     pub with: Vec<u8>,
+    /// The subtitles a picture goes with, from 0, the picture's own counted on after the film's.
+    pub with_pg: Vec<u8>,
 }
 
 /// One stretch of a clip in a synthetic sub-path.
@@ -693,6 +697,7 @@ impl SynDisc {
             }
             stn[8] = it.sec_audio.len() as u8;
             stn[9] = it.sec_video.len() as u8;
+            stn[10] = it.pip_pg.len() as u8;
             if p.dv {
                 stn[11] = 1;
             }
@@ -710,7 +715,7 @@ impl SynDisc {
                 let l = l.as_bytes();
                 stn.extend(syn_sub_stream(0x81, 0x1100 + (it.audio.len() + k) as u16, *sp, &[0x61, l[0], l[1], l[2]]));
             }
-            for (k, l) in it.pg.iter().enumerate() {
+            for (k, l) in it.pg.iter().chain(&it.pip_pg).enumerate() {
                 let l = l.as_bytes();
                 stn.extend(syn_stream(0x90, 0x1200 + k as u16, &[l[0], l[1], l[2]]));
             }
@@ -732,7 +737,9 @@ impl SynDisc {
             }
             for s in &it.sec_video {
                 stn.extend(second(s, 0x1b, &[0x11])); // 480i
-                stn.extend([0, 0]); // no picture-in-picture subtitles
+                stn.extend([s.with_pg.len() as u8, 0]);
+                stn.extend(&s.with_pg);
+                stn.extend(vec![0; s.with_pg.len() % 2]);
             }
             if p.dv {
                 stn.extend(syn_stream(0x24, 0x1015, &[0x81, 0x22, 0]));

@@ -256,13 +256,29 @@ pub struct BdjStatus {
     /// Why not, when there is no Java or it can't run them.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub error: String,
+    /// Why they are off here unless someone turns them on, in a sentence.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub off_here: String,
+}
+
+/// Why Java menus are off by default on this computer, for a person. Empty where they are on.
+pub fn off_here(here: witty_bluray::bdj::Here) -> String {
+    use witty_bluray::bdj::Why;
+    if here.on {
+        return String::new();
+    }
+    let why = match here.why {
+        Why::NoSecondWall => "this computer can't keep a disc's programs away from everything else on it",
+        _ => "running a disc's programs safely hasn't been tested on this kind of computer yet",
+    };
+    format!("Java menus are off here unless you turn them on: {why}. Those discs play their film. Turn them on only for discs you trust.")
 }
 
 /// GET /bdj/status: whether Java menus are on, and whether the module's Java can run them. Where it is on the
 /// server's disk isn't told. Administrators only.
 pub async fn do_bdj_status<S: Server, J: crate::engine_glue::JavaCheck>(s: &S, j: &J, enabled: bool) -> Result<Json<BdjStatus>, Problem> {
     admin(s)?;
-    let mut st = BdjStatus { enabled, ..Default::default() };
+    let mut st = BdjStatus { enabled, off_here: off_here(witty_bluray::bdj::here()), ..Default::default() };
     // Trying Java means running it, and nothing runs while Java menus are off.
     if enabled {
         match j.check().await {

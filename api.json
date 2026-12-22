@@ -2118,7 +2118,7 @@
         "properties": {
           "enabled": {
             "type": "boolean",
-            "description": "The Java menus setting."
+            "description": "Java menus are on: turned on, or left alone where they are on by themselves."
           },
           "version": {
             "type": "string",
@@ -2127,6 +2127,10 @@
           "error": {
             "type": "string",
             "description": "Why Java can't be used, when it can't."
+          },
+          "offHere": {
+            "type": "string",
+            "description": "Why Java menus are off on this server unless someone turns them on, in a sentence. Absent where they are on by themselves."
           }
         }
       },

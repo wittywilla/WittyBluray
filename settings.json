@@ -4,10 +4,24 @@
   "additionalProperties": false,
   "properties": {
     "bdj": {
-      "type": "boolean",
+      "type": "string",
       "title": "Java menus (BD-J)",
       "description": "Run the Java programs some Blu-rays use for their menus. The Java they need comes with the module. Off: those discs play from their playlists.",
-      "default": false
+      "default": "auto",
+      "oneOf": [
+        {
+          "const": "auto",
+          "title": "On where this server can keep them in a safe place"
+        },
+        {
+          "const": "on",
+          "title": "On"
+        },
+        {
+          "const": "off",
+          "title": "Off"
+        }
+      ]
     },
     "region": {
       "type": "string",
