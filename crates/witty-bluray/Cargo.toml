@@ -33,7 +33,7 @@ libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 # What a disc's Java holds and uses, read from Windows itself (bdj/limits.rs).
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 
 [dev-dependencies]
 # Counts the bytes the memory budget test allocates (tests/memory_budget.rs).
