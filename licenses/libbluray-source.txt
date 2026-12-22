@@ -1,0 +1,7 @@
+libbluray in this package is version 1.5.0 with two fixes, built into the program
+wittybluray-libbluray without the parts that load a decryption library.
+
+Its complete source, as built here, is offered at no charge from the same place as this package:
+https://github.com/wittywilla/WittyBluray, in crates/wittybluray-libbluray at the tag of this package's
+version. The unchanged release is at
+https://download.videolan.org/pub/videolan/libbluray/1.5.0/libbluray-1.5.0.tar.xz

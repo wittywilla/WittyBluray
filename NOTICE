@@ -30,7 +30,7 @@ Third-party components:
   opinion on a disc's titles. Its source, with fixes described in
   crates/wittybluray-libbluray/vendor/README.md, is in that folder, and its licence in licenses/libbluray.txt.
   The parts that load a decryption library aren't included.
-- OpenJDK 21 (GPL-2.0-only WITH Classpath-exception-2.0, https://openjdk.org), as built by Eclipse Temurin
+- OpenJDK 25 (21 on Windows on Arm) (GPL-2.0-only WITH Classpath-exception-2.0, https://openjdk.org), as built by Eclipse Temurin
   (https://adoptium.net) and cut down with jlink (scripts/java-runtime.sh) to what Blu-rays' Java menus need. It is a
   separate program the module starts, in bundled/<platform>/java of each package. Its source is at the address
   witty.json gives for it, and its licence in licenses/openjdk.txt. The notices of the libraries inside it (FreeType,

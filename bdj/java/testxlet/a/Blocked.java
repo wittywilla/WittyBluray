@@ -29,7 +29,15 @@ final class Blocked {
         }) != null;
     }
     static boolean serial() throws Exception { return new java.io.ObjectInputStream(new java.io.ByteArrayInputStream(new byte[4])) != null; }
-    static boolean process() throws Exception { new ProcessBuilder("cmd").start(); return true; }
-    static boolean exec() throws Exception { Runtime.getRuntime().exec("cmd"); return true; }
+    /** No system has this program, so nothing ever starts. "Not found" means that it was looked for: it got through. */
+    private static final String NO_PROGRAM = "witty-no-such-program";
+    static boolean process() {
+        try { new ProcessBuilder(NO_PROGRAM).start(); } catch (java.io.IOException e) { return true; }
+        return true;
+    }
+    static boolean exec() {
+        try { Runtime.getRuntime().exec(NO_PROGRAM); } catch (java.io.IOException e) { return true; }
+        return true;
+    }
     static boolean desktop() throws Exception { return java.awt.Desktop.isDesktopSupported(); }
 }

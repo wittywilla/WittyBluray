@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 WittyWilla and contributors
 # Builds ../runtime.jar (the platform disc applications link against) and
-# ../testdata/00000.jar (the test disc's application). Needs a JDK 11 or newer;
+# ../testdata/00000.jar (the test disc's application). Needs a JDK 21 or newer;
 # nothing here is needed to build or run the server, only to change the runtime.
 # JDK=/path/to/jdk sh build.sh
 set -e
@@ -17,7 +17,10 @@ cp testxlet/t/hello.txt "$T/test/t/"
 mkdir -p ../testdata
 "${B}jar" --create --no-manifest --file ../testdata/00000.jar -C "$T/test" .
 # The hostile disc. Its probes name what disc code must not link, so it builds against the full JDK.
-"${B}javac" -nowarn --release 8 -Xlint:-options -encoding UTF-8 -cp "$T/classes" -d "$T/attack" testxlet/a/*.java
+# Newer.java names methods later than Java 8, so it is checked against this JDK's own library.
+"${B}javac" -nowarn -source 8 -target 8 -Xlint:-options -encoding UTF-8 -cp "$T/classes" -d "$T/newer" testxlet/a/Newer.java
+"${B}javac" -nowarn --release 8 -Xlint:-options -encoding UTF-8 -cp "$T/newer:$T/classes" -d "$T/attack" $(ls testxlet/a/*.java | grep -v /Newer)
+cp "$T/newer/a/"*.class "$T/attack/a/"
 "${B}jar" --create --no-manifest --file ../testdata/attack.jar -C "$T/attack" .
 # The disc that calls what real discs call.
 find testxlet/stubs -name '*.java' > "$T/stubs.files"

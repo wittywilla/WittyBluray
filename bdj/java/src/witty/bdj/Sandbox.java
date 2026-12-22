@@ -15,6 +15,11 @@ import java.util.Set;
  * name. Reflection, class loading, processes, native code, sockets and raw file
  * access are not listed; the ones discs legitimately need are renamed to shims
  * that check what they are asked to do.
+ *
+ * The list allows whole classes, and a newer Java adds methods to them. Those
+ * that would lead out are refused one by one (refusedCall). When the bundled
+ * Java moves on, read what its classes gained. Nothing here rests on a
+ * SecurityManager or a policy file: Java 24 and later have neither.
  */
 final class Sandbox {
     private Sandbox() {}
@@ -47,7 +52,19 @@ final class Sandbox {
         "java.lang.ref.", "java.math.", "java.text.", "java.util.concurrent.", "java.awt.event.", "java.awt.image.", "java.awt.geom.",
         "java.awt.font.", "java.util.regex.", "org.w3c.dom.traversal.", "org.w3c.dom.events.", "org.w3c.dom.ranges.",
     };
+    /** Classes of those packages that aren't harmless: they start threads that belong to no application. */
+    private static final String[] NOT_THESE = {"java.util.concurrent.StructuredTaskScope", "java.util.concurrent.StructureViolationException"};
+    /** Methods newer than any disc, by name and descriptor, whatever class they are called on (a subclass has them too). */
+    private static final Set<String> REFUSED = new HashSet<String>();
     static {
+        // Virtual threads are outside the applications' thread groups and the count of threads.
+        REFUSED.add("startVirtualThread(Ljava/lang/Runnable;)Ljava/lang/Thread;");
+        REFUSED.add("newVirtualThreadPerTaskExecutor()Ljava/util/concurrent/ExecutorService;");
+        // Ways from a class to others the list doesn't have.
+        REFUSED.add("getNestHost()Ljava/lang/Class;");
+        REFUSED.add("getNestMembers()[Ljava/lang/Class;");
+        REFUSED.add("getPermittedSubclasses()[Ljava/lang/Class;");
+        REFUSED.add("getClassContext()[Ljava/lang/Class;");
         String[] xml = {"java.awt.color.ColorSpace", "java.awt.color.CMMException", "java.awt.color.ProfileDataException",
             "javax.xml.parsers.ParserConfigurationException", "javax.xml.parsers.FactoryConfigurationError",
             "org.w3c.dom.Attr", "org.w3c.dom.CDATASection", "org.w3c.dom.CharacterData", "org.w3c.dom.Comment", "org.w3c.dom.DOMConfiguration", "org.w3c.dom.DOMError", "org.w3c.dom.DOMErrorHandler", "org.w3c.dom.DOMException",
@@ -105,8 +122,29 @@ final class Sandbox {
         return name.startsWith("java.") || name.startsWith("javax.") || name.startsWith("sun.") || name.startsWith("jdk.") || name.startsWith("com.sun.") || name.startsWith("witty.");
     }
 
+    /**
+     * Whether a disc may not call this (names as in a class file, after renaming). Besides the methods above, that is
+     * every method of the JDK's that takes or gives a class a disc may not link: Class.forName(Module, String) would
+     * find any class, past DiscLoader. Constructors are left alone, for without such an object they get only null.
+     */
+    static boolean refusedCall(String owner, String name, String desc) {
+        if (REFUSED.contains(name + desc)) return true;
+        if (name.equals("<init>")) return false;
+        String o = owner.replace('/', '.');
+        if (o.startsWith("[") || isPlatform(o) || !(isReserved(o) || allowedJdk(o))) return false;
+        for (int at = desc.indexOf('L'); at >= 0; ) {
+            int end = desc.indexOf(';', at);
+            if (end < 0) return true;
+            String c = desc.substring(at + 1, end).replace('/', '.');
+            if (isReserved(c) && !isPlatform(c) && !allowedJdk(c)) return true;
+            at = desc.indexOf('L', end);
+        }
+        return false;
+    }
+
     static boolean allowedJdk(String name) {
         if (EXACT.contains(name)) return true;
+        for (int i = 0; i < NOT_THESE.length; i++) if (name.startsWith(NOT_THESE[i])) return false;
         if (name.startsWith("java.lang.") && name.indexOf('.', 10) < 0 && (name.endsWith("Exception") || name.endsWith("Error"))) return true;
         for (int i = 0; i < PACKAGES.length; i++) if (name.startsWith(PACKAGES[i])) return true;
         return false;

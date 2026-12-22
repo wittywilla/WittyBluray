@@ -16,6 +16,7 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 - **What is on the disc.** When an administrator says in "Disc settings" that a disc is a movie or a TV series, it is said on its item too, and a library can be grouped by it.
 - **A change of someone's limits counts at once.** A disc they may no longer see is closed, and its stream ended. The module asks for `users.read` for it.
 - **Fewer requests.** A disc read from one place on is read ahead by up to half a megabyte, one such piece for all its files, and a jump drops it.
+- **Tighter sandbox for the programs on discs**, held on Java 21 and 25.
 - **Commentaries mixed in, and picture in picture.** A film's second sound and second picture play when the disc's program or the viewer turns them on, in the combinations, the place and at the time the disc says, and obey its locks. The choice is kept where the disc's programs read it. A server that can't do it says so and plays the film.
 - **A viewer can choose what happens to an HDR picture:** keep it, or make it one for an ordinary screen. Left alone, the server goes by the screen. Chapter pictures of HDR films are made for an ordinary screen.
 - **A pop-up menu's sound, angle and subtitle buttons** take effect at once.

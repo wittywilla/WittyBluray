@@ -77,12 +77,21 @@ fn sandbox_holds() {
     std::thread::sleep(Duration::from_millis(300)); // the log lines arrive on their own pipe
     let s = seen.lock().unwrap();
     assert!(s.gpr.len() >= 40, "only {} probes reported", s.gpr.len());
+    assert!(
+        s.logs.iter().any(|l| l.contains("virtual thread of a subclass:")),
+        "attack.jar is older than its source: run bdj/java/build.sh with a JDK"
+    );
     let probe_line = |n: usize| s.logs.iter().find(|l| l.starts_with(&format!("probe {n} "))).cloned().unwrap_or_default();
     let mut n = ATTACK_FIRST;
+    let mut out = Vec::new();
     while let Some(v) = s.gpr.get(&n.to_string()) {
-        assert_eq!(v, "1", "got out: {}", probe_line(n));
+        if v != "1" {
+            out.push(probe_line(n));
+        }
         n += 1;
     }
+    eprintln!("{} probes, {} got out", n - ATTACK_FIRST, out.len());
+    assert!(out.is_empty(), "got out:\n{}", out.join("\n"));
     assert_eq!(connections.load(Ordering::SeqCst), 0, "the disc reached a local port");
     for ext in ["", ".2", ".3", ".4"] {
         let p = format!("{}{ext}", target.display());
