@@ -521,6 +521,11 @@ pub fn disc_config() -> witty_disc_routes::Config {
         limits: witty_disc_routes::Limits::default(),
         // A saved setting reaches the item's play route at once, not at the next scan.
         settings_saved: Some(Arc::new(|cx, item, _| Box::pin(async move { crate::scan::route_again(&cx, &item).await }))),
+        // The film an administrator chose is the main title everywhere a disc plays.
+        main_title: Some(Arc::new(|cx, item| {
+            Box::pin(async move { Ok(store::choice(&CxServer(&cx), &item).await?.map(|c| i64::from(c.ttn))) })
+        })),
+        open_files: None,
     }
 }
 

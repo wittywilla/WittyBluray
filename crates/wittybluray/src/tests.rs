@@ -1409,7 +1409,7 @@ fn rows_that_play_carry_play_route() {
     let f = ask(None, "wittybluray.feature");
     assert_eq!(f[0]["playRoute"], "/play/disc/wittybluray/7?mode=title");
     let f = ask(Some(json!("1200.5")), "wittybluray.feature");
-    assert_eq!(f[0]["playRoute"], "/play/disc/wittybluray/7?mode=title&t=1200");
+    assert_eq!(f[0]["playRoute"], "/play/disc/wittybluray/7?mode=title&ttn=2&t=1200");
     // Only the film resumes; a scene starts where it starts.
     assert_eq!(f[1]["playRoute"], f[1]["route"]);
     let s = ask(Some(json!(1200)), "wittybluray.scenes");
@@ -1588,8 +1588,9 @@ fn episodes_rows_are_in_viewing_order_with_length_and_start() {
     assert_eq!(rows[2]["subtitle"], at(4860.0, 2400.0));
     assert_eq!(rows[3]["subtitle"], sections::join_words(&[&sections::length_words(1500.0), "playlist 9"]));
     assert!(rows[1]["subtitle"].as_str().unwrap().contains("40:00"), "{rows:?}");
-    for (n, r) in rows.iter().enumerate() {
-        let route = format!("/play/disc/wittybluray/7?mode=title&episode={}", n + 1);
+    // Each row names the playlist, and where in it an episode starts that has none of its own.
+    for (r, q) in rows.iter().zip(["ttn=5&t=0", "ttn=5&t=2400", "ttn=5&t=4860", "ttn=9"]) {
+        let route = format!("/play/disc/wittybluray/7?mode=title&{q}");
         assert_eq!((r["route"].as_str(), r["playRoute"].as_str()), (Some(route.as_str()), Some(route.as_str())));
     }
     assert!(ranked_rows(base, "wittybluray.episodes").is_empty(), "a film has no episodes");
