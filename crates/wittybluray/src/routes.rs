@@ -271,6 +271,12 @@ pub async fn do_bdj_status<S: Server, J: crate::engine_glue::JavaCheck>(
 ) -> Result<Json<BdjStatus>, Problem> {
     admin(s)?;
     let mut st = BdjStatus { enabled, ..Default::default() };
+    // Trying Java means running it, and nothing runs while Java menus are off.
+    if !enabled {
+        st.configured = !java_path.is_empty();
+        st.java_path = java_path.to_string();
+        return Ok(Json(st));
+    }
     match j.check(java_path).await {
         Ok((path, version)) => {
             st.configured = true;

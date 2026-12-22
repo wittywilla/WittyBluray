@@ -483,11 +483,14 @@ async fn bdj_status_is_for_administrators() {
         json!({"enabled": true, "configured": true, "javaPath": "/usr/bin/java", "version": "17.0.2"})
     );
     let missing = FakeJava(Err((String::new(), "no Java found".into())));
-    let st = routes::do_bdj_status(&Fake::as_person("1", true), &missing, false, "").await.unwrap().0;
+    let st = routes::do_bdj_status(&Fake::as_person("1", true), &missing, true, "").await.unwrap().0;
     assert_eq!(
         serde_json::to_value(&st).unwrap(),
-        json!({"enabled": false, "configured": false, "javaPath": "", "version": "", "error": "no Java found"})
+        json!({"enabled": true, "configured": false, "javaPath": "", "version": "", "error": "no Java found"})
     );
+    // While Java menus are off nothing is tried: the answer is only what is set.
+    let st = routes::do_bdj_status(&Fake::as_person("1", true), &found, false, "/x/java").await.unwrap().0;
+    assert_eq!(serde_json::to_value(&st).unwrap(), json!({"enabled": false, "configured": true, "javaPath": "/x/java", "version": ""}));
     let cant = FakeJava(Err(("/x/java".into(), "this Java cannot run BD-J".into())));
     let st = routes::do_bdj_status(&Fake::as_person("1", true), &cant, true, "/x/java").await.unwrap().0;
     assert!(st.configured && st.version.is_empty() && st.error.contains("cannot run"));
