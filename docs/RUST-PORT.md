@@ -44,8 +44,8 @@ figure); opening and ranking 2,000 playlists took about 48 ms in a release build
 | The operations are the `operationId`s of `api.json` and the buttons of `screens.json`. | The module links the engine in-process; there is no helper process or command list. |
 | A bare binary starts the module. | The command line shares the program, as WittyDVD does. An argument that is not a command is left to the module, so a host that passes arguments keeps working. |
 | The version is 0.10.0, the same as the server's. | The module ships with the server release that brings the Rust modules. |
-| Disc sessions are served by WittyDisc's `witty-disc-routes` (its Decision 8), pinned at rev `94116169`. | One session contract and one set of routes for every disc module and every app. The module gives it its own opener and streamer. |
-| `witty` (WittyModule) is pinned at rev `86125d3c35e99d0511fd0cd207973772d66d908d`, spelled in full. | It must be the same crate as the one `witty-disc-routes` is built on, so `Cx` and the routes are one type. Another spelling of the same rev counts as a different source. |
+| Disc sessions are served by WittyDisc's `witty-disc-routes` (its Decision 8), pinned at rev `001d2d46`. | One session contract and one set of routes for every disc module and every app. The module gives it its own opener and streamer. |
+| `witty` (WittyModule) is pinned at rev `1a48f7a96185fcec5dd194e1b4852981763abf12`, spelled in full. | It must be the same crate as the one `witty-disc-routes` is built on, so `Cx` and the routes are one type. Another spelling of the same rev counts as a different source. |
 | `Menu`, `Sounds` and `Effect` travel as serde types. | Any serde format works; the checks are made as they are decoded. |
 | A synthetic disc's random numbers are an xorshift. | No `rand` crate is needed, and the discs are the same on every machine. |
 | The engine has no `unsafe` except round a disc's Java. | The calls into libbluray are in `wittybluray-libbluray`, in one file, each block with a `SAFETY` note. |
@@ -105,7 +105,7 @@ Run on Windows: CI's `windows-latest` (with Java: the hostile-disc tests, `usage
 
 To build and test on the Windows PC (`ssh windows-pc`, repositories in `D:\WittyDev\Github`):
 
-1. Clone `wittywilla/WittyBluray`, branch `rust-0.10`, into `D:\WittyDev\Github\WittyBluray`. Install Rust 1.96 (MSVC) and the `witty` tool: `cargo install --locked --git https://github.com/wittywilla/WittyModule --branch sdk/witty-0.10 witty-cli`.
+1. Clone `wittywilla/WittyBluray`, branch `rust-0.10`, into `D:\WittyDev\Github\WittyBluray`. Install Rust 1.96 (MSVC) and the `witty` tool: `cargo install --locked --git https://github.com/wittywilla/WittyModule --branch testing witty-cli`.
 2. Set `CARGO_TARGET_DIR` to a folder on D:. Set `TMP` (or `WITTYBLURAY_TMP`) to an NTFS folder on D: too: the synthetic discs are written there. The 90 GB sparse-file test is skipped on Windows by itself.
 3. In Git Bash, make the module's own Java: `sh scripts/java-runtime.sh windows x64 bundled/windows-x64/java`. Set `WMS_REQUIRE_JAVA=1` so a missing Java fails instead of skipping.
 4. Run `cargo test --workspace`, then `witty check --strict` and `witty test`.

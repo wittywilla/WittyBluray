@@ -103,7 +103,7 @@ A Blu-ray's page in every WittyMediaServer app comes from this module's `screens
 
 ## Building and testing
 
-You need Rust 1.96 and the `witty` tool (`cargo install --locked --git https://github.com/wittywilla/WittyModule --branch sdk/witty-0.10 witty-cli`).
+You need Rust 1.96 and the `witty` tool (`cargo install --locked --git https://github.com/wittywilla/WittyModule --branch testing witty-cli`).
 
 ```bash
 cargo build --release -p wittybluray
@@ -174,7 +174,7 @@ GNU Affero General Public License v3.0 (or later): see [LICENSE](LICENSE) and [N
 
 ## Releasing
 
-`witty bump` raises the version everywhere it is written; `witty needs-bump` fails when code changed since the last tag and the version didn't. A tag `v<version>` builds, signs and publishes the packages (`witty pack`, with the `WITTY_KEY` secret of the `release` environment). How releases and withdrawals work is in the SDK's [RELEASING.md](https://github.com/wittywilla/WittyModule/blob/sdk/witty-0.10/docs/RELEASING.md).
+`witty bump` raises the version everywhere it is written; `witty needs-bump` fails when code changed since the last tag and the version didn't. A tag `v<version>` builds, signs and publishes the packages (`witty pack`, with the `WITTY_KEY` secret of the `release` environment). How releases and withdrawals work is in the SDK's [RELEASING.md](https://github.com/wittywilla/WittyModule/blob/testing/docs/RELEASING.md).
 
 <!-- witty -->
 ## Releases
