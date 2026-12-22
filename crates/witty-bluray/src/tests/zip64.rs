@@ -81,3 +81,13 @@ fn zip64_damage_is_skipped_not_followed() {
     b[at + 2..at + 4].copy_from_slice(&4u16.to_le_bytes());
     assert_eq!(read(67, b).1, 0, "a cut-short extra field gave classes");
 }
+
+#[test]
+fn zip64_record_whose_size_and_offset_overflow_is_refused() {
+    let mut b = syn_jar64(&STRS, &[1000]);
+    let rec = b.len() - 22 - 20 - 56;
+    for at in [rec + 40, rec + 48] {
+        b[at..at + 8].copy_from_slice(&i64::MAX.to_le_bytes());
+    }
+    assert!(crate::bdj::jdk_classes(&b).is_err());
+}
