@@ -1959,7 +1959,7 @@ dependencies = [
  "witty-disc-fs",
  "witty-disc-session",
  "witty-isofs",
- "witty-sandbox",
+ "witty-sandbox 0.10.0-alpha (git+https://github.com/wittywilla/WittyMediaSDK?rev=da30594786a5db72084a95e7fcfddb57f7dcf952)",
 ]
 
 [[package]]
@@ -2102,7 +2102,7 @@ dependencies = [
  "witty-diag",
  "witty-doc",
  "witty-manifest",
- "witty-sandbox",
+ "witty-sandbox 0.10.0-alpha (git+https://github.com/wittywilla/WittyMediaSDK?rev=e48d1cde868efb1f58cd8716af1c4ef21b1561c6)",
  "witty-schemas",
  "zip",
 ]
@@ -2129,6 +2129,18 @@ dependencies = [
  "witty-diag",
  "witty-doc",
  "witty-schemas",
+]
+
+[[package]]
+name = "witty-sandbox"
+version = "0.10.0-alpha"
+source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=da30594786a5db72084a95e7fcfddb57f7dcf952#da30594786a5db72084a95e7fcfddb57f7dcf952"
+dependencies = [
+ "landlock",
+ "libc",
+ "seccompiler",
+ "tokio",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
