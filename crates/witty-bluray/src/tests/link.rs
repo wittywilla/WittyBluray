@@ -68,12 +68,13 @@ impl LinkOut for ToJava {
 /// `die` ends the other side as a crash does: no word, the link cut, Java gone.
 struct Pair {
     data: std::path::PathBuf,
+    java: String,
     sides: Mutex<Vec<(Arc<ToSession>, Sender<LinkMsg>)>>,
 }
 
 impl Pair {
-    fn new(data: &std::path::Path) -> Arc<Self> {
-        Arc::new(Pair { data: data.to_path_buf(), sides: Mutex::new(Vec::new()) })
+    fn new(data: &std::path::Path, java: &str) -> Arc<Self> {
+        Arc::new(Pair { data: data.to_path_buf(), java: java.to_string(), sides: Mutex::new(Vec::new()) })
     }
 
     fn die(&self) {
@@ -90,9 +91,9 @@ impl LinkOpener for Pair {
         let to = Arc::new(ToSession { inbox: Arc::from(inbox), closed: AtomicBool::new(false) });
         let (tx, rx) = channel::<LinkMsg>();
         self.sides.lock().unwrap().push((to.clone(), tx.clone()));
-        let data = self.data.clone();
+        let (data, java) = (self.data.clone(), self.java.clone());
         std::thread::spawn(move || {
-            let server = serve_link(&data, None, &query, to);
+            let server = serve_link(&data, &java, None, &query, to);
             while let Ok(m) = rx.recv() {
                 if m == LinkMsg::Text("die".into()) {
                     return; // dropping it ends Java at once
@@ -116,15 +117,34 @@ fn fs_of(dir: &std::path::Path) -> Box<dyn witty_disc_fs::DiscFs> {
 #[test]
 fn a_probe_over_the_link_says_what_java_said() {
     let data = TempDir::new();
-    let pair = Pair::new(data.path());
-    let r = RemoteJava::new(data.path(), pair.clone()).with_java("/no/such/java");
+    let r = RemoteJava::new(data.path(), Pair::new(data.path(), "/no/such/java"));
     let e = r.probe().expect_err("no Java there");
     assert!(!e.is_empty());
     if let Some(j) = java_for_test() {
-        let r = RemoteJava::new(data.path(), pair).with_java(&j.path.display().to_string());
+        let r = RemoteJava::new(data.path(), Pair::new(data.path(), &j.path.display().to_string()));
         let p = r.probe().expect("an answer");
         assert!(!p.version.is_empty() && p.cant_run.is_empty(), "{p:?}");
     }
+}
+
+/// The link can't name a program: a `java` in its query changes nothing.
+#[test]
+fn a_link_cannot_name_the_java_to_run() {
+    struct Heard(Mutex<Vec<String>>);
+    impl LinkOut for Heard {
+        fn text(&self, s: String) {
+            self.0.lock().unwrap().push(s);
+        }
+        fn binary(&self, _: Vec<u8>) {}
+        fn close(&self) {}
+    }
+    let data = TempDir::new();
+    let q = |k: &str, v: &str| (k.to_string(), v.to_string());
+    let out = Arc::new(Heard(Mutex::new(Vec::new())));
+    let link = serve_link(data.path(), "/its/own/java", None, &[q("probe", "1"), q("java", "/somebody/elses/java")], out.clone());
+    assert!(link.done());
+    let said = out.0.lock().unwrap().join(" ");
+    assert!(said.contains("/its/own/java") && !said.contains("somebody"), "{said}");
 }
 
 /// Java that can't start on the other side is said, the disc plays from its playlists, and the
@@ -133,7 +153,7 @@ fn a_probe_over_the_link_says_what_java_said() {
 fn java_that_cannot_start_over_the_link_is_said() {
     let Some(td) = disc_with("00000.jar", bdjo("t.TestXlet", &["hello world"])) else { return };
     let data = TempDir::new();
-    let r = Arc::new(RemoteJava::new(data.path(), Pair::new(data.path())).with_java("/no/such/java"));
+    let r = Arc::new(RemoteJava::new(data.path(), Pair::new(data.path(), "/no/such/java")));
     let mut s = open_session_with(fs_of(td.path()), false, Prefs { bdj: true, ..Prefs::default() }, Some(r)).expect("a session");
     let p = s.start(&Start::Disc);
     assert!(p.bdj.is_none(), "{p:?}");
@@ -151,7 +171,7 @@ fn remote_java_runs_a_title_over_the_link() {
     let Some(j) = java_for_test() else { return };
     let Some(td) = disc_with("00000.jar", bdjo("t.TestXlet", &["hello world"])) else { return };
     let data = TempDir::new();
-    let r = Arc::new(RemoteJava::new(data.path(), Pair::new(data.path())).with_java(&j.path.display().to_string()));
+    let r = Arc::new(RemoteJava::new(data.path(), Pair::new(data.path(), &j.path.display().to_string())));
     let mut s = open_session_with(fs_of(td.path()), false, Prefs { bdj: true, ..Prefs::default() }, Some(r)).expect("a session");
     let p = s.start(&Start::Disc);
     assert!(p.kind == "menu" && p.bdj.is_some(), "{p:?}");
@@ -186,8 +206,8 @@ fn the_session_goes_on_when_the_java_process_dies() {
     let Some(j) = java_for_test() else { return };
     let Some(td) = disc_with("00000.jar", bdjo("t.TestXlet", &["hello world"])) else { return };
     let data = TempDir::new();
-    let pair = Pair::new(data.path());
-    let r = Arc::new(RemoteJava::new(data.path(), pair.clone()).with_java(&j.path.display().to_string()));
+    let pair = Pair::new(data.path(), &j.path.display().to_string());
+    let r = Arc::new(RemoteJava::new(data.path(), pair.clone()));
     let mut s = open_session_with(fs_of(td.path()), false, Prefs { bdj: true, ..Prefs::default() }, Some(r)).expect("a session");
     let p = s.start(&Start::Disc);
     assert!(p.bdj.is_some(), "{p:?}");

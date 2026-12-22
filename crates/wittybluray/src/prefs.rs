@@ -2,7 +2,7 @@
 // Copyright (C) 2026 WittyWilla and contributors
 
 //! The module's settings (`settings.json`), as the disc sessions use them. The region, the age, the country, the
-//! three languages (a person's own: `x-witty-scope: person`), whether a disc's Java menus run and which Java,
+//! three languages (a person's own: `x-witty-scope: person`), whether a disc's Java menus run,
 //! and whether a libbluray is asked for a second opinion.
 //! Quality, maximum height, audio codec and the picture's shape are the host's transcoder's, and how a viewer
 //! likes to start a disc is the app's, not the module's.
@@ -29,8 +29,6 @@ pub struct Prefs {
     pub subtitle_language: String,
     /// Run a disc's Java menus.
     pub bdj: bool,
-    /// An administrator's own Java (a program, or a folder); empty is the one in the package.
-    pub java_path: String,
     /// Cheaper picture handling.
     pub low_power: bool,
     /// Ask libbluray for a second opinion (`libbluray`).
@@ -47,7 +45,6 @@ impl Default for Prefs {
             audio_language: String::new(),
             subtitle_language: String::new(),
             bdj: false,
-            java_path: String::new(),
             low_power: false,
             libbluray: false,
         }
@@ -66,11 +63,8 @@ pub fn region_register(letter: &str) -> i64 {
 /// The longest language code kept, in characters (`maxLength` of the three languages in `settings.json`).
 pub const MAX_LANGUAGE: usize = 8;
 
-/// The longest Java path kept, in characters (`maxLength` of `javaPath` in `settings.json`).
-pub const MAX_JAVA_PATH: usize = 1024;
-
 /// The settings as `settings.json` names them, before they are checked. A person's own map holds only the
-/// languages.
+/// languages. A name that is no longer a setting is passed over.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Stored {
@@ -81,7 +75,6 @@ struct Stored {
     audio_language: Option<String>,
     subtitle_language: Option<String>,
     bdj: bool,
-    java_path: String,
     low_power: bool,
     libbluray: bool,
 }
@@ -110,7 +103,6 @@ impl Stored {
             audio_language: language(person.audio_language, self.audio_language),
             subtitle_language: language(person.subtitle_language, self.subtitle_language),
             bdj: self.bdj,
-            java_path: text(&self.java_path, MAX_JAVA_PATH),
             low_power: self.low_power,
             libbluray: self.libbluray,
         }

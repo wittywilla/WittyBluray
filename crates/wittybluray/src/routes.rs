@@ -251,36 +251,23 @@ pub async fn do_labels<S: Server>(s: &S, id: &str, body: Labels) -> Result<Json<
 pub struct BdjStatus {
     /// The `bdj` setting is on.
     pub enabled: bool,
-    /// There is a Java: the package's own, or the one the `javaPath` setting names.
-    pub configured: bool,
-    /// Where it is.
-    pub java_path: String,
-    /// Its version, when it can run a disc's programs.
+    /// The version of the module's Java, when it can run a disc's programs.
     pub version: String,
     /// Why not, when there is no Java or it can't run them.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub error: String,
 }
 
-/// GET /bdj/status: whether Java menus are on, which Java would run them, and whether it can. Administrators only.
-pub async fn do_bdj_status<S: Server, J: crate::engine_glue::JavaCheck>(
-    s: &S,
-    j: &J,
-    enabled: bool,
-    java_path: &str,
-) -> Result<Json<BdjStatus>, Problem> {
+/// GET /bdj/status: whether Java menus are on, and whether the module's Java can run them. Where it is on the
+/// server's disk isn't told. Administrators only.
+pub async fn do_bdj_status<S: Server, J: crate::engine_glue::JavaCheck>(s: &S, j: &J, enabled: bool) -> Result<Json<BdjStatus>, Problem> {
     admin(s)?;
     let mut st = BdjStatus { enabled, ..Default::default() };
-    match j.check(java_path).await {
-        Ok((path, version)) => {
-            st.configured = true;
-            st.java_path = path;
-            st.version = version;
-        }
-        Err((path, why)) => {
-            st.configured = !path.is_empty();
-            st.java_path = path;
-            st.error = why;
+    // Trying Java means running it, and nothing runs while Java menus are off.
+    if enabled {
+        match j.check().await {
+            Ok(version) => st.version = version,
+            Err(why) => st.error = why,
         }
     }
     Ok(Json(st))
@@ -326,7 +313,7 @@ async fn get_libbluray(cx: Cx) -> Result<Json<SecondState>, Problem> {
 async fn get_bdj_status(cx: Cx) -> Result<Json<BdjStatus>, Problem> {
     let s = cx.host().get_settings().await?;
     let p = crate::prefs::Prefs::from_settings(&s);
-    do_bdj_status(&CxServer(&cx), &crate::engine_glue::RealJava, p.bdj, &p.java_path).await
+    do_bdj_status(&CxServer(&cx), &crate::engine_glue::RealJava, p.bdj).await
 }
 
 /// The routes of `api.json`.

@@ -464,33 +464,36 @@ async fn bodies_are_limited() {
 }
 
 /// Java, as the administrator's page asks of it.
-struct FakeJava(Result<(String, String), (String, String)>);
+struct FakeJava(Result<String, String>);
 
 impl engine_glue::JavaCheck for FakeJava {
-    async fn check(&self, _: &str) -> Result<(String, String), (String, String)> {
+    async fn check(&self) -> Result<String, String> {
         self.0.clone()
     }
 }
 
 #[tokio::test]
 async fn bdj_status_is_for_administrators() {
-    let found = FakeJava(Ok(("/usr/bin/java".into(), "17.0.2".into())));
-    assert_eq!(routes::do_bdj_status(&Fake::as_person("2", false), &found, true, "").await.unwrap_err().status, 403);
-    assert_eq!(routes::do_bdj_status(&Fake::default(), &found, true, "").await.unwrap_err().status, 401);
-    let st = routes::do_bdj_status(&Fake::as_person("1", true), &found, true, "").await.unwrap().0;
-    assert_eq!(
-        serde_json::to_value(&st).unwrap(),
-        json!({"enabled": true, "configured": true, "javaPath": "/usr/bin/java", "version": "17.0.2"})
-    );
-    let missing = FakeJava(Err((String::new(), "no Java found".into())));
-    let st = routes::do_bdj_status(&Fake::as_person("1", true), &missing, false, "").await.unwrap().0;
-    assert_eq!(
-        serde_json::to_value(&st).unwrap(),
-        json!({"enabled": false, "configured": false, "javaPath": "", "version": "", "error": "no Java found"})
-    );
-    let cant = FakeJava(Err(("/x/java".into(), "this Java cannot run BD-J".into())));
-    let st = routes::do_bdj_status(&Fake::as_person("1", true), &cant, true, "/x/java").await.unwrap().0;
-    assert!(st.configured && st.version.is_empty() && st.error.contains("cannot run"));
+    let found = FakeJava(Ok("17.0.2".into()));
+    assert_eq!(routes::do_bdj_status(&Fake::as_person("2", false), &found, true).await.unwrap_err().status, 403);
+    assert_eq!(routes::do_bdj_status(&Fake::default(), &found, true).await.unwrap_err().status, 401);
+    let st = routes::do_bdj_status(&Fake::as_person("1", true), &found, true).await.unwrap().0;
+    assert_eq!(serde_json::to_value(&st).unwrap(), json!({"enabled": true, "version": "17.0.2"}));
+    let missing = FakeJava(Err("no Java found".into()));
+    let st = routes::do_bdj_status(&Fake::as_person("1", true), &missing, true).await.unwrap().0;
+    assert_eq!(serde_json::to_value(&st).unwrap(), json!({"enabled": true, "version": "", "error": "no Java found"}));
+    // While Java menus are off nothing is tried.
+    let st = routes::do_bdj_status(&Fake::as_person("1", true), &found, false).await.unwrap().0;
+    assert_eq!(serde_json::to_value(&st).unwrap(), json!({"enabled": false, "version": ""}));
+}
+
+/// What is wrong with Java is said without where things are on the server's disk.
+#[test]
+fn the_java_status_names_no_place_on_the_disk() {
+    let why = "this Java cannot run BD-J (1): /srv/m/java/bin/java read /srv/m/java/lib/x and /srv/data/bdj/wittybluray-bdj.jar";
+    let said = engine_glue::without_places(why, "/srv/m/java/bin/java", "/srv/data");
+    assert_eq!(said, "this Java cannot run BD-J (1): Java read Java's folder/lib/x and the data folder/bdj/wittybluray-bdj.jar");
+    assert_eq!(engine_glue::without_places("no Java found", "", ""), "no Java found");
 }
 
 #[tokio::test]
@@ -636,20 +639,12 @@ fn settings_are_read_in_range() {
     let none = BTreeMap::new();
     assert_eq!(Prefs::from_values(&none, &none), Prefs::default());
     let p = Prefs::from_values(
-        &vals(&[
-            ("region", json!("B")),
-            ("age", json!(300)),
-            ("country", json!("de")),
-            ("bdj", json!(true)),
-            ("javaPath", json!("  /opt/java ")),
-            ("lowPower", json!(true)),
-        ]),
+        &vals(&[("region", json!("B")), ("age", json!(300)), ("country", json!("de")), ("bdj", json!(true)), ("lowPower", json!(true))]),
         &vals(&[("menuLanguage", json!("")), ("audioLanguage", json!(" fr ")), ("subtitleLanguage", json!("ger"))]),
     );
     assert_eq!((p.region, p.age, p.country.as_str()), (2, 0, "DE"));
     assert_eq!((p.menu_language.as_str(), p.audio_language.as_str(), p.subtitle_language.as_str()), ("", "fr", "ger"));
     assert!(p.bdj && p.low_power);
-    assert_eq!(p.java_path, "/opt/java");
     assert_eq!(Prefs::from_values(&vals(&[("country", json!("Germany"))]), &none).country, "");
     assert_eq!(Prefs::from_values(&vals(&[("age", json!(18))]), &none).age, 18);
     // A person's own choice beats the module's value; without one, the module's is used.
@@ -657,6 +652,16 @@ fn settings_are_read_in_range() {
     assert_eq!((p.audio_language.as_str(), p.subtitle_language.as_str()), ("en", "nl"));
     let long = "x".repeat(40);
     assert_eq!(Prefs::from_values(&vals(&[("menuLanguage", json!(long))]), &none).menu_language.len(), crate::prefs::MAX_LANGUAGE);
+}
+
+/// `javaPath` was a setting once. One that is still saved is passed over, whatever it holds, and the rest is read.
+#[test]
+fn a_saved_java_path_is_ignored() {
+    let none = BTreeMap::new();
+    for old in [json!("/opt/java"), json!(""), json!(null), json!(7), json!({"a": 1})] {
+        let p = Prefs::from_values(&vals(&[("javaPath", old), ("bdj", json!(true)), ("region", json!("B"))]), &none);
+        assert_eq!(p, Prefs { bdj: true, region: 2, ..Default::default() });
+    }
 }
 
 #[test]
@@ -1208,6 +1213,34 @@ mod disc_check {
         assert_eq!(r.fix.as_deref(), Some("Use a clear copy."));
     }
 
+    #[tokio::test]
+    async fn the_library_check_takes_every_page_of_both_kinds() {
+        let page = |kind: &'static str, cursor: Option<String>| async move {
+            let at: usize = cursor.map_or(0, |c| c.parse().unwrap());
+            let item = |i: usize| Item { id: format!("{kind}-{i}"), kind: kind.into(), ..Default::default() };
+            Ok(((at..at + 2).map(item).collect(), (at < 40).then(|| (at + 2).to_string())))
+        };
+        let all = crate::check::every_disc(page).await.unwrap();
+        assert_eq!(all.len(), 84);
+        assert_eq!(all.iter().map(|i| &i.id).collect::<std::collections::BTreeSet<_>>().len(), 84);
+        let broken = |_: &'static str, _: Option<String>| async { Err(Problem::new(503, "X", "t", "gone")) };
+        assert_eq!(crate::check::every_disc(broken).await.unwrap_err().status, 503);
+    }
+
+    /// A check whose request goes away stops instead of reading the rest of the disc.
+    #[tokio::test]
+    async fn a_check_stops_when_its_request_goes_away() {
+        use witty_bluray::diagnose::{Collector, Job};
+        let job = Arc::new(Collector::default());
+        let j = job.clone();
+        let asked = async move {
+            let _stop = crate::check::StopOnDrop(move || j.stop());
+            std::future::pending::<()>().await;
+        };
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(10), asked).await.is_err());
+        assert!(job.stopped());
+    }
+
     #[test]
     fn a_real_disc_is_checked_through_its_files() {
         let (s, _) = synth::small_disc(5);
@@ -1644,7 +1677,6 @@ fn settings_file_has_the_blu_ray_settings_and_defaults() {
         ("menuLanguage", json!("")),
         ("lowPower", json!(false)),
         ("bdj", json!(false)),
-        ("javaPath", json!("")),
     ] {
         assert_eq!(p[k]["default"], d, "{k}");
     }
@@ -1654,7 +1686,9 @@ fn settings_file_has_the_blu_ray_settings_and_defaults() {
     for k in ["audioLanguage", "subtitleLanguage", "menuLanguage"] {
         assert_eq!(p[k]["maxLength"], crate::prefs::MAX_LANGUAGE, "{k}");
     }
-    assert_eq!(p["javaPath"]["maxLength"], crate::prefs::MAX_JAVA_PATH);
+    // No setting names a program or a library for the server to run.
+    let names: Vec<&String> = p.as_object().unwrap().keys().collect();
+    assert!(!names.iter().any(|n| n.to_lowercase().contains("path")), "{names:?}");
     // With nothing set, the session has region A (register 1) and no Java.
     let none = BTreeMap::new();
     let s = Prefs::from_values(&none, &none).session();

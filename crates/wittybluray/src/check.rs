@@ -48,8 +48,8 @@ pub fn playing(line: &Line, data: &serde_json::Value) {
 /// Where the damage scan starts on the progress bar when the crawl comes before it.
 pub const DAMAGE_AFTER_CRAWL: f64 = 0.6;
 
-/// How many of the library's discs the host's `disc` check looks at.
-pub const MOST_DISCS: usize = 20;
+/// How many items one call for the library's Blu-rays asks for; the check goes on page after page to the end.
+const PAGE: i64 = 200;
 /// Where the long part of a check starts on the progress bar, when the crawl is asked for.
 pub const CRAWL_FROM: f64 = 0.25;
 
@@ -105,22 +105,38 @@ pub struct Real<'a>(pub &'a Cx);
 
 /// Checks a disc's files (blocking), reporting to the job. With `damage`, every sector is read last, from
 /// `damage_from` on the progress bar, resting as `rest` says.
+#[cfg(test)]
 pub fn check_fs(
     fs: Arc<dyn witty_disc_fs::DiscFs>,
     o: &DiscOptions,
     damage: Option<(f64, &dyn Rest)>,
     progress: impl Fn(f64, &str) + Send + Sync + 'static,
 ) -> CheckAnswer {
-    let job = Collector::with_progress(progress);
-    let out = diagnose::check(&job, fs.clone(), o);
+    check_job(&Collector::with_progress(progress), fs, o, damage)
+}
+
+/// Checks a disc's files (blocking) with a job of the caller's, who can stop it. With `damage`, every sector is read
+/// last, from the place given on the progress bar, resting as the line says.
+pub fn check_job(job: &Collector, fs: Arc<dyn witty_disc_fs::DiscFs>, o: &DiscOptions, damage: Option<(f64, &dyn Rest)>) -> CheckAnswer {
+    let out = diagnose::check(job, fs.clone(), o);
     if let Some((from, rest)) = damage
-        && !diagnose::Job::stopped(&job)
+        && !diagnose::Job::stopped(job)
     {
         let o = DamageOptions { from, where_fn: Some(&out.where_fn), scrambled: out.scrambled, formats: vec![Box::new(M2ts::new())] };
-        witty_disc_check::scan_damage(&Shared(&job), rest, fs.as_ref(), o);
+        witty_disc_check::scan_damage(&Shared(job), rest, fs.as_ref(), o);
     }
     let findings = job.findings();
     CheckAnswer { ok: is_ok(&findings), scrambled: out.scrambled, label: job.label(), findings }
+}
+
+/// Stops a check when the request that asked for it goes away: cancelled by the host or the administrator, or
+/// closed by the browser.
+pub(crate) struct StopOnDrop<F: Fn()>(pub(crate) F);
+
+impl<F: Fn()> Drop for StopOnDrop<F> {
+    fn drop(&mut self) {
+        (self.0)();
+    }
 }
 
 /// The shared scan's reports, told to this check's job.
@@ -177,14 +193,25 @@ impl Checks for Real<'_> {
         let cx = self.0.clone();
         let rt = tokio::runtime::Handle::current();
         let it = item.clone();
-        // The Java menus are on, and which Java, are the administrator's settings.
-        // So is libbluray's second opinion.
+        // Whether the Java menus are on is the administrator's setting, and so is libbluray's second opinion.
         let mut second = false;
         if let Ok(s) = host.get_settings().await {
             let p = Prefs::from_settings(&s);
-            (o.bdj, o.java, second) = (p.bdj, p.java_path, p.libbluray);
+            (o.bdj, second) = (p.bdj, p.libbluray);
         }
         let from = bar(&mut o, damage);
+        let told = rt.clone();
+        let job = Arc::new(Collector::with_progress(move |done, note| {
+            if let Some(run) = &run {
+                let r = witty::module::JobRun { run: run.clone(), ..Default::default() };
+                // A progress report that can't be made doesn't stop the check.
+                let _ = told.block_on(cx.progress(&r, done, note));
+            }
+        }));
+        let _stop = StopOnDrop({
+            let job = job.clone();
+            move || job.stop()
+        });
         tokio::task::spawn_blocking(move || {
             let why_not = if second {
                 match libbluray_reading(reader::open_item(&host, &rt, &it).map_err(unreadable)?) {
@@ -198,14 +225,7 @@ impl Checks for Real<'_> {
                 None
             };
             let fs: Arc<dyn witty_disc_fs::DiscFs> = Arc::from(reader::open_item(&host, &rt, &it).map_err(unreadable)?);
-            let progress = move |done: f64, note: &str| {
-                if let Some(run) = &run {
-                    let r = witty::module::JobRun { run: run.clone(), ..Default::default() };
-                    // A progress report that can't be made doesn't stop the check.
-                    let _ = rt.block_on(cx.progress(&r, done, note));
-                }
-            };
-            let mut answer = check_fs(fs, &o, damage.then_some((from, &LINE as &dyn Rest)), progress);
+            let mut answer = check_job(&job, fs, &o, damage.then_some((from, &LINE as &dyn Rest)));
             if let Some(why) = why_not {
                 answer.findings.push(not_compared(&why));
             }
@@ -216,18 +236,34 @@ impl Checks for Real<'_> {
     }
 
     async fn discs(&self) -> Result<Vec<Item>, Problem> {
-        let mut out = Vec::new();
-        for kind in ["bluray-iso", "bluray-folder"] {
-            let page = self
-                .0
-                .host()
-                .list_items(&witty::host::ListItemsParams { kind: Some(kind.into()), limit: Some(MOST_DISCS as i64), ..Default::default() })
-                .await?;
-            out.extend(page.items.into_iter().filter(crate::routes::is_bluray));
-        }
-        out.truncate(MOST_DISCS);
-        Ok(out)
+        every_disc(|kind, cursor| async move {
+            let p = witty::host::ListItemsParams { kind: Some(kind.into()), limit: Some(PAGE), cursor, ..Default::default() };
+            let page = self.0.host().list_items(&p).await?;
+            Ok((page.items, page.next))
+        })
+        .await
     }
+}
+
+/// Every Blu-ray `page` gives, by kind of item and page by page. `page` takes the kind and where to go on, and
+/// says where the next page starts, or `None` at the end.
+pub async fn every_disc<P>(page: impl Fn(&'static str, Option<String>) -> P) -> Result<Vec<Item>, Problem>
+where
+    P: Future<Output = Result<(Vec<Item>, Option<String>), Problem>>,
+{
+    let mut all = Vec::new();
+    for kind in ["bluray-iso", "bluray-folder"] {
+        let mut cursor = None;
+        loop {
+            let (items, next) = page(kind, cursor).await?;
+            all.extend(items.into_iter().filter(crate::routes::is_bluray));
+            if next.is_none() {
+                break;
+            }
+            cursor = next;
+        }
+    }
+    Ok(all)
 }
 
 /// libbluray's reading of a disc for the check (blocking). An encrypted disc, or one with an AACS or BD+
@@ -382,11 +418,11 @@ pub fn engine(mut o: DiscOptions, damage: bool, second: bool) -> Engine<'static>
 pub(crate) async fn run_diagnose(cx: Cx, req: DiagnoseRequest) -> Result<DiagnoseReport, Problem> {
     let damage = module::chosen(&req, "damage", true);
     let mut o = DiscOptions { crawl: module::chosen(&req, "crawl", false), ..Default::default() };
-    // The Java menus, which Java, and libbluray's second opinion are the administrator's settings.
+    // The Java menus and libbluray's second opinion are the administrator's settings.
     let mut second = false;
     if let Ok(s) = cx.host_as_module().get_settings().await {
         let p = Prefs::from_settings(&s);
-        (o.bdj, o.java, second) = (p.bdj, p.java_path, p.libbluray);
+        (o.bdj, second) = (p.bdj, p.libbluray);
     }
     let d = Diagnose { want: DiscKind::Bluray, damage, engine: Some(engine(o, damage, second)), no_turn };
     module::diagnose(&cx, &LINE, &req, d).await

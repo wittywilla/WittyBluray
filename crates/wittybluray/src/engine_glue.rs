@@ -456,15 +456,15 @@ pub fn kit_of(d: &Disc, rank: &Rank) -> PageKit {
 /// says why it can't.
 pub type Asker = dyn Fn(&Disc) -> Result<witty_bluray::heuristics::SecondOpinion, String> + Sync;
 
-/// What the engine says of an opened disc: the ranking and the page's parts. An encrypted disc is still read
-/// for its structure (playlists and clip information are never encrypted, and reading them decrypts nothing),
-/// but nothing of it plays, so it has no page. With `second`, a libbluray's second opinion is asked for and
-/// weighed in the ranking.
 /// Whether a disc's sampled video looks encrypted, before it is opened.
 pub fn scrambled_fs(fs: &dyn DiscFs) -> bool {
     scrambled(fs)
 }
 
+/// What the engine says of an opened disc: the ranking and the page's parts. An encrypted disc is still read
+/// for its structure (playlists and clip information are never encrypted, and reading them decrypts nothing),
+/// but nothing of it plays, so it has no page. With `second`, a libbluray's second opinion is asked for and
+/// weighed in the ranking.
 pub fn analyze(fs: Box<dyn DiscFs>, title: &str, second: Option<&Asker>) -> Result<DiscInfo, witty_bluray::Error> {
     let looks = scrambled(fs.as_ref());
     let d = open_fs(fs)?;
@@ -534,16 +534,10 @@ pub fn disc_routes() -> witty::web::Router {
     witty_disc_routes::routes(disc_config())
 }
 
-/// The Java program the settings name, as the last session's preferences said (the opener has only the
-/// preferences, and these have no place for it).
-static JAVA_PATH: Mutex<String> = Mutex::new(String::new());
-
 /// The module's settings as a session's preferences (the viewer's own choices of language and screen are laid
-/// over them by the routes). It also notes which Java to run, for the opener.
+/// over them by the routes).
 pub fn session_prefs(s: &witty::host::Settings) -> witty_disc_session::Prefs {
-    let p = crate::prefs::Prefs::from_settings(s);
-    *JAVA_PATH.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = p.java_path.clone();
-    p.session()
+    crate::prefs::Prefs::from_settings(s).session()
 }
 
 /// Opens a disc: with its Java programs running when the `bdj` setting is on, else from its playlists.
@@ -555,8 +549,7 @@ pub fn session_opener() -> witty_disc_session::Opener {
         if prefs.bdj
             && let Some(dir) = witty::data()
         {
-            let path = JAVA_PATH.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-            let launcher = witty_bluray::bdj::RemoteJava::new(dir, Arc::new(crate::java_link::SocketLink)).with_java(&path);
+            let launcher = witty_bluray::bdj::RemoteJava::new(dir, Arc::new(crate::java_link::SocketLink));
             return opener_with_java(Arc::new(launcher))(fs, drive, prefs);
         }
         plain(fs, drive, prefs)
@@ -663,44 +656,53 @@ impl witty_disc_routes::Streamer for HostStream {
     }
 }
 
-/// Finds out whether a Java can run a disc's programs.
+/// Finds out whether the module's Java can run a disc's programs.
 pub trait JavaCheck: Send + Sync {
-    /// The Java the setting names (empty: the package's own): where it is and its version, or where it is
-    /// (empty when none was found) and why it can't be used.
-    fn check(&self, java_path: &str) -> impl Future<Output = Result<(String, String), (String, String)>> + Send;
+    /// Its version, or why it can't be used.
+    fn check(&self) -> impl Future<Output = Result<String, String>> + Send;
 }
 
-/// The Java that would run. What it said is believed for five minutes: probing starts a program.
+/// The Java that would run: the package's. What it said is believed for five minutes: probing starts a program.
 pub struct RealJava;
 
-type JavaAnswer = Result<(String, String), (String, String)>;
-static JAVA_SAID: LazyLock<Mutex<Option<(Instant, String, JavaAnswer)>>> = LazyLock::new(|| Mutex::new(None));
+type JavaAnswer = Result<String, String>;
+static JAVA_SAID: LazyLock<Mutex<Option<(Instant, JavaAnswer)>>> = LazyLock::new(|| Mutex::new(None));
+
+/// What was wrong, without where Java or the module's data folder is on the server's disk.
+pub fn without_places(why: &str, java: &str, data: &str) -> String {
+    let mut out = why.to_owned();
+    // The program's folder too: Java names its own files in what it prints.
+    let home = std::path::Path::new(java).parent().and_then(|p| p.parent()).map(|p| p.display().to_string()).unwrap_or_default();
+    for (place, name) in [(java, "Java"), (home.as_str(), "Java's folder"), (data, "the data folder")] {
+        if place.len() > 1 {
+            out = out.replace(place, name);
+        }
+    }
+    out
+}
 
 impl JavaCheck for RealJava {
-    async fn check(&self, java_path: &str) -> Result<(String, String), (String, String)> {
-        let explicit = java_path.to_owned();
-        if let Some((at, for_path, said)) = JAVA_SAID.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref()
-            && *for_path == explicit
+    async fn check(&self) -> JavaAnswer {
+        if let Some((at, said)) = JAVA_SAID.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref()
             && at.elapsed() < Duration::from_secs(5 * 60)
         {
             return said.clone();
         }
-        let again = explicit.clone();
         // Java is tried where it would run: in the `bdj` process.
         let said = tokio::task::spawn_blocking(move || {
             let Some(dir) = witty::data() else {
-                return Err((String::new(), "The module has no data folder to try Java in.".to_owned()));
+                return Err("The module has no data folder to try Java in.".to_owned());
             };
-            let remote = witty_bluray::bdj::RemoteJava::new(dir, Arc::new(crate::java_link::SocketLink)).with_java(&explicit);
-            match remote.probe() {
-                Ok(p) if p.cant_run.is_empty() => Ok((p.path, p.version)),
-                Ok(p) => Err((p.path, p.cant_run)),
-                Err(e) => Err((String::new(), e)),
+            let data = dir.display().to_string();
+            match witty_bluray::bdj::RemoteJava::new(dir, Arc::new(crate::java_link::SocketLink)).probe() {
+                Ok(p) if p.cant_run.is_empty() => Ok(p.version),
+                Ok(p) => Err(without_places(&p.cant_run, &p.path, &data)),
+                Err(e) => Err(without_places(&e, "", &data)),
             }
         })
         .await
-        .unwrap_or_else(|e| Err((String::new(), format!("Java couldn't be tried: {e}"))));
-        *JAVA_SAID.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((Instant::now(), again, said.clone()));
+        .unwrap_or_else(|e| Err(format!("Java couldn't be tried: {e}")));
+        *JAVA_SAID.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((Instant::now(), said.clone()));
         said
     }
 }

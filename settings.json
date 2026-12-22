@@ -9,13 +9,6 @@
       "description": "Run the Java programs some Blu-rays use for their menus. The Java they need comes with the module. Off: those discs play from their playlists.",
       "default": false
     },
-    "javaPath": {
-      "type": "string",
-      "title": "Your own Java",
-      "description": "Run Java menus on this Java (8 or newer) instead of the one that comes with the module: the program, or its folder. Empty: the module's own.",
-      "default": "",
-      "maxLength": 1024
-    },
     "region": {
       "type": "string",
       "title": "Region",

@@ -34,7 +34,7 @@ pub struct JavaProbe {
 /// is given to write to.
 #[derive(Debug, Clone)]
 pub struct LocalJava {
-    /// The owner's own Java; empty is the one that comes with the program ([`super::bundled_java`]).
+    /// The Java to run; empty is the one that comes with the program ([`super::bundled_java`]).
     pub java: String,
     /// The folder this may write to.
     pub data_dir: PathBuf,

@@ -934,7 +934,7 @@ fn bdj_report(job: &dyn Job, d: &Disc, o: &DiscOptions) {
                 "BD-J is on, but there is no Java",
                 "Without Java the disc plays from its playlists, without its Java menus.",
             )
-            .fix("Java comes with the program. If you named a Java of your own under Settings, Playback & discs, correct or empty that setting; otherwise install the program again."),
+            .fix("Java comes with the program: install the program again."),
         );
     } else {
         job.add(Finding::new(
@@ -996,7 +996,7 @@ fn libbluray_cross_check(job: &dyn Job, d: &Disc, info: &crate::libbluray::Info)
             Severity::Ok,
             "libbluray reads the playlists the same way",
             format!(
-                "libbluray {version} is installed on this machine. Its list of playlists, their lengths, chapters and angles, and the feature it would pick all match WittyBluray's."
+                "libbluray {version}, which comes with this program, was asked too. Its list of playlists, their lengths, chapters and angles, and the feature it would pick all match WittyBluray's."
             ),
         ));
         return;
@@ -1008,7 +1008,7 @@ fn libbluray_cross_check(job: &dyn Job, d: &Disc, info: &crate::libbluray::Info)
             Severity::Info,
             "libbluray reads some of this disc differently",
             format!(
-                "libbluray {version} is installed on this machine, and these are where its reading of the disc's navigation differs from WittyBluray's. WittyBluray's answer is the one used. libbluray picks the feature by length and drops playlists it finds unusable, so differences are expected on discs with decoys."
+                "libbluray {version}, which comes with this program, was asked too, and these are where its reading of the disc's navigation differs from WittyBluray's. WittyBluray's answer is the one used. libbluray picks the feature by length and drops playlists it finds unusable, so differences are expected on discs with decoys."
             ),
         )
         .details(list)
