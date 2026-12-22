@@ -75,6 +75,30 @@ fn probe() {
     assert!(!v.is_empty());
 }
 
+/// The options start with one that hides any this Java doesn't know. A limit on memory that a newer Java dropped
+/// would then be gone without a word, so here they are tried without it.
+#[test]
+fn this_java_knows_every_limit_it_is_given() {
+    let Some(j) = java_for_test() else { return };
+    let args = crate::bdj::jvm_args(std::path::Path::new("none.jar"));
+    let (first, rest) = args.split_first().unwrap();
+    assert_eq!(first, "-XX:+IgnoreUnrecognizedVMOptions");
+    let out = std::process::Command::new(&j.path).args(rest).args(["-XX:+PrintFlagsFinal", "-version"]).output().unwrap();
+    let (said, flags) = (String::from_utf8_lossy(&out.stderr), String::from_utf8_lossy(&out.stdout));
+    assert!(out.status.success(), "{said}");
+    assert!(!said.contains("removed") && !said.contains("Ignoring option"), "{said}");
+    for (flag, bytes) in [
+        ("MaxHeapSize", 192u64 << 20),
+        ("MaxDirectMemorySize", 32 << 20),
+        ("MaxMetaspaceSize", 96 << 20),
+        ("CompressedClassSpaceSize", 64 << 20),
+        ("ReservedCodeCacheSize", 32 << 20),
+    ] {
+        let line = flags.lines().find(|l| l.split_whitespace().nth(1) == Some(flag)).unwrap_or_else(|| panic!("no {flag}"));
+        assert_eq!(line.split_whitespace().nth(3), Some(bytes.to_string().as_str()), "{line}");
+    }
+}
+
 /// A disc and the folder that holds it.
 pub(super) struct TestDisc {
     pub disc: Disc,

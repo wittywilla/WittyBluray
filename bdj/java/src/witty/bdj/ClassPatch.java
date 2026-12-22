@@ -12,12 +12,14 @@ import java.util.Map;
  * Rewrites a disc's class file before it is defined: names in the constant pool
  * that have a checked replacement are renamed, and the few virtual calls whose
  * result would escape the sandbox become static calls into witty.shim.Patch.
+ * A method a disc may not call gets a name no class has, so calling it fails.
  * Stack layout and code length do not change, so the rest of the file stands.
  */
 final class ClassPatch {
     private ClassPatch() {}
 
     private static final String PATCH = "witty/shim/Patch";
+    private static final String REFUSED = "notForDiscApplications";
     /** owner.name+descriptor (after renaming); owner "*" = any. */
     private static final Map<String, String> CALLS = new HashMap<String, String>();
     static {
@@ -91,21 +93,35 @@ final class ClassPatch {
             renamed[i] = r;
         }
 
-        // Find the calls to replace, and add what their replacements need.
+        // Find the calls to replace or refuse, and add what their replacements need.
         ByteArrayOutputStream extra = new ByteArrayOutputStream();
         int next = count;
         Map<Integer, Integer> replace = new HashMap<Integer, Integer>();
-        int patchClass = 0, patchName = 0;
+        int patchClass = 0, patchName = 0, refusedName = 0;
+        int[] refused = new int[count]; // the name and type a refused method gets instead
         try {
             DataOutputStream ex = new DataOutputStream(extra);
             for (int i = 1; i < count; i++) {
-                if (tag[i] != 10) continue;
+                if (tag[i] != 10 && tag[i] != 11) continue;
                 String owner = renamed[u2(c, at[u2(c, at[i] + 1)] + 1)];
                 int nt = u2(c, at[i] + 3);
                 String name = renamed[u2(c, at[nt] + 1)], desc = renamed[u2(c, at[nt] + 3)];
                 String to = CALLS.get(owner + "." + name + desc);
                 if (to == null) to = CALLS.get("*." + name + desc);
-                if (to == null) continue;
+                if (tag[i] == 11) to = null;
+                if (to == null) {
+                    if (!Sandbox.refusedCall(owner, name, desc)) continue;
+                    if (refusedName == 0) {
+                        ex.writeByte(1);
+                        ex.writeUTF(REFUSED);
+                        refusedName = next++;
+                    }
+                    ex.writeByte(12);
+                    ex.writeShort(refusedName);
+                    ex.writeShort(u2(c, at[nt] + 3));
+                    refused[i] = next++;
+                    continue;
+                }
                 if (patchClass == 0) {
                     ex.writeByte(1);
                     ex.writeUTF(PATCH);
@@ -134,6 +150,8 @@ final class ClassPatch {
             throw new IllegalStateException(e);
         }
 
+        // The pool's size is two bytes in the file: one that wrapped round would be read as another class.
+        if (next > 65535) throw new IllegalArgumentException("too many constants");
         byte[] rest = new byte[c.length - poolEnd];
         System.arraycopy(c, poolEnd, rest, 0, rest.length);
         if (!replace.isEmpty()) patchCode(rest, utf, replace);
@@ -153,6 +171,11 @@ final class ClassPatch {
                     } else {
                         o.writeUTF(renamed[i]);
                     }
+                    continue;
+                }
+                if (refused[i] != 0) {
+                    o.write(c, at[i], 3);
+                    o.writeShort(refused[i]);
                     continue;
                 }
                 int end = i + 1 < count ? nextAt(at, tag, i, poolEnd) : poolEnd;

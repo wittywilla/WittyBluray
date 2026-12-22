@@ -31,7 +31,7 @@ Measured on 2026-12-17, macOS arm64; debug and release builds count the same byt
 ## Build facts
 
 - `witty` (WittyModule) is pinned at rev `34772969b8f5627f186ce9a20e5abcaf39593c90`, spelled in full. `witty-disc-routes` (WittyDisc) is pinned at rev `30ae828c`, and must be built on the same `witty` crate so `Cx` and the routes are one type.
-- Java comes in the package: `bundled/<platform>/java`, a `jlink` runtime of Eclipse Temurin's OpenJDK 21 with `java.base`, `java.desktop`, `java.rmi`, `java.xml` and `jdk.charsets`. `scripts/java-runtime.sh` makes it from the builds and checksums in `scripts/java-runtime.lock`; `build.bdj` in `witty.json` runs `scripts/build-bdj.sh` before the `bdj` program is built. The repository keeps only each folder's `NOTICE.txt`.
+- Java comes in the package: `bundled/<platform>/java`, a `jlink` runtime of Eclipse Temurin's OpenJDK 25 (21 on Windows on Arm, which has no 25) with `java.base`, `java.desktop`, `java.rmi`, `java.xml` and `jdk.charsets`. `scripts/java-runtime.sh` makes it from the builds and checksums in `scripts/java-runtime.lock`; `build.bdj` in `witty.json` runs `scripts/build-bdj.sh` before the `bdj` program is built. The repository keeps only each folder's `NOTICE.txt`.
 - Linux runtime: four font files and `lib/fontconfig.properties`, read only when fontconfig finds nothing.
 - Java is confined by namespaces on Linux (`bdj/confine.rs`); where unprivileged user namespaces are refused, it runs in its own process group with a minimal environment and limits watched from outside.
 - Libbluray is compiled from source in `wittybluray-libbluray`, so the decryption loaders, the Java host and the shared-library loader are left out.
@@ -40,6 +40,8 @@ Measured on 2026-12-17, macOS arm64; debug and release builds count the same byt
 ## Gaps
 
 - **The bundled Java has not been run yet.** The runtime script, `build-bdj.sh`, the font fallback and a package made with them are written; no package has been built or tried.
+- **Before any release, `tests::attack::sandbox_holds` must pass on the bundled Java of every platform** (25; 21 on Windows on Arm), run with `WMS_REQUIRE_JAVA=1` so it can't skip, with `tests::bdj::this_java_knows_every_limit_it_is_given`. The box round a disc's Java rests on no security manager and no policy file, which Java 24 dropped: it is `Sandbox.java`'s list, `ClassPatch.java`, `NoNetwork.java` and, outside Java, `confine.rs` and `limits.rs`. The list allows whole classes, and `Sandbox.refusedCall` single methods of them not. Read what the allowed classes gained each time the bundled Java moves on.
+- **`bdj/runtime.jar` and `bdj/testdata/attack.jar` are built, not written:** after any change in `bdj/java` run `JDK=<folder> sh bdj/java/build.sh` (a JDK 21 or newer) and commit them with it.
 - **Linux namespaces for Java (BLU-046):** the tests (`tests::confine`) run only on Linux and skip where unprivileged user namespaces are refused. Not yet seen run un-skipped. Linux limits (`/proc`) are covered by parser tests only.
 - **Picture in picture** stays in the place it has when the stream starts: the host takes one place, so a disc that moves its picture in the middle of a scene is followed at the next jump only. A picture with see-through parts (luma key) is shown as a rectangle, and picture-in-picture subtitles are not shown. The 2D view of a 3D disc plays.
 

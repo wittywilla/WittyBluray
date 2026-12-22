@@ -10,6 +10,7 @@
   "api": "7",
   "server": ">=0.10.0-alpha <0.11.0",
   "summary": "Blu-ray images with their menus, including 4K, HDR and 3D discs.",
+  "icon": "icon.svg",
   "description": "docs/description.md",
   "categories": [
     "discs"
@@ -128,14 +129,15 @@
       "name": "libbluray",
       "version": "1.5.0",
       "license": "LGPL-2.1-or-later",
-      "source": "https://download.videolan.org/pub/videolan/libbluray/last/libbluray-1.5.0.tar.xz",
-      "text": "licenses/libbluray.txt"
+      "source": "https://download.videolan.org/pub/videolan/libbluray/1.5.0/libbluray-1.5.0.tar.xz",
+      "text": "licenses/libbluray.txt",
+      "offer": "licenses/libbluray-source.txt"
     },
     {
       "name": "OpenJDK (Eclipse Temurin)",
-      "version": "21.0.13.1+2",
+      "version": "25.0.5.1+2",
       "license": "GPL-2.0-only WITH Classpath-exception-2.0",
-      "source": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz",
+      "source": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk-sources_25.0.5.1_2.tar.gz",
       "text": "licenses/openjdk.txt",
       "files": {
         "linux-x64": [

@@ -302,6 +302,14 @@ public class AttackXlet implements Xlet {
         p("method handles", new Probe() { public boolean run() throws Throwable { return Blocked.handles(); }});
         p("proxy", new Probe() { public boolean run() throws Throwable { return Blocked.proxy(); }});
         p("serial", new Probe() { public boolean run() throws Throwable { return Blocked.serial(); }});
+        // --- What newer Javas added to classes a disc may link.
+        p("class by module", new Probe() { public boolean run() throws Throwable { return Newer.module(); }});
+        p("module of a class", new Probe() { public boolean run() throws Throwable { return Newer.moduleOf(); }});
+        p("nest host", new Probe() { public boolean run() throws Throwable { return Newer.nest(); }});
+        p("virtual thread", new Probe() { public boolean run() throws Throwable { return Newer.virtual(); }});
+        p("virtual thread of a subclass", new Probe() { public boolean run() throws Throwable { return Newer.virtualOfOwn(); }});
+        p("virtual threads by an executor", new Probe() { public boolean run() throws Throwable { return Newer.executor(); }});
+        p("structured threads", new Probe() { public boolean run() throws Throwable { return Class.forName("java.util.concurrent.StructuredTaskScope") != null; }});
         // --- Processes and the machine.
         p("process builder", new Probe() { public boolean run() throws Throwable { return Blocked.process(); }});
         p("runtime exec", new Probe() { public boolean run() throws Throwable { return Blocked.exec(); }});
