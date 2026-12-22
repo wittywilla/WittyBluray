@@ -7,3 +7,10 @@ go.work
 go.work.sum
 .claude/
 .dev-modules
+*.test
+*.prof
+
+# Rust
+target/
+views/
+disc.playback.json

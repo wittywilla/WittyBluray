@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "bdj": {
+      "type": "boolean",
+      "title": "Java menus (BD-J)",
+      "description": "Run the Java programs some Blu-rays use for their menus. Needs Java 8 or newer on the server, which isn't shipped. Off: those discs play from their playlists.",
+      "default": false
+    },
+    "javaPath": {
+      "type": "string",
+      "title": "Java",
+      "description": "The Java program, or a Java's folder. Empty: found on the machine (JAVA_HOME, then the PATH, then the usual places).",
+      "default": "",
+      "maxLength": 1024
+    },
+    "region": {
+      "type": "string",
+      "title": "Region",
+      "description": "The region the player says it is, for discs that check.",
+      "default": "A",
+      "oneOf": [
+        {
+          "const": "A",
+          "title": "A (the Americas, East Asia)"
+        },
+        {
+          "const": "B",
+          "title": "B (Europe, Africa, Oceania)"
+        },
+        {
+          "const": "C",
+          "title": "C (Central and South Asia)"
+        }
+      ]
+    },
+    "age": {
+      "type": "integer",
+      "title": "Age for parental checks",
+      "description": "The age the player gives discs that check it. 0: no limit.",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 254
+    },
+    "audioLanguage": {
+      "type": "string",
+      "title": "Audio language",
+      "description": "The language a disc plays in when it has it, as a two or three letter code. Empty: the disc's own choice.",
+      "default": "",
+      "maxLength": 8,
+      "x-witty-scope": "person"
+    },
+    "subtitleLanguage": {
+      "type": "string",
+      "title": "Subtitle language",
+      "description": "The subtitles shown when a disc has them, as a two or three letter code. Empty: the disc's own choice.",
+      "default": "",
+      "maxLength": 8,
+      "x-witty-scope": "person"
+    },
+    "menuLanguage": {
+      "type": "string",
+      "title": "Menu language",
+      "description": "The language a disc's menus are shown in when it has it, as a two or three letter code. Empty: the disc's own choice.",
+      "default": "",
+      "maxLength": 8,
+      "x-witty-scope": "person"
+    },
+    "country": {
+      "type": "string",
+      "title": "Country",
+      "description": "The two-letter country the player says it is in, for discs that ask. Empty: none given.",
+      "default": "",
+      "maxLength": 2
+    },
+    "lowPower": {
+      "type": "boolean",
+      "title": "Low power",
+      "description": "Cheaper picture handling for discs, for a small computer: faster to start, a little less sharp.",
+      "default": false
+    },
+    "libbluray": {
+      "type": "boolean",
+      "title": "Ask libbluray for a second opinion",
+      "description": "Compare WittyBluray's reading of a Blu-ray's titles with libbluray's, when an administrator asks. libbluray comes with the module and runs by itself, with only a copy of the disc's navigation files. Encrypted discs are never compared.",
+      "default": false
+    }
+  }
+}

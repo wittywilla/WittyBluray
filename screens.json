@@ -1,0 +1,432 @@
+{
+  "$schema": "https://schemas.wittymediaserver.com/sdui/9/module-ui.json",
+  "sdui": 9,
+  "module": "wittybluray",
+  "theme": {
+    "label": "Blu-rays"
+  },
+  "inserts": [
+    {
+      "page": "detail",
+      "before": "credits",
+      "section": {
+        "id": "wittybluray-refusal",
+        "component": "List",
+        "props": {
+          "title": "This disc can't be played"
+        },
+        "source": {
+          "item": "$item",
+          "type": "wittybluray.refusal"
+        }
+      }
+    },
+    {
+      "page": "detail",
+      "before": "credits",
+      "section": {
+        "id": "wittybluray-feature",
+        "component": "List",
+        "props": {
+          "title": "Feature Presentation"
+        },
+        "source": {
+          "item": "$item",
+          "type": "wittybluray.feature"
+        }
+      }
+    },
+    {
+      "page": "detail",
+      "before": "credits",
+      "section": {
+        "id": "wittybluray-scenes",
+        "component": "Shelf",
+        "props": {
+          "title": "Scenes"
+        },
+        "source": {
+          "item": "$item",
+          "type": "wittybluray.scenes"
+        }
+      }
+    },
+    {
+      "page": "detail",
+      "before": "credits",
+      "section": {
+        "id": "wittybluray-episodes",
+        "component": "List",
+        "props": {
+          "title": "Episodes"
+        },
+        "source": {
+          "item": "$item",
+          "type": "wittybluray.episodes"
+        }
+      }
+    },
+    {
+      "page": "detail",
+      "before": "credits",
+      "section": {
+        "id": "wittybluray-versions",
+        "component": "List",
+        "props": {
+          "title": "Other versions"
+        },
+        "source": {
+          "item": "$item",
+          "type": "wittybluray.versions"
+        }
+      }
+    },
+    {
+      "page": "detail",
+      "before": "credits",
+      "section": {
+        "id": "wittybluray-bonus",
+        "component": "List",
+        "props": {
+          "title": "Bonus material"
+        },
+        "source": {
+          "item": "$item",
+          "type": "wittybluray.bonus"
+        }
+      }
+    },
+    {
+      "page": "detail",
+      "before": "credits",
+      "section": {
+        "id": "wittybluray-menus",
+        "component": "List",
+        "props": {
+          "title": "Disc menus"
+        },
+        "source": {
+          "item": "$item",
+          "type": "wittybluray.menus"
+        }
+      }
+    },
+    {
+      "page": "detail",
+      "before": "credits",
+      "section": {
+        "id": "wittybluray-why",
+        "component": "List",
+        "props": {
+          "title": "Why this playlist"
+        },
+        "source": {
+          "item": "$item",
+          "type": "wittybluray.why"
+        }
+      }
+    },
+    {
+      "page": "detail",
+      "before": "credits",
+      "section": {
+        "id": "wittybluray-copy",
+        "component": "List",
+        "props": {
+          "title": "Diagnosis"
+        },
+        "source": {
+          "item": "$item",
+          "type": "wittybluray.copy"
+        }
+      }
+    }
+  ],
+  "sources": [
+    {
+      "type": "wittybluray.refusal",
+      "label": "Can't play",
+      "description": "An encrypted Blu-ray: a plain message saying so, that nothing was changed or copied, and what the disc's index still says.",
+      "icon": "warning",
+      "params": [
+        {
+          "name": "item",
+          "type": "ref",
+          "label": "Disc",
+          "help": "$item on a Blu-ray's page.",
+          "required": true
+        }
+      ],
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "landscape",
+      "pageKinds": [
+        "detail"
+      ],
+      "title": "This disc can't be played"
+    },
+    {
+      "type": "wittybluray.feature",
+      "label": "Feature Presentation",
+      "description": "Play the film, the whole of it however the disc cuts it into playlists, and how many scenes it has.",
+      "icon": "play",
+      "params": [
+        {
+          "name": "item",
+          "type": "ref",
+          "label": "Disc",
+          "help": "$item on a Blu-ray's page.",
+          "required": true
+        }
+      ],
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "landscape",
+      "pageKinds": [
+        "detail"
+      ],
+      "title": "Feature Presentation"
+    },
+    {
+      "type": "wittybluray.scenes",
+      "label": "Scenes",
+      "description": "The film's chapters as pictures, each playing from its start, with the names given to them.",
+      "icon": "list",
+      "params": [
+        {
+          "name": "item",
+          "type": "ref",
+          "label": "Disc",
+          "help": "$item on a Blu-ray's page.",
+          "required": true
+        },
+        {
+          "name": "limit",
+          "type": "int",
+          "label": "At most",
+          "default": 99,
+          "min": 1,
+          "max": 999
+        }
+      ],
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "landscape",
+      "pageKinds": [
+        "detail"
+      ],
+      "title": "Scenes"
+    },
+    {
+      "type": "wittybluray.episodes",
+      "label": "Episodes",
+      "description": "A TV disc's episodes in viewing order, each from its own place.",
+      "icon": "show",
+      "params": [
+        {
+          "name": "item",
+          "type": "ref",
+          "label": "Disc",
+          "help": "$item on a Blu-ray's page.",
+          "required": true
+        },
+        {
+          "name": "limit",
+          "type": "int",
+          "label": "At most",
+          "default": 99,
+          "min": 1,
+          "max": 99
+        }
+      ],
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "landscape",
+      "pageKinds": [
+        "detail"
+      ],
+      "title": "Episodes"
+    },
+    {
+      "type": "wittybluray.versions",
+      "label": "Other versions",
+      "description": "Other cuts and camera angles of the film than the one Play plays.",
+      "icon": "movie",
+      "params": [
+        {
+          "name": "item",
+          "type": "ref",
+          "label": "Disc",
+          "help": "$item on a Blu-ray's page.",
+          "required": true
+        },
+        {
+          "name": "limit",
+          "type": "int",
+          "label": "At most",
+          "default": 16,
+          "min": 1,
+          "max": 16
+        }
+      ],
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "landscape",
+      "pageKinds": [
+        "detail"
+      ],
+      "title": "Other versions"
+    },
+    {
+      "type": "wittybluray.bonus",
+      "label": "Bonus material",
+      "description": "The disc's other playlists worth watching, longest first, without its decoys.",
+      "icon": "video",
+      "params": [
+        {
+          "name": "item",
+          "type": "ref",
+          "label": "Disc",
+          "help": "$item on a Blu-ray's page.",
+          "required": true
+        },
+        {
+          "name": "limit",
+          "type": "int",
+          "label": "At most",
+          "default": 50,
+          "min": 1,
+          "max": 200
+        }
+      ],
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "landscape",
+      "pageKinds": [
+        "detail"
+      ],
+      "title": "Bonus material"
+    },
+    {
+      "type": "wittybluray.menus",
+      "label": "Disc menus",
+      "description": "Shortcuts straight into the disc's own menus.",
+      "icon": "disc",
+      "params": [
+        {
+          "name": "item",
+          "type": "ref",
+          "label": "Disc",
+          "help": "$item on a Blu-ray's page.",
+          "required": true
+        }
+      ],
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "landscape",
+      "pageKinds": [
+        "detail"
+      ],
+      "title": "Disc menus"
+    },
+    {
+      "type": "wittybluray.why",
+      "label": "Why this playlist",
+      "description": "Which playlist is the film and why, how sure the disc engine is, and the other candidates, each to play once.",
+      "icon": "info",
+      "params": [
+        {
+          "name": "item",
+          "type": "ref",
+          "label": "Disc",
+          "help": "$item on a Blu-ray's page.",
+          "required": true
+        },
+        {
+          "name": "limit",
+          "type": "int",
+          "label": "At most",
+          "default": 20,
+          "min": 1,
+          "max": 32
+        }
+      ],
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "landscape",
+      "pageKinds": [
+        "detail"
+      ],
+      "title": "Why this playlist"
+    },
+    {
+      "type": "wittybluray.copy",
+      "label": "Diagnosis",
+      "description": "What was wrong with this copy of the disc and what was mended, and for an administrator the way to check it.",
+      "icon": "check",
+      "params": [
+        {
+          "name": "item",
+          "type": "ref",
+          "label": "Disc",
+          "help": "$item on a Blu-ray's page.",
+          "required": true
+        },
+        {
+          "name": "limit",
+          "type": "int",
+          "label": "At most",
+          "default": 32,
+          "min": 1,
+          "max": 32
+        }
+      ],
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "landscape",
+      "pageKinds": [
+        "detail"
+      ],
+      "title": "Diagnosis"
+    }
+  ],
+  "commands": [
+    {
+      "op": "wittybluray:choose",
+      "label": "Make it the film",
+      "description": "An administrator makes params.ttn (a playlist) the disc's film (item), for everyone, instead of the engine's pick.",
+      "params": [
+        {
+          "name": "ttn",
+          "type": "int",
+          "label": "Playlist",
+          "required": true
+        }
+      ]
+    },
+    {
+      "op": "wittybluray:clearChoice",
+      "label": "Use the engine's pick",
+      "description": "Forgets the film an administrator chose for the disc (item): the engine's pick plays again."
+    },
+    {
+      "op": "wittybluray:rank",
+      "label": "Rank again",
+      "description": "An administrator has the engine work out which playlist of the disc (item) is the film again."
+    },
+    {
+      "op": "wittybluray:compare",
+      "label": "Compare with libbluray",
+      "description": "An administrator has libbluray compare its reading of the disc (item); the module's setting has to allow it."
+    }
+  ]
+}

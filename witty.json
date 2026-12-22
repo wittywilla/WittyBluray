@@ -1,0 +1,230 @@
+{
+  "$schema": "https://schemas.wittymediaserver.com/module/7/manifest.json",
+  "id": "wittybluray",
+  "name": "WittyBluray",
+  "version": "0.10.0",
+  "publisher": "wittywilla",
+  "license": "AGPL-3.0-or-later",
+  "repo": "wittywilla/WittyBluray",
+  "status": "beta",
+  "api": "7",
+  "server": ">=0.10.0-alpha <0.11.0",
+  "summary": "Blu-ray images with their menus, including 4K, HDR and 3D discs.",
+  "description": "docs/description.md",
+  "categories": [
+    "discs"
+  ],
+  "permissions": [
+    {
+      "capability": "library.read",
+      "why": "Reads a disc's title and its files' names, for the person looking, to show its page."
+    },
+    {
+      "capability": "media.read",
+      "why": "Reads a disc's playlists, clip information, menus and subtitles by range. Each person's access is checked on every read; encrypted discs are refused."
+    },
+    {
+      "capability": "transcode",
+      "why": "Hands the server a disc's playlist so it can stream it to the player."
+    },
+    {
+      "capability": "store",
+      "why": "Keeps an administrator's choice of which playlist is a disc's film, the names given to its playlists and scenes, and each disc's ranking so it isn't worked out again."
+    },
+    {
+      "capability": "data",
+      "why": "A folder for the Java platform discs' menus run on, and for each open disc's Java storage while it plays."
+    },
+    {
+      "capability": "programs",
+      "why": "Starts Java for discs with Java (BD-J) menus, only when an administrator turns that on. Only the bdj process, which does nothing else, may.",
+      "programs": [
+        "tool:java"
+      ],
+      "optional": true
+    },
+    {
+      "capability": "features.provide",
+      "why": "Lets TV channels and previews play a disc's titles."
+    },
+    {
+      "capability": "library.write",
+      "why": "Gives each Blu-ray it describes a play address that opens this module's player."
+    }
+  ],
+  "processes": {
+    "main": {
+      "run": "on-demand",
+      "idleStop": "5m",
+      "permissions": [
+        "library.read",
+        "media.read",
+        "transcode",
+        "store",
+        "data",
+        "features.provide",
+        "library.write"
+      ],
+      "limits": {
+        "memory": "128MB",
+        "cpu": 1
+      }
+    },
+    "bdj": {
+      "run": "on-demand",
+      "optIn": "programs",
+      "idleStop": "2m",
+      "permissions": [
+        "data",
+        "programs"
+      ],
+      "limits": {
+        "memory": "840MB",
+        "cpu": 1
+      }
+    },
+    "libbluray": {
+      "run": "on-demand",
+      "helper": true,
+      "idleStop": "2m",
+      "permissions": [
+        "data"
+      ],
+      "limits": {
+        "memory": "64MB",
+        "cpu": 1
+      }
+    }
+  },
+  "build": {
+    "main": {
+      "kind": "rust",
+      "main": "wittybluray"
+    },
+    "bdj": {
+      "kind": "rust",
+      "main": "wittybluray"
+    },
+    "libbluray": {
+      "kind": "rust",
+      "main": "wittybluray-libbluray"
+    }
+  },
+  "bundled": [
+    {
+      "name": "libbluray",
+      "version": "1.5.0",
+      "license": "LGPL-2.1-or-later",
+      "source": "https://download.videolan.org/pub/videolan/libbluray/last/libbluray-1.5.0.tar.xz",
+      "text": "licenses/libbluray.txt"
+    }
+  ],
+  "routes": "api.json",
+  "settings": "settings.json",
+  "ui": {
+    "documents": [
+      "screens.json"
+    ]
+  },
+  "declares": {
+    "logTopics": [
+      {
+        "id": "nav",
+        "label": "Navigation",
+        "description": "Every step the Blu-ray navigator takes."
+      },
+      {
+        "id": "menus",
+        "label": "Menus and buttons",
+        "description": "Each menu read from the disc, and each button pressed."
+      },
+      {
+        "id": "bdj",
+        "label": "Java menus",
+        "description": "What a disc's Java program prints and asks the player to do."
+      }
+    ]
+  },
+  "events": {
+    "subscribe": [
+      "library.item.removed",
+      "activity.changed"
+    ]
+  },
+  "data": {
+    "format": 1,
+    "backup": "library",
+    "uninstall": "ask"
+  },
+  "extends": {
+    "checks": [
+      {
+        "id": "disc",
+        "label": "Blu-ray discs",
+        "process": "main"
+      }
+    ],
+    "actions": [
+      {
+        "id": "disc-settings",
+        "label": "Disc settings",
+        "icon": "settings",
+        "admin": false,
+        "on": "item",
+        "mediaKinds": [
+          "bluray-iso",
+          "bluray-folder"
+        ],
+        "run": {
+          "view": "disc-settings"
+        }
+      },
+      {
+        "id": "disc-names",
+        "label": "Name titles and scenes",
+        "icon": "edit",
+        "admin": true,
+        "on": "item",
+        "mediaKinds": [
+          "bluray-iso",
+          "bluray-folder"
+        ],
+        "run": {
+          "view": "disc-names"
+        }
+      }
+    ],
+    "scan": {
+      "libraryKinds": [
+        "movies",
+        "shows",
+        "anime",
+        "videos",
+        "discs"
+      ],
+      "process": "main",
+      "describe": true
+    }
+  },
+  "views": {
+    "disc-settings": {
+      "root": "views/disc-settings",
+      "title": "Disc settings",
+      "display": "dialog",
+      "fallback": false
+    },
+    "disc-names": {
+      "root": "views/disc-names",
+      "title": "Name titles and scenes",
+      "display": "dialog",
+      "fallback": false
+    }
+  },
+  "provides": [
+    {
+      "name": "disc.playback",
+      "version": "1.2.0",
+      "contract": "disc.playback.json"
+    }
+  ]
+}
