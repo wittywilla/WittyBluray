@@ -1904,7 +1904,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 [[package]]
 name = "witty"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=e48d1cde868efb1f58cd8716af1c4ef21b1561c6#e48d1cde868efb1f58cd8716af1c4ef21b1561c6"
+source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=7941de8bd058140ad179b49237d2faf63f1659a2#7941de8bd058140ad179b49237d2faf63f1659a2"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -1925,7 +1925,7 @@ dependencies = [
 [[package]]
 name = "witty-api"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=e48d1cde868efb1f58cd8716af1c4ef21b1561c6#e48d1cde868efb1f58cd8716af1c4ef21b1561c6"
+source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=7941de8bd058140ad179b49237d2faf63f1659a2#7941de8bd058140ad179b49237d2faf63f1659a2"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -1959,13 +1959,13 @@ dependencies = [
  "witty-disc-fs",
  "witty-disc-session",
  "witty-isofs",
- "witty-sandbox 0.10.0-alpha (git+https://github.com/wittywilla/WittyMediaSDK?rev=da30594786a5db72084a95e7fcfddb57f7dcf952)",
+ "witty-sandbox",
 ]
 
 [[package]]
 name = "witty-credits"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=e48d1cde868efb1f58cd8716af1c4ef21b1561c6#e48d1cde868efb1f58cd8716af1c4ef21b1561c6"
+source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=7941de8bd058140ad179b49237d2faf63f1659a2#7941de8bd058140ad179b49237d2faf63f1659a2"
 dependencies = [
  "serde",
  "serde_json",
@@ -1974,7 +1974,7 @@ dependencies = [
 [[package]]
 name = "witty-diag"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=e48d1cde868efb1f58cd8716af1c4ef21b1561c6#e48d1cde868efb1f58cd8716af1c4ef21b1561c6"
+source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=7941de8bd058140ad179b49237d2faf63f1659a2#7941de8bd058140ad179b49237d2faf63f1659a2"
 dependencies = [
  "serde",
  "serde_json",
@@ -1983,7 +1983,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-check"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=aa8f92149f08c660928efa00d0417ca0972fa239#aa8f92149f08c660928efa00d0417ca0972fa239"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=6a5318e2a9c2cdefa2250e5243a91b59dee3581f#6a5318e2a9c2cdefa2250e5243a91b59dee3581f"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -1997,7 +1997,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-fs"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=aa8f92149f08c660928efa00d0417ca0972fa239#aa8f92149f08c660928efa00d0417ca0972fa239"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=6a5318e2a9c2cdefa2250e5243a91b59dee3581f#6a5318e2a9c2cdefa2250e5243a91b59dee3581f"
 dependencies = [
  "witty-isofs",
 ]
@@ -2005,7 +2005,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-image"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=aa8f92149f08c660928efa00d0417ca0972fa239#aa8f92149f08c660928efa00d0417ca0972fa239"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=6a5318e2a9c2cdefa2250e5243a91b59dee3581f#6a5318e2a9c2cdefa2250e5243a91b59dee3581f"
 dependencies = [
  "miniz_oxide 0.9.1",
  "serde",
@@ -2015,7 +2015,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-routes"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=aa8f92149f08c660928efa00d0417ca0972fa239#aa8f92149f08c660928efa00d0417ca0972fa239"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=6a5318e2a9c2cdefa2250e5243a91b59dee3581f#6a5318e2a9c2cdefa2250e5243a91b59dee3581f"
 dependencies = [
  "getrandom 0.4.4",
  "http-body-util",
@@ -2030,7 +2030,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-session"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=aa8f92149f08c660928efa00d0417ca0972fa239#aa8f92149f08c660928efa00d0417ca0972fa239"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=6a5318e2a9c2cdefa2250e5243a91b59dee3581f#6a5318e2a9c2cdefa2250e5243a91b59dee3581f"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -2040,7 +2040,7 @@ dependencies = [
 [[package]]
 name = "witty-doc"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=e48d1cde868efb1f58cd8716af1c4ef21b1561c6#e48d1cde868efb1f58cd8716af1c4ef21b1561c6"
+source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=7941de8bd058140ad179b49237d2faf63f1659a2#7941de8bd058140ad179b49237d2faf63f1659a2"
 dependencies = [
  "serde_json",
 ]
@@ -2048,7 +2048,7 @@ dependencies = [
 [[package]]
 name = "witty-host"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=e48d1cde868efb1f58cd8716af1c4ef21b1561c6#e48d1cde868efb1f58cd8716af1c4ef21b1561c6"
+source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=7941de8bd058140ad179b49237d2faf63f1659a2#7941de8bd058140ad179b49237d2faf63f1659a2"
 dependencies = [
  "axum",
  "crc32fast",
@@ -2076,7 +2076,7 @@ dependencies = [
 [[package]]
 name = "witty-hostkit"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=e48d1cde868efb1f58cd8716af1c4ef21b1561c6#e48d1cde868efb1f58cd8716af1c4ef21b1561c6"
+source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=7941de8bd058140ad179b49237d2faf63f1659a2#7941de8bd058140ad179b49237d2faf63f1659a2"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2102,7 +2102,7 @@ dependencies = [
  "witty-diag",
  "witty-doc",
  "witty-manifest",
- "witty-sandbox 0.10.0-alpha (git+https://github.com/wittywilla/WittyMediaSDK?rev=e48d1cde868efb1f58cd8716af1c4ef21b1561c6)",
+ "witty-sandbox",
  "witty-schemas",
  "zip",
 ]
@@ -2110,7 +2110,7 @@ dependencies = [
 [[package]]
 name = "witty-isofs"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=aa8f92149f08c660928efa00d0417ca0972fa239#aa8f92149f08c660928efa00d0417ca0972fa239"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=6a5318e2a9c2cdefa2250e5243a91b59dee3581f#6a5318e2a9c2cdefa2250e5243a91b59dee3581f"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -2119,7 +2119,7 @@ dependencies = [
 [[package]]
 name = "witty-manifest"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=e48d1cde868efb1f58cd8716af1c4ef21b1561c6#e48d1cde868efb1f58cd8716af1c4ef21b1561c6"
+source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=7941de8bd058140ad179b49237d2faf63f1659a2#7941de8bd058140ad179b49237d2faf63f1659a2"
 dependencies = [
  "regex-lite",
  "semver",
@@ -2134,7 +2134,7 @@ dependencies = [
 [[package]]
 name = "witty-sandbox"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=da30594786a5db72084a95e7fcfddb57f7dcf952#da30594786a5db72084a95e7fcfddb57f7dcf952"
+source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=7941de8bd058140ad179b49237d2faf63f1659a2#7941de8bd058140ad179b49237d2faf63f1659a2"
 dependencies = [
  "landlock",
  "libc",
@@ -2144,18 +2144,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "witty-sandbox"
-version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=e48d1cde868efb1f58cd8716af1c4ef21b1561c6#e48d1cde868efb1f58cd8716af1c4ef21b1561c6"
-dependencies = [
- "tokio",
- "windows-sys 0.101.0",
-]
-
-[[package]]
 name = "witty-schemas"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=e48d1cde868efb1f58cd8716af1c4ef21b1561c6#e48d1cde868efb1f58cd8716af1c4ef21b1561c6"
+source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=7941de8bd058140ad179b49237d2faf63f1659a2#7941de8bd058140ad179b49237d2faf63f1659a2"
 dependencies = [
  "regex",
  "serde_json",
@@ -2164,7 +2155,7 @@ dependencies = [
 [[package]]
 name = "witty-screens"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=e48d1cde868efb1f58cd8716af1c4ef21b1561c6#e48d1cde868efb1f58cd8716af1c4ef21b1561c6"
+source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=7941de8bd058140ad179b49237d2faf63f1659a2#7941de8bd058140ad179b49237d2faf63f1659a2"
 dependencies = [
  "flate2",
  "jiff",
