@@ -12,8 +12,8 @@ build on it, please keep the attribution notices in this NOTICE file - in a
 NOTICE file, in documentation, or in an "About" display.
 
 WittyBluray is an original implementation of the Blu-ray Disc (HDMV)
-navigation model written from the publicly documented disc structure. It
-contains no code from other players, and it does not decrypt AACS-protected
+navigation model written from the publicly documented disc structure. The
+engine contains no code from other players, and it does not decrypt AACS-protected
 discs or run BD+. Format details were checked against public documentation and
 the published source of open players, as facts; no code was copied.
 
@@ -25,9 +25,8 @@ trademarks of the Blu-ray Disc Association.
 
 Third-party components:
 
-- ebitengine/purego (Apache-2.0, https://github.com/ebitengine/purego), linked
-  into wittybluray-module and the wittybluray command on macOS and Windows, and
-  on Linux only in a build made with -tags libbluray. It is how a libbluray the
-  user has installed is loaded at run time for a second opinion. No libbluray
-  code is included, linked or shipped: libbluray (LGPL-2.1-or-later) is only
-  ever the user's own copy.
+- libbluray 1.5.0 (LGPL-2.1-or-later, https://www.videolan.org/developers/libbluray.html),
+  built into the separate program wittybluray-libbluray, which gives a second
+  opinion on a disc's titles. Its source, with fixes described in
+  crates/wittybluray-libbluray/vendor/README.md, is in that folder, and its licence in licenses/libbluray.txt.
+  The parts that load a decryption library aren't included.

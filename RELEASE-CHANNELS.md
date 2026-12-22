@@ -5,7 +5,7 @@ WittyPlay, the website and every module. Read it before you make a branch, a rel
 
 ## Where WittyBluray stands
 
-- WittyBluray's newest release is **0.6.0**. It stays on **0.6.x** for now: alpha versions look like 0.6.1-alpha, 0.6.2-alpha.
+- WittyBluray's newest release is **0.6.0**. The Rust version on module API 7 is **0.10.0**, the same as the server's. It is released with the server, as 0.10.0-alpha.
 - Every project is in **alpha**. None is ready to be recommended as a beta yet; getting there is the goal.
 - The plan below starts after WittyMediaServer's next release, 0.9.5-alpha. Until then, nothing here changes.
 
@@ -17,7 +17,7 @@ Every repository has the same five long-lived branches. Work moves one way: **te
 |---|---|---|---|
 | `testing` | Where new features land first | Feature pull requests, squash-merged (one commit each) | not released |
 | `nightly` | Nightly builds come from here | A promotion pull request from `testing`, and nothing else | not released; builds are rolling and never get a `v*` tag |
-| `alpha` | Features that proved stable on nightly. **The default branch.** Releases are tagged here | A promotion pull request from `nightly`, and nothing else | 0.6.1-alpha, 0.6.2-alpha |
+| `alpha` | Features that proved stable on nightly. **The default branch.** Releases are tagged here | A promotion pull request from `nightly`, and nothing else | 0.10.0-alpha, 0.10.1-alpha |
 | `beta` | Reserved, blank (a README only) | nothing yet | none yet |
 | `stable` | Reserved, blank (a README only) | nothing yet | none yet |
 
@@ -25,7 +25,7 @@ Every repository has the same five long-lived branches. Work moves one way: **te
 - **Promotions** (`testing` to `nightly`, then `nightly` to `alpha`) are pull requests merged with a merge commit, not squashed: squashing rewrites the commits, so the next promotion would show the same changes again. `testing` itself stays a straight line, one commit per feature.
 - Direct pushes, force-pushes and deleting any of the five are refused by the repository's rules.
 - Release tags are `v<version>-alpha` and are made only by the Release workflow (`tag.yml`) with `branch` set to `alpha`. `beta` and `stable` will be used once a release has been promoted that far; until then nothing is released as beta or stable.
-- Until 0.9.5-alpha is released, the work branch is still `v0.9.0-alpha` (the tag of the same name is a different thing). It is renamed `alpha` then, and `testing` and `nightly` are made from it.
+- Until 0.9.5-alpha is released, the work branch for the Rust port is `rust-0.10`, and the old work branch is still `v0.9.0-alpha` (the tag of the same name is a different thing). They are brought into `alpha` then, and `testing` and `nightly` are made from it.
 
 ## This module
 
@@ -48,5 +48,4 @@ On 2026-12-15 every branch already merged was deleted, and so were unmerged bran
 - No backwards compatibility in alpha: move, don't copy, and update everything that uses the old way.
 - Never name copyrighted media in issues, pull requests, commits, docs or code, and never commit screenshots
   of it.
-- Tests never play sound on the computer they run on: browsers start muted, and the web dev server runs with
-  `VITE_MUTE_ALL=1`.
+- Tests never play sound on the computer they run on.

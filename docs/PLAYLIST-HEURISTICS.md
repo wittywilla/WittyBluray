@@ -1,6 +1,6 @@
 # Playlist heuristics
 
-How WittyBluray decides which playlist is the main feature, which are editions of it, which are episodes of a TV disc, and which are decoys, without playing the disc and without trusting any one thing the disc says. The code is in `heuristics.go`, `episodes.go`, `mobj_static.go`, `bdjstatic.go`, `consistency.go` and `chapters.go`. The API mirrors WittyDVD's title ranking (`docs/TITLE-HEURISTICS.md` there), so a server can treat DVDs and Blu-rays alike.
+How WittyBluray decides which playlist is the main feature, which are editions of it, which are episodes of a TV disc, and which are decoys, without playing the disc and without trusting any one thing the disc says. The code is in `crates/witty-bluray/src/`: `heuristics.rs`, `episodes.rs`, `mobj_static.rs`, `bdjstatic.rs`, `consistency.rs` and `chapters.rs`. The API mirrors WittyDVD's title ranking (`docs/TITLE-HEURISTICS.md` there), so a server can treat DVDs and Blu-rays alike.
 
 ## No decryption
 
@@ -48,7 +48,7 @@ A `Candidate` has `Score`, `Class`, `Flags` and `Reasons` as before, the facts (
 
 Classes are `main`, `playAll`, `episode`, `decoy`, `duplicate`, `alternate`, `intro`, `stub` (under 15 s), `trailer` (under 4 min), `featurette` (under 45 min) and `extra`.
 
-The helper answers the same through `ranking` (`shown: true` asks an installed libbluray too; `limit` is how many candidates come back, best first, 100 unless given, with `total` saying how many there were), `chapters` (`n`: the playlist), `consistency` (with `fromBackup`, `notes`, `damaged`, `movieOnly` and the disc library `meta`) and `capabilities` (which needs no disc open). These are new calls; no existing call changed. `wittybluray rank <disc> [json]` prints it.
+The same answers are `Disc::analyze`, `Disc::rank_playlists`, `Disc::episodes`, `Disc::explain` and `Disc::main_playlist` in the engine, `Playlist::chapters`, and `Disc::consistency` (with `from_backup`, `notes`, `damaged`, `movie_only` and the disc library `meta`). The module serves the ranking at `GET|POST /discs/{id}/analysis`, and `wittybluray rank <disc> [json]` prints it.
 
 ## Which order is the film's
 
@@ -105,7 +105,7 @@ Scores are in "minutes of distinct video". A weight of 15 is worth a quarter of 
 
 ## The HDMV program, statically
 
-`mobj_static.go` reads `MovieObject.bdmv` by abstract interpretation, without running it:
+`mobj_static.rs` reads `MovieObject.bdmv` by abstract interpretation, without running it:
 
 - Each general register is known as a set of up to 8 constants, or as "anything". `MOVE`, `SWAP`, arithmetic and bit operations are applied to every combination; `RND` of a small number gives its range.
 - A comparison whose operands are known goes one way; any other goes both, and what an equality settles is known on the side where it holds. `GOTO` through a register goes to each value it may hold.
@@ -120,7 +120,7 @@ Menu buttons are not read for ranking: their commands are in the stream files. S
 
 ## BD-J, statically
 
-When first play or title 1 is a BD-J object, nothing is run for ranking. `bdjstatic.go` opens the disc's JAR files as ZIP archives (at most 32 JARs, 48 MB compressed, 20,000 classes, 4 MB a class) and reads each class file's constant pool and bytecode for string constants that name a playlist (`bd://0.PLAYLIST:00800`, `00800.mpls`, or just `00800`) and for integers pushed or switched on that equal a playlist's number. A number only counts when the program pushes the numbers of at most three long playlists. A program that computes its playlist or scrambles its strings shows nothing, and then the structure decides and the confidence says so.
+When first play or title 1 is a BD-J object, nothing is run for ranking. `bdjstatic.rs` opens the disc's JAR files as ZIP archives, stored, deflated and ZIP64 (at most 32 JARs, 48 MB compressed, 20,000 classes, 4 MB a class) and reads each class file's constant pool and bytecode for string constants that name a playlist (`bd://0.PLAYLIST:00800`, `00800.mpls`, or just `00800`) and for integers pushed or switched on that equal a playlist's number. A number only counts when the program pushes the numbers of at most three long playlists. A program that computes its playlist or scrambles its strings shows nothing, and then the structure decides and the confidence says so.
 
 ## Editions
 
@@ -165,18 +165,17 @@ Repair, where there is something to repair with: every structure falls back on i
 
 `Confidence` starts at 0.5 and moves with the evidence, each step with its sentence in `Why`: the disc's program playing it (+0.1 to +0.25), the margin over the next different playlist (+0.2 to -0.15), the order evidence inside its cluster (+0.12, or -0.35 when ambiguous), faults in the playlist itself (-0.2), several cuts (-0.05), parts of the program unread (-0.05), a Java program that names nothing (-0.1), and a second opinion (+0.1 agreeing, -0.2 disagreeing). 0.75 and up is `high`, 0.5 and up `medium`.
 
-## Optional: libbluray as a second opinion
+## libbluray as a second opinion
 
-WittyBluray is an original implementation and contains no libbluray code. The package `libbluray/` looks for a libbluray shared library that the user has installed, loads it at run time (through purego: `dlopen` or `LoadLibraryEx`, no cgo and nothing at build time), and asks it for its list of playlists with lengths, chapters and angles, and for the title it would play as the feature. The answer is compared with WittyBluray's (`libbluray.Analyze`, `CrossCheck`, `Compare`) and surfaces in `Ranking.SecondOpinion`, `Why` and `Confidence`. WittyBluray's pick is never replaced by it.
+WittyBluray's reading is an original implementation and uses no libbluray code. The engine's feature `libbluray` holds what is asked of libbluray and what is made of the answers: its list of playlists with lengths, chapters and angles, and the title it would play as the feature. They are compared with WittyBluray's (`libbluray::analyze`, `cross_check`, `compare`) and surface in `Ranking.second_opinion`, `why` and `confidence`. WittyBluray's pick is never replaced.
 
-- **Never required.** `libbluray.Capability()` says whether one was found, its version and path, or why not. `WITTYBLURAY_LIBBLURAY=off` turns loading off; a path there names the one file to load.
-- **Where it is built.** macOS and Windows (64-bit) always. Linux only with `-tags libbluray` (still no cgo): a loader makes a Go program depend on the machine's C library, and the release's Linux helper is a static binary that runs on any distribution. Elsewhere, and with `-tags nolibbluray`, a stub reports it unavailable.
-- **Never for decryption.** A disc is handed over only when its streams are clear and it has no `AACS` and no `BDSVM` folder at all, which is when libbluray has no reason to load libaacs or libbdplus; `LIBAACS_PATH` and `LIBBDPLUS_PATH` are pointed at a path that does not exist besides. No key file is passed. Only eight functions are bound (`bd_get_version`, `bd_init`, `bd_open_disc`, `bd_get_titles`, `bd_get_main_title`, `bd_get_title_info`, `bd_free_title_info`, `bd_close`); `bd_read` cannot be called from this code.
-- **Only on request.** Opening or ranking a disc never loads the library. The helper asks it when a `ranking` call says `shown: true`; the diagnoser and `wittybluray rank` ask when one is there.
+- **Where it runs.** In the module's `libbluray` process, a program of its own with libbluray built in (`crates/wittybluray-libbluray`), on a copy of the disc's navigation files (`libbluray::export`, `read_folder`). The command line asks the same program: `wittybluray rank <disc> --libbluray <helper>`.
+- **Never for decryption.** A disc is handed over only when its streams are clear and it has no `AACS` and no `BDSVM` folder at all. No key file is passed. The parts of libbluray that load a decryption library aren't compiled in (a test looks for their names in the program), and `bd_read` isn't declared.
+- **Only on request.** Opening or ranking a disc never starts the process.
 
 ## Limits
 
-- A static reading isn't a run. Programs that test player registers, wait for a menu button, or compute what a set of 8 constants cannot follow can lead elsewhere; such targets are counted and reported, not guessed. The dry-run VM in `nav.go` is the better guide for a disc that plays; the ranking is for choosing without playing.
-- Weights and patterns were tuned on synthetic discs that model the published obfuscation patterns (`synth_test.go`), not on a corpus of retail discs. Whether a given studio's discs carry a clock through their clips, or number their clips in playing order, is not known from a disc in hand.
+- A static reading isn't a run. Programs that test player registers, wait for a menu button, or compute what a set of 8 constants cannot follow can lead elsewhere; such targets are counted and reported, not guessed. The dry-run VM in `nav.rs` is the better guide for a disc that plays; the ranking is for choosing without playing.
+- Weights and patterns were tuned on synthetic discs that model the published obfuscation patterns (`synth.rs`), not on a corpus of retail discs. Whether a given publisher's discs carry a clock through their clips, or number their clips in playing order, is not known from a disc in hand.
 - Menu button commands and BD-J programs are not run for ranking.
 - A folder copy has no disc layout to read; an image has.

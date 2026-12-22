@@ -2,7 +2,7 @@
 
 Plays Blu-ray images and `BDMV` folders in WittyMediaServer the way a player does, with their menus, including 4K, HDR and 3D discs. You need it if your disc libraries hold Blu-rays.
 
-It's a module of [WittyMediaServer](https://github.com/wittywilla/WittyMediaServer) ([wittymediaserver.com](https://wittymediaserver.com)): the server runs it as a helper program and asks it about each disc. This version is built for module API 6, the only one WittyMediaServer 0.9.0-alpha takes.
+It's a module of [WittyMediaServer](https://github.com/wittywilla/WittyMediaServer) ([wittymediaserver.com](https://wittymediaserver.com)), on module API 7: the server starts it when a Blu-ray is wanted and stops it when it is idle. This version is for WittyMediaServer 0.10.0-alpha and later, as its `witty.json` says.
 
 <!-- pictures -->
 
@@ -24,58 +24,56 @@ It's a module of [WittyMediaServer](https://github.com/wittywilla/WittyMediaServ
 
 - **Plays the disc's own program:** first play, titles, interactive and pop-up menus with animated highlights, chapters and the navigation timer, through a virtual machine for the disc's commands.
 - **Reads without mounting:** `.iso` and `.img` images and `BDMV` folders, through WittyDisc.
-- **4K and HDR:** it reads 2160p HEVC streams with their HDR10, HDR10+ and Dolby Vision flags, so a player can choose what to do on an SDR screen.
-- **Subtitles** from the disc's presentation graphics, read in windows so a large film is never scanned whole.
-- **Java (BD-J) menus,** only if you install a Java and turn this on. None is shipped. They run in a default-deny sandbox, and without Java the disc plays its titles.
-- **Finds the feature among decoys.** Every playlist is scored from the disc's unencrypted navigation alone: distinct versus total time; repeated, shuffled or missing clips; fake short clips; how each clip joins the next (the clock carrying on, the clip's packet map, where the clips lie on an image); chapters, streams and file sizes; and where the disc's HDMV program leads, read by following its registers without running it, or what its Java program names, read from its class files. So the real film is picked among the hundreds or thousands of decoy playlists some discs carry, each cut of a film with several is listed, a TV disc's episodes come in order, and the answer comes with its reasons and a confidence. See [docs/PLAYLIST-HEURISTICS.md](docs/PLAYLIST-HEURISTICS.md).
-- **Reads copies that went wrong.** Every length in every file is checked, a damaged part of a file is left out and named, each structure falls back on its `BACKUP` copy when it is missing, unreadable or contradicts the rest of the disc, and playlists, clip information and stream file sizes are checked against each other. A copy with no `index.bdmv` or `MovieObject.bdmv` (a "movie only" copy) plays from its playlists.
+- **4K and HDR:** it reads 2160p HEVC streams with their HDR10, HDR10+ and Dolby Vision flags, and tells the server, so a player can choose what to do on an SDR screen.
+- **Subtitles** from the disc's presentation graphics and text subtitles, read in windows so a large film is never scanned whole.
+- **Java (BD-J) menus,** only if you install a Java and turn this on. None is shipped. They run through the host's sandbox, and without Java the disc plays from its playlists, with a note saying why.
+- **Finds the feature among decoys.** Every playlist is scored from the disc's unencrypted navigation alone: distinct versus total time; repeated, shuffled or missing clips; fake short clips; how each clip joins the next; chapters, streams and file sizes; and where the disc's HDMV program leads, read by following its registers without running it, or what its Java program names, read from its class files. The real film is picked among the hundreds or thousands of decoy playlists some discs carry, each cut of a film with several is listed, a TV disc's episodes come in order, and the answer comes with its reasons and a confidence. See [docs/PLAYLIST-HEURISTICS.md](docs/PLAYLIST-HEURISTICS.md).
+- **Reads copies that went wrong.** Every length in every file is checked, a damaged part of a file is left out and named, each structure falls back on its `BACKUP` copy when it is missing, unreadable or contradicts the rest of the disc, and playlists, clip information and stream file sizes are checked against each other. A copy with no `index.bdmv` or `MovieObject.bdmv` plays from its playlists.
 - **Refuses encrypted discs.** AACS-encrypted discs are refused and BD+ is not run. Nothing is decrypted. The server makes its own check as well, whatever a module says.
+- **Checks a disc.** An administrator's **Check this disc** (and the host's library check) reports what is wrong with a copy, presses every menu button and lists the dead ends.
 - **Tells you what's on a disc.** The `wittybluray` command-line tool reports all of this, simulates the menus and draws menu pages.
 
 It doesn't do these yet:
 
 | Not yet | What happens instead |
 |---|---|
+| A second opinion from libbluray | Yes, when the setting is on; it comes with the module; never for an encrypted disc |
+| Java menus in a process of their own | They run inside the module's process until the host offers a way to start a second one |
 | Secondary audio, picture in picture | The disc's choice is recorded, not mixed in |
 | The second view of a 3D disc | The 2D view plays, and the second view is reported |
 
-Drawing menus into pictures, and the session code that turns steps into streams, stay with the server.
-
-How to use it is in **Help** inside WittyMediaServer: see Blu-rays.
+Every open gap is listed in [docs/RUST-PORT.md](docs/RUST-PORT.md). How to use it is in **Help** inside WittyMediaServer: see Blu-rays.
 
 ## How to get it
 
-An admin adds it from the module store inside WittyMediaServer: **Settings → Module store**, then **Browse**, then **Install** on WittyBluray. This version is built for module API 6 and fits WittyMediaServer 0.9.0-alpha through 0.9.x, as its `module.json` says. It is for 0.9 servers: a server takes modules made for its own series only, so servers 0.8.x keep the 0.5.x line. How modules work is in the server's [docs/MODULES.md](https://github.com/wittywilla/WittyMediaServer/blob/v0.9.0-alpha/docs/MODULES.md) and [docs/MODULES-API6.md](https://github.com/wittywilla/WittyMediaServer/blob/v0.9.0-alpha/docs/MODULES-API6.md).
+An admin adds it from the module store inside WittyMediaServer: **Settings, Module store**, then **Browse**, then **Install** on WittyBluray. This version is built for module API 7 and fits WittyMediaServer 0.10.0-alpha and later. Servers 0.9.x keep the 0.6.x line.
 
 ## What it needs
 
-- FFmpeg, which comes with the server.
+- The server's `transcode`, which turns a playlist into a stream.
 - Java 8 or newer on the server, only for discs with Java menus, and only if you turn that on.
-- [WittyDisc](https://github.com/wittywilla/WittyDisc), which reads the images, and [WittyModule](https://github.com/wittywilla/WittyModule), which is how a server talks to it. Both are built in.
+- [WittyDisc](https://github.com/wittywilla/WittyDisc)'s crates, which read the images (`witty-isofs`, `witty-disc-fs`) and serve the disc session's routes (`witty-disc-session`, `witty-disc-routes`). They are built in.
 - No media comes with it.
 
-It's written in Go with no cgo, from the published disc structure, and contains no code from other players. If you have libbluray installed, it can be asked for a second opinion on a disc's playlists (see below); it is never needed.
+It's written in Rust, from the published disc structure, and contains no code from other players. The engine has no network code. The calls into libbluray are in a program of their own, `wittybluray-libbluray`, which runs as the module's `libbluray` process.
 
-## Platforms
+## Settings
 
-It has only been tested on custom-authored discs, so retail discs may show problems not seen yet.
+The host draws these from `settings.json`.
 
-A program is built for each system below, and the server uses the right one.
-
-| System | Where it stands |
+| Setting | What it does |
 |---|---|
-| Linux (x64, arm64, 32-bit ARM, x86) | Its tests pass on x64, and a Blu-ray playlist has played from a test server with it installed, checked by script. The other CPUs are only built |
-| Windows (x64, arm64) | Built. This version hasn't been run on Windows since it became its own program |
-| macOS (Intel, Apple silicon) | Built by the release tool. It has not been run on a real Mac |
-| FreeBSD (amd64, arm64) | Cross-compiled only. It has not been run |
-
-On macOS and FreeBSD the server has no sandbox for a module's helper: it gets a small environment and a soft memory limit, and nothing more.
+| Java menus (BD-J) | Runs the Java programs some Blu-rays use for their menus. Off by default. Off: those discs play from their playlists |
+| Java | The Java program, or a Java's folder. Empty: found on the machine (`JAVA_HOME`, then the `PATH`, then the usual places) |
+| Region | A, B or C: the region the player says it is, for discs that check |
+| Age for parental checks | The age the player gives discs that check it. 0: no limit |
+| Audio, subtitle and menu language | The language a disc starts in when it has it, as a two or three letter code. Each person's own |
+| Country | The two-letter country the player says it is in, for discs that ask |
+| Low power | Cheaper picture handling, for a small computer: faster to start, a little less sharp |
 
 ## Its part of every app
 
-A Blu-ray's page in every WittyMediaServer app comes from this module's own `sdui.json` (module API 6), kept equal to
-`UI()` in `sdui.go` by a test, so any app that draws the server's interface shows it in every look with no code of
-its own. Between the title's header and its cast, in this order, each section left out when it has nothing to show:
+A Blu-ray's page in every WittyMediaServer app comes from this module's `screens.json` and its `GET /discs/{id}` answer. Between the title's header and its cast, in this order, each section is left out when it has nothing to show:
 
 | Section | What it shows |
 |---|---|
@@ -89,107 +87,100 @@ its own. Between the title's header and its cast, in this order, each section le
 | Why this playlist | Which playlist is the film, why, how sure the engine is, and the other candidates |
 | Diagnosis | What was wrong with this copy and what was mended, and for an administrator **Check this disc** |
 
-Each section's source takes the page's title and answers for a Blu-ray only. The module's service answers them (module
-API 6, package `api`), asking the server's host API for what only the server keeps and checks: this module's ranking,
-read by its helper and checked by the server, and an administrator's choice of film. The names given to its playlists are
-its own, in its own database. Their rows run its own commands (`wittybluray.choose`, `wittybluray.clearChoice`, `wittybluray.rank`),
-which are its routes under `/api/modules/wittybluray/discs/{id}`. **The player is each app's own:** playing the disc, its
-menus and buttons, and the remote are the app's native player screen, not SDUI; in a browser it is WittyDisc's web part.
-The module has no settings page: the server's disc settings are WittyDisc's **Settings, DVDs and Blu-rays**.
+**The player is each app's own:** playing the disc, its menus and buttons, and the remote are the app's native player screen, from the disc session's routes, which WittyDisc's `witty-disc-routes` serves. An administrator names playlists and chapters, and chooses another film than the engine's pick, from the page.
 
-**Why these sections are SDUI, and the rest isn't.** A disc module doesn't need SDUI to work. These sections are SDUI
-only because they are plain rows of a title's page that every app already knows how to draw: as SDUI, the iPhone,
-Apple TV and Android apps show a Blu-ray's feature, scenes, episodes, versions and why this playlist with no code of their
-own, and the same words as the web. What stays each app's own, on purpose:
+## The parts
 
-- **Playing the disc, its menus and buttons, and the remote**: drawn frame by frame from the disc, with timing and
-  focus no page description could carry.
-- **Disc settings and naming titles and scenes**: an administrator's dialogs on the web's title page (**Manage this
-  title**, WittyDisc's), writing to the server's `PUT /api/items/{id}` and this module's `PUT /api/modules/wittybluray/discs/{id}/labels`.
-- **The server-wide disc settings**: WittyDisc's hand-built **Settings, DVDs and Blu-rays**.
-- **WittyMediaPlayer's disc screens**: the desktop player draws its own.
+| Path | What it is |
+|---|---|
+| `crates/witty-bluray` | The engine: the disc's files, its program, the virtual machine, menus, subtitles, which playlist is the film, the disc check, the Java host, the disc session (`witty_bluray::session`), and what is asked of libbluray (feature `libbluray`) |
+| `crates/wittybluray-libbluray` | The module's `libbluray` process, with libbluray's source built in |
+| `crates/wittybluray` | The module and the command-line tool, one program: its routes, a disc's page, the store, settings, the disc check and `cli.rs` |
+| `bdj/` | The Java side of the Java menus: `java/` is the source, `runtime.jar` is built from it and embedded in the engine, `testdata/` holds test JARs |
+| `witty.json`, `api.json`, `settings.json`, `screens.json` | The manifest, the routes, the settings and the page's sections |
+| `docs/` | `RUST-PORT.md` (the design: decisions, budgets and gaps), `PLAYLIST-HEURISTICS.md`, `description.md` |
 
 ## Building and testing
 
-You need Go 1.26 or newer. In a worktree, first run the copy of `dev-modules.mjs` kept above the repositories (`node D:/projects/dev-modules.mjs` on the development machine). It writes a `go.work` that git ignores, so the checkout builds against the repositories beside it. Never run `go work use`.
+You need Rust 1.96 and the `witty` tool (`cargo install --locked --git https://github.com/wittywilla/WittyModule --branch sdk/witty-0.10 witty-cli`).
 
 ```bash
-go vet ./...
+cargo build --release -p wittybluray
 ```
 
 ```bash
-go test ./... -count=1
+cargo fmt --check
 ```
 
 ```bash
-go run github.com/wittywilla/wittymodule/cmd/wittymodule check .
+cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-The last one checks the manifest. On the same tool, `pack -targets linux/amd64 -out release .` builds a release for one system. CI also builds for every system.
+```bash
+cargo test --workspace
+```
 
-The tests run disc code in Java, and skip where there's no Java. `WMS_REQUIRE_JAVA=1` makes a skip a failure, as CI does. `bdj/runtime.jar` is built by `bdj/java/build.sh`, which needs a JDK 11 or newer. You only need that to change the runtime.
+```bash
+witty check --strict
+```
+
+```bash
+witty test
+```
+
+The memory budget (`cargo test -p witty-bluray --features synth --test memory_budget -- --nocapture`), the parsers' fuzz seeds and the ranking scenarios run with the tests. Tests that start Java find it through `JAVA_HOME` (or `WMS_TEST_JAVA`) and skip where there is none; `WMS_REQUIRE_JAVA=1` makes a skip a failure. The real-disc test uses the tester's own disc (`WMS_TEST_BD`); without one it skips. `bdj/runtime.jar` is built by `bdj/java/build.sh`, which needs a JDK 11 or newer; you only need that to change the runtime.
 
 To look at a disc by hand:
 
 ```bash
-go run ./cmd/wittybluray info MY_DISC.iso
+cargo run -p wittybluray -- info MY_DISC.iso
 ```
 
 | Command | What it shows |
 |---|---|
 | `wittybluray info <disc>` | Titles, the disc's program, playlists, clips and streams, 3D and HDR flags |
-| `wittybluray rank <disc> [json]` | Which playlist is the feature and why: every playlist scored, the confidence, editions, episodes, chapters, what in the copy disagrees, and libbluray's second opinion when it is installed |
+| `wittybluray rank <disc> [json]` | Which playlist is the feature and why: every playlist scored, the confidence, editions, episodes, chapters, and what in the copy disagrees |
 | `wittybluray playlist <disc> <n>` | Every item, stream and chapter of one playlist |
 | `wittybluray menu <disc> <playlist>` | A playlist's menu: pages, buttons, every command |
 | `wittybluray walk <disc> [button...]` | Simulates inserting the disc, then pressing menu buttons by id |
 | `wittybluray render <disc> <dir>` | The first menu's pages as PNG files |
 | `wittybluray bdj <disc> [seconds [picture.png [key...]]]` | Java titles and what their code needs; with Java, runs them, pressing the keys named |
+| `wittybluray version` | The version (also `--version`, `-v`) |
 
-To use it as a library, `wittybluray.Open` opens an image or folder, and `wittybluray.NewNav` gives a navigator: `Start`, `PressButton`, `PlaylistEnded` and the rest return what to do next. Check `d.Encrypted` first. `d.MainPlaylist()` is the feature. `d.Analyze(wittybluray.RankOptions{})`, `d.RankPlaylists()`, `d.Episodes()` and `d.Explain()` give the whole ranking, with the same shape as WittyDVD's; `pl.Chapters()` gives a playlist's chapters on its playing time and `d.Consistency()` where the copy's structures disagree.
+With no command the program is the module, so a host can start it.
 
-### libbluray as a second opinion (optional)
+### libbluray as a second opinion
 
-WittyBluray needs nothing installed, and no libbluray code is in it or shipped with it. If a libbluray shared library is on the machine, the `libbluray` package loads it when asked (`dlopen` or `LoadLibrary` through [purego](https://github.com/ebitengine/purego): no cgo, nothing at build time) and compares its list of playlists, their lengths, chapters and angles, and the title it would play as the feature, with WittyBluray's. Disagreements are listed and lower the ranking's confidence; WittyBluray's own answer is never replaced. `wittybluray rank`, the diagnoser, and the helper's `ranking` call with `shown: true` are what ask.
+WittyBluray's own reading uses no libbluray code. For a second opinion the module ships a separate program, `wittybluray-libbluray`, with libbluray 1.5.0 built in, so there is nothing to install. Turn on "Ask libbluray for a second opinion", and an administrator's "Compare with libbluray" asks it. The program sees only a copy of the disc's navigation files. The command line asks the program you name:
 
 ```bash
-brew install libbluray        # or your system's package; nothing to rebuild
-go run ./cmd/wittybluray rank MY_DISC.iso
+wittybluray rank <disc> --libbluray target/release/wittybluray-libbluray
 ```
 
-- It is built for 64-bit macOS and Windows always, and for Linux with `-tags libbluray` (still without cgo). The release's Linux program is a static binary that runs on any distribution, and a loader would tie it to the machine's C library; build with the tag for your own machine if you want the comparison there. `-tags nolibbluray` leaves it out everywhere.
-- `WITTYBLURAY_LIBBLURAY=off` turns loading off, and `WITTYBLURAY_LIBBLURAY=/path/to/libbluray.so.2` names the one file to load. `libbluray.Capability()` says what was found.
-- It is never used to decrypt. A disc is only handed to libbluray when its streams are clear and it has no `AACS` and no `BDSVM` folder at all, so libbluray has no reason to load libaacs or libbdplus; `LIBAACS_PATH` and `LIBBDPLUS_PATH` are pointed at a path that doesn't exist besides. No key file is given, and `bd_read` isn't bound at all.
+Playlists, lengths, chapters, angles and the title it would play are compared with WittyBluray's. Disagreements are listed and lower the ranking's confidence; WittyBluray's own answer is never replaced. It never decrypts: a disc is only handed over when its streams are clear and it has no `AACS` and no `BDSVM` folder, no key file is given, and the parts of libbluray that load a decryption library or start Java aren't in the program.
 
-`wittyblurayplayer/` is the same engine as a program of its own for WittyMediaPlayer, with its own `go.mod` and manifest.
+libbluray is VideoLAN's, under the LGPL 2.1 or later. Its source is in `crates/wittybluray-libbluray/vendor`, with fixes for damaged discs, so you can build the program with a version of your own.
 
-**Working on a Mac?** Start with WittyMediaServer's [MAC-START-HERE.md](https://github.com/wittywilla/WittyMediaServer/blob/v0.9.0-alpha/MAC-START-HERE.md): what to install, what to clone, and every Mac task in order: this repository's is item 7.6 (#18).
+### As a library
+
+`witty_bluray::open` opens an image or folder (`open_fs` any `witty_disc_fs::DiscFs`), and `witty_bluray::Nav` is the navigator: `start`, `press_button`, `playlist_ended` and the rest return a `Step` saying what to do next. Check `Disc::encrypted` first. `Disc::main_playlist()` is the feature. `Disc::analyze`, `rank_playlists`, `episodes` and `explain` give the whole ranking, with the same shape as WittyDVD's. `Playlist::chapters` gives a playlist's chapters on its playing time and `Disc::consistency` where the copy's structures disagree. `witty_bluray::session::open` gives a disc session on WittyDisc's contract.
+
+The decisions, budgets and gaps are in [docs/RUST-PORT.md](docs/RUST-PORT.md).
 
 ## Licence
 
-GNU Affero General Public License v3.0 (or later): see [LICENSE](LICENSE) and [NOTICE](NOTICE). If you redistribute it or build on it, please keep the NOTICE attribution. It's an original implementation and contains no code from other players. `bdj/runtime.jar` is original code that re-implements the published interfaces disc applications link against, and contains no Java runtime. Each release archive carries a `THIRD-PARTY-NOTICES.txt` for what its programs link.
+GNU Affero General Public License v3.0 (or later): see [LICENSE](LICENSE) and [NOTICE](NOTICE). If you redistribute it or build on it, please keep the NOTICE attribution. It's an original implementation and contains no code from other players. `bdj/runtime.jar` is original code that re-implements the published interfaces disc applications link against, and contains no Java runtime.
 
-
-<!-- module-kit -->
 ## Releasing
 
-A version tag builds a program for every platform, signs the checksum list, and publishes a release that servers can install.
+`witty bump` raises the version everywhere it is written; `witty needs-bump` fails when code changed since the last tag and the version didn't. A tag `v<version>` builds, signs and publishes the packages (`witty pack`, with the `WITTY_KEY` secret of the `release` environment). How releases and withdrawals work is in the SDK's [RELEASING.md](https://github.com/wittywilla/WittyModule/blob/sdk/witty-0.10/docs/RELEASING.md).
 
-Versions move in small steps as work lands. `go run github.com/wittywilla/wittymodule/cmd/wittymodule@v0.6.0 bump .` raises it
-everywhere it is written (add `-part minor` for a bigger step). A bump isn't a release: nothing is
-tagged or published until you tag it. CI fails when code changed since the last tag and the version
-didn't, because tags never move.
+<!-- witty -->
+## Releases
 
-To release:
-
-1. Check that `version` in `module.json` is the one to publish, with the bump committed.
-2. Tag that commit and push the tag: `git tag vX.Y.Z`, then `git push origin vX.Y.Z`. A tag with a
-   suffix, such as `v1.2.0-beta`, is published as a prerelease.
-3. Watch the *Actions* tab. The signing step uses the `WMS_SIGNING_KEY` secret of the `release` environment, and nothing is published without it.
-
-To take a version back, run the *withdraw* workflow from the *Actions* tab. It adds the version to a signed list on the release tagged `withdrawals`, which servers read.
-
-Licensed under AGPL-3.0-or-later: see [LICENSE](LICENSE) and [NOTICE](NOTICE).
-<!-- /module-kit -->
+A `v<version>` tag that matches `witty.json` builds the packages, signs them and publishes a release
+(`.github/workflows/release.yml`). The *withdraw* workflow on the *Actions* tab takes a version back.
+<!-- /witty -->
 
 ## Legal
 

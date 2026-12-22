@@ -1,0 +1,114 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 WittyWilla and contributors
+
+# cargo-fuzz targets for the Blu-ray parsers (`cargo +nightly fuzz run <target>`). A workspace of its
+# own, so the main workspace and its lockfile don't see it.
+
+[package]
+name = "witty-bluray-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+witty-bluray = { path = "../crates/witty-bluray", features = ["synth"] }
+# The revision the workspace uses (its Cargo.toml).
+witty-isofs = { git = "https://github.com/wittywilla/WittyDisc", rev = "08e94274ed68dde5bb89d60a630dfd6f28163958" }
+
+[workspace]
+
+[[bin]]
+name = "index"
+path = "fuzz_targets/index.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mobj"
+path = "fuzz_targets/mobj.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mpls"
+path = "fuzz_targets/mpls.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "clpi"
+path = "fuzz_targets/clpi.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bdjo"
+path = "fuzz_targets/bdjo.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "meta"
+path = "fuzz_targets/meta.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ig"
+path = "fuzz_targets/ig.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pg"
+path = "fuzz_targets/pg.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "textst"
+path = "fuzz_targets/textst.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sound"
+path = "fuzz_targets/sound.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "class_constants"
+path = "fuzz_targets/class_constants.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "jar"
+path = "fuzz_targets/jar.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "disc"
+path = "fuzz_targets/disc.rs"
+test = false
+doc = false
+bench = false
