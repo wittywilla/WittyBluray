@@ -257,7 +257,7 @@
         "id": "disc-settings",
         "label": "Disc settings",
         "icon": "settings",
-        "admin": false,
+        "admin": true,
         "on": "item",
         "mediaKinds": [
           "bluray-iso",

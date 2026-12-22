@@ -13,6 +13,7 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 - **New: diagnose a Blu-ray that isn't in a library.** An administrator picks a folder or a disc image, and WittyBluray says what is on it, what is damaged, and whether it is copy-protected.
 - **New settings:** low power (cheaper picture handling for a small computer), country, and a language each for audio, subtitles and menus (each person's own). Region is A, B or C.
 - **Menus go on without a gap.** The menu that follows a disc's intro is prepared while the intro still plays.
+- **"Disc settings" is in an administrator's menu only.** Others could open it and change nothing.
 - **What is on the disc.** When an administrator says in "Disc settings" that a disc is a movie or a TV series, it is said on its item too, and a library can be grouped by it.
 - **A change of someone's limits counts at once.** A disc they may no longer see is closed, and its stream ended. The module asks for `users.read` for it.
 - **Fewer requests.** A disc read from one place on is read ahead by up to half a megabyte, one such piece for all its files, and a jump drops it.

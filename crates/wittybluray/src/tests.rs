@@ -1502,6 +1502,7 @@ fn manifest_has_the_disc_dialogs() {
     }
     for a in f["extends"]["actions"].as_array().unwrap() {
         assert!(m["extends"]["actions"].as_array().unwrap().contains(a), "action {}", a["id"]);
+        assert_eq!(a["admin"], true, "a viewer is offered neither");
     }
 }
 
