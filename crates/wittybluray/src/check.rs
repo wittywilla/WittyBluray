@@ -2,13 +2,15 @@
 // Copyright (C) 2026 WittyWilla and contributors
 
 //! The disc check as the module runs it. The check itself is the engine's
-//! (`witty_bluray::diagnose`). Here it is offered two ways:
+//! (`witty_bluray::diagnose`). Here it is offered three ways:
 //!
 //! - `POST /discs/{item}/check` (`checkDisc`, administrators): checks one disc and answers every finding. The body
 //!   may carry a job's `run`: progress is then reported to the host through `cx.progress`, and the menu crawl, which
 //!   can take minutes, is the last part of the bar.
 //! - the host's diagnostics ask the `disc` check (`extends.checks`, `runCheck`): it checks the Blu-rays of the
 //!   library, a few at a time, and says whether any of them has a problem.
+//! - `wittybluray:diagnose` (`extends.diagnose`, administrators): checks a folder or an image picked by its path,
+//!   in a library or not, through WittyDisc's shared check. The host lets the module read it for that task only.
 //!
 //! Asked for, a check also reads every sector (`damage`), with the scan disc modules share
 //! (`witty_disc_check`) and its Blu-ray part, the stream files' framing. Checks wait in one [`LINE`]: one
@@ -23,9 +25,17 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{future::Future, sync::Arc};
-use witty::{Cx, Problem, host::Item, module::CheckResult};
-use witty_bluray::diagnose::{self, Collector, DiscOptions, Finding, Severity};
-use witty_disc_check::{DamageOptions, Line, LineError, M2ts, Rest};
+use std::time::Duration;
+use witty::{
+    Cx, Problem,
+    host::{DiagnoseReport, Item},
+    module::{CheckResult, DiagnoseRequest},
+};
+use witty_bluray::diagnose::{self, Collector, DiscOptions, Finding, Severity, SharedFs};
+use witty_disc_check::{
+    DamageOptions, DiscKind, Engine, Line, LineError, M2ts, Rest,
+    module::{self, Diagnose},
+};
 
 /// The line every check of this process waits in.
 pub static LINE: Line = Line::new();
@@ -149,12 +159,16 @@ pub fn bar(o: &mut DiscOptions, damage: bool) -> f64 {
 
 /// A check's turn in the line, or why there is none.
 pub async fn turn(line: &Line) -> Result<witty_disc_check::Turn<'_>, Problem> {
-    line.turn().await.map_err(|e| match e {
+    line.turn().await.map_err(no_turn)
+}
+
+fn no_turn(e: LineError) -> Problem {
+    match e {
         LineError::Full => {
             Problem::new(429, "WB0429", "Too many disc checks are waiting", e.to_string()).fix("Try again when the others are done.")
         }
         LineError::Closed => Problem::new(503, "WB0503", "The module is stopping", e.to_string()).fix("Try again in a moment."),
-    })
+    }
 }
 
 impl Checks for Real<'_> {
@@ -308,4 +322,72 @@ pub(crate) async fn post_check(
 
 pub(crate) async fn run_library_check(cx: Cx) -> Result<CheckResult, Problem> {
     do_library_check(&Real(&cx), &LINE).await
+}
+
+/// The engine's check, told to the shared one's job.
+struct Told<'a>(&'a dyn witty_disc_check::Job, &'a dyn Rest);
+
+impl diagnose::Job for Told<'_> {
+    fn step(&self, phase: &str, fraction: f64) {
+        self.0.step(phase, fraction);
+    }
+    fn progress(&self, fraction: f64) {
+        self.0.progress(fraction);
+    }
+    fn add(&self, f: Finding) {
+        let severity = match f.severity {
+            Severity::Ok => witty_disc_check::Severity::Ok,
+            Severity::Info => witty_disc_check::Severity::Info,
+            Severity::Warn => witty_disc_check::Severity::Warn,
+            Severity::Problem => witty_disc_check::Severity::Problem,
+        };
+        self.0.add(witty_disc_check::Finding { severity, title: f.title, what: f.what, fix: f.fix, details: f.details, more: f.more });
+    }
+    // The shared report has the name the disc's files gave it.
+    fn set_label(&self, _: &str) {}
+    fn rest(&self, spent: Duration) -> bool {
+        self.1.rest(spent);
+        !self.0.stopped()
+    }
+    fn stopped(&self) -> bool {
+        self.0.stopped()
+    }
+}
+
+/// The engine's check of a Blu-ray, for WittyDisc's check of a path. With `second`, libbluray is asked too.
+pub fn engine(mut o: DiscOptions, damage: bool, second: bool) -> Engine<'static> {
+    Box::new(move |job, rest, fs| {
+        let told = Told(job, rest);
+        let from = bar(&mut o, damage);
+        let mut why_not = None;
+        if second {
+            match libbluray_reading(Box::new(SharedFs(fs.clone()))) {
+                Ok(info) => o.libbluray = Some(info),
+                Err(why) => why_not = Some(why),
+            }
+        }
+        let out = diagnose::check(&told, fs.clone(), &o);
+        if let Some(why) = why_not {
+            diagnose::Job::add(&told, not_compared(&why));
+        }
+        if damage && !diagnose::Job::stopped(&told) {
+            let o = DamageOptions { from, where_fn: Some(&out.where_fn), scrambled: out.scrambled, formats: vec![Box::new(M2ts::new())] };
+            witty_disc_check::scan_damage(job, rest, fs.as_ref(), o);
+        }
+        out.scrambled
+    })
+}
+
+/// `extends.diagnose`: an administrator picked a folder or an image.
+pub(crate) async fn run_diagnose(cx: Cx, req: DiagnoseRequest) -> Result<DiagnoseReport, Problem> {
+    let damage = module::chosen(&req, "damage", true);
+    let mut o = DiscOptions { crawl: module::chosen(&req, "crawl", false), ..Default::default() };
+    // The Java menus, which Java, and libbluray's second opinion are the administrator's settings.
+    let mut second = false;
+    if let Ok(s) = cx.host_as_module().get_settings().await {
+        let p = Prefs::from_settings(&s);
+        (o.bdj, o.java, second) = (p.bdj, p.java_path, p.libbluray);
+    }
+    let d = Diagnose { want: DiscKind::Bluray, damage, engine: Some(engine(o, damage, second)), no_turn };
+    module::diagnose(&cx, &LINE, &req, d).await
 }

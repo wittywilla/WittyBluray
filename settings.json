@@ -6,13 +6,13 @@
     "bdj": {
       "type": "boolean",
       "title": "Java menus (BD-J)",
-      "description": "Run the Java programs some Blu-rays use for their menus. Needs Java 8 or newer on the server, which isn't shipped. Off: those discs play from their playlists.",
+      "description": "Run the Java programs some Blu-rays use for their menus. The Java they need comes with the module. Off: those discs play from their playlists.",
       "default": false
     },
     "javaPath": {
       "type": "string",
-      "title": "Java",
-      "description": "The Java program, or a Java's folder. Empty: found on the machine (JAVA_HOME, then the PATH, then the usual places).",
+      "title": "Your own Java",
+      "description": "Run Java menus on this Java (8 or newer) instead of the one that comes with the module: the program, or its folder. Empty: the module's own.",
       "default": "",
       "maxLength": 1024
     },

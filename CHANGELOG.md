@@ -10,8 +10,9 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 - **Rewritten in Rust, on module API 7.** The module is one program the server starts when a Blu-ray is wanted and stops when it is idle (`run: on-demand`). It is built for WittyMediaServer 0.10.0-alpha and later; servers 0.9.x keep the 0.6.x line. The engine, the disc session, the command-line tool and the Java host are all Rust, in two crates, `witty-bluray` and `wittybluray`. No Go is left. The Java for Java (BD-J) menus under `bdj/` stays Java.
 - **No helper program.** The module links the engine and WittyDisc's disc session routes in its own process. The old command list is gone: its actions are the routes in `api.json` and the buttons in `screens.json`.
 - **New: Check this disc.** An administrator can check a disc from its page, and the host's library check looks at up to 20 Blu-rays. It reports encryption, damage, structure, the ranking, clips and Java menus, and presses every menu button to list the dead ends. Asked to, it reads every sector to find what can't be read, empty stretches and broken stream packets. One check runs at a time and a few wait.
+- **New: diagnose a Blu-ray that isn't in a library.** An administrator picks a folder or a disc image, and WittyBluray says what is on it, what is damaged, and whether it is copy-protected.
 - **New settings:** low power (cheaper picture handling for a small computer), country, and a language each for audio, subtitles and menus (each person's own). Region is A, B or C.
-- **HDR and picture height** are told to the server for each playlist, and a slideshow's music plays beside its pictures. A text subtitle's outline colour is kept.
+- **HDR and picture height** are told to the player for each playlist, and a slideshow's music plays beside its pictures. A text subtitle's outline colour is kept.
 - **The command line** is the same program as the module. A bare start is the module; `info`, `rank`, `playlist`, `menu`, `walk`, `render`, `bdj` and `version` run as before, with the same output. `render` now says so and exits 1 when a menu page has nothing to draw.
 - **Memory:** opening and ranking a 2,000-playlist disc holds 36.7 MiB at most, and a test counts it. The module's limit is 96 MB.
 - **A second opinion from libbluray, with nothing to install.** libbluray 1.5.0 comes with the module, in a program of its own that only ever sees the disc's navigation files. Turn on "Ask libbluray for a second opinion", and an administrator's "Compare with libbluray" asks it. Encrypted discs are never compared, and the program can't load a decryption library.
@@ -19,7 +20,8 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 
 ### What changed for users
 
-- Java menus are still off until an administrator turns them on and a Java is found. On Linux they still run in namespaces of their own where the system allows them: no network, no shared IPC, only the server's own user.
+- **Java comes with the module.** Discs with Java (BD-J) menus need nothing installed: each package has a small Java runtime of its own. The server's own Java is used only when the setting names it.
+- Java menus are still off until an administrator turns them on. On Linux they still run in namespaces of their own where the system allows them: no network, no shared IPC, only the server's own user.
 - A disc's saved Java scores start again: the Java storage key changed, and there is no migration in alpha.
 - JSON answers write `[]` where they wrote `null` for an empty list.
 - The command line asks libbluray when told where the helper program is: `wittybluray rank <disc> --libbluray <helper>`. `WITTYBLURAY_LIBBLURAY` is gone, and nothing searches for a library.

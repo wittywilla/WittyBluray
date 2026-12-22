@@ -37,8 +37,9 @@
     },
     {
       "capability": "programs",
-      "why": "Starts Java for discs with Java (BD-J) menus, only when an administrator turns that on. Only the bdj process, which does nothing else, may.",
+      "why": "Starts the Java that comes with the module for discs with Java (BD-J) menus, only when an administrator turns that on, or a Java of the server's that an administrator names. Only the bdj process, which does nothing else, may.",
       "programs": [
+        "java/bin/java",
         "tool:java"
       ],
       "optional": true
@@ -50,6 +51,10 @@
     {
       "capability": "library.write",
       "why": "Gives each Blu-ray it describes a play address that opens this module's player."
+    },
+    {
+      "capability": "diagnose",
+      "why": "Looks at a Blu-ray folder or image an administrator picks, only for that task, and says what is on it, what is damaged and whether it is copy-protected."
     }
   ],
   "processes": {
@@ -63,7 +68,8 @@
         "store",
         "data",
         "features.provide",
-        "library.write"
+        "library.write",
+        "diagnose"
       ],
       "limits": {
         "memory": "128MB",
@@ -102,8 +108,11 @@
       "main": "wittybluray"
     },
     "bdj": {
-      "kind": "rust",
-      "main": "wittybluray"
+      "kind": "command",
+      "command": [
+        "sh",
+        "scripts/build-bdj.sh"
+      ]
     },
     "libbluray": {
       "kind": "rust",
@@ -117,6 +126,49 @@
       "license": "LGPL-2.1-or-later",
       "source": "https://download.videolan.org/pub/videolan/libbluray/last/libbluray-1.5.0.tar.xz",
       "text": "licenses/libbluray.txt"
+    },
+    {
+      "name": "OpenJDK (Eclipse Temurin)",
+      "version": "21.0.13.1+2",
+      "license": "GPL-2.0-only WITH Classpath-exception-2.0",
+      "source": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz",
+      "text": "licenses/openjdk.txt",
+      "files": {
+        "linux-x64": [
+          "bundled/linux-x64/java/"
+        ],
+        "linux-arm64": [
+          "bundled/linux-arm64/java/"
+        ],
+        "macos-x64": [
+          "bundled/macos-x64/java/"
+        ],
+        "macos-arm64": [
+          "bundled/macos-arm64/java/"
+        ],
+        "windows-x64": [
+          "bundled/windows-x64/java/"
+        ]
+      }
+    },
+    {
+      "name": "OpenJDK (Eclipse Temurin), Windows on Arm",
+      "version": "21.0.12.1+1",
+      "license": "GPL-2.0-only WITH Classpath-exception-2.0",
+      "source": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.12.1%2B1/OpenJDK21U-jdk-sources_21.0.12.1_1.tar.gz",
+      "text": "licenses/openjdk.txt",
+      "files": {
+        "windows-arm64": [
+          "bundled/windows-arm64/java/"
+        ]
+      }
+    },
+    {
+      "name": "IBM Plex Sans",
+      "version": "1.3.6",
+      "license": "OFL-1.1",
+      "source": "https://github.com/IBM/plex/tree/%40ibm/plex-sans%401.3.6/packages/plex-sans",
+      "text": "licenses/ibm-plex-sans.txt"
     }
   ],
   "routes": "api.json",
@@ -148,7 +200,8 @@
   "events": {
     "subscribe": [
       "library.item.removed",
-      "activity.changed"
+      "activity.changed",
+      "task.cancelled"
     ]
   },
   "data": {
@@ -164,6 +217,24 @@
         "process": "main"
       }
     ],
+    "diagnose": {
+      "process": "main",
+      "kinds": [
+        {
+          "name": "bluray",
+          "title": "Blu-ray",
+          "markers": [
+            "BDMV"
+          ],
+          "extensions": [
+            ".iso",
+            ".img",
+            ".udf"
+          ]
+        }
+      ],
+      "options": "views/disc-settings/diagnose-options.json"
+    },
     "actions": [
       {
         "id": "disc-settings",

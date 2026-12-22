@@ -41,6 +41,18 @@ pub const SYN_BYTES_PER_SEC: u32 = 3 << 20;
 // ---------------------------------------------------------------- small helpers
 
 /// Two bytes, big-endian.
+/// The Java the tests that run one use, as [`crate::bdj::Java::find`] takes it: `WMS_TEST_JAVA`, else `JAVA_HOME`,
+/// else the runtime `scripts/java-runtime.sh` made for this machine in this repository. Empty when there is none.
+pub fn test_java() -> String {
+    let named = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    if let Some(j) = named("WMS_TEST_JAVA").or_else(|| named("JAVA_HOME")) {
+        return j;
+    }
+    let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
+    let made = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../bundled/{}-{arch}/java", std::env::consts::OS));
+    if made.join("bin").is_dir() { made.display().to_string() } else { String::new() }
+}
+
 pub fn be16(v: usize) -> Vec<u8> {
     vec![(v >> 8) as u8, v as u8]
 }

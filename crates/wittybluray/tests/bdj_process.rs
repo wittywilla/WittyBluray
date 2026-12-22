@@ -23,10 +23,10 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// A Java that can run the platform, or `None` (said) when this machine has none.
+/// A Java that can run the platform (`synth::test_java`), or `None` (said) when this machine has none.
 fn java() -> Option<String> {
     let cache = tempfile::tempdir().unwrap();
-    let found = witty_bluray::bdj::Java::find("").and_then(|mut j| j.probe(cache.path()).map(|_| j.path.display().to_string()));
+    let found = witty_bluray::bdj::Java::find(&synth::test_java()).and_then(|mut j| j.probe(cache.path()).map(|_| j.path.display().to_string()));
     match found {
         Ok(p) => Some(p),
         Err(e) => {

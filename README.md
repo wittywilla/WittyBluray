@@ -26,11 +26,12 @@ It's a module of [WittyMediaServer](https://github.com/wittywilla/WittyMediaServ
 - **Reads without mounting:** `.iso` and `.img` images and `BDMV` folders, through WittyDisc.
 - **4K and HDR:** it reads 2160p HEVC streams with their HDR10, HDR10+ and Dolby Vision flags, and tells the server, so a player can choose what to do on an SDR screen.
 - **Subtitles** from the disc's presentation graphics and text subtitles, read in windows so a large film is never scanned whole.
-- **Java (BD-J) menus,** only if you install a Java and turn this on. None is shipped. They run through the host's sandbox, and without Java the disc plays from its playlists, with a note saying why.
+- **Java (BD-J) menus,** when you turn this on. The Java they need comes with the module, so there is nothing to install. They run through the host's sandbox; when they are off, or can't run, the disc plays from its playlists, with a note saying why.
 - **Finds the feature among decoys.** Every playlist is scored from the disc's unencrypted navigation alone: distinct versus total time; repeated, shuffled or missing clips; fake short clips; how each clip joins the next; chapters, streams and file sizes; and where the disc's HDMV program leads, read by following its registers without running it, or what its Java program names, read from its class files. The real film is picked among the hundreds or thousands of decoy playlists some discs carry, each cut of a film with several is listed, a TV disc's episodes come in order, and the answer comes with its reasons and a confidence. See [docs/PLAYLIST-HEURISTICS.md](docs/PLAYLIST-HEURISTICS.md).
 - **Reads copies that went wrong.** Every length in every file is checked, a damaged part of a file is left out and named, each structure falls back on its `BACKUP` copy when it is missing, unreadable or contradicts the rest of the disc, and playlists, clip information and stream file sizes are checked against each other. A copy with no `index.bdmv` or `MovieObject.bdmv` plays from its playlists.
 - **Refuses encrypted discs.** AACS-encrypted discs are refused and BD+ is not run. Nothing is decrypted. The server makes its own check as well, whatever a module says.
 - **Checks a disc.** An administrator's **Check this disc** (and the host's library check) reports what is wrong with a copy, presses every menu button and lists the dead ends.
+- **Diagnoses a folder or an image.** An administrator picks one, in a library or not, and learns what is on it, what is damaged and whether it is copy-protected.
 - **Tells you what's on a disc.** The `wittybluray` command-line tool reports all of this, simulates the menus and draws menu pages.
 
 It doesn't do these yet:
@@ -51,7 +52,6 @@ An admin adds it from the module store inside WittyMediaServer: **Settings, Modu
 ## What it needs
 
 - The server's `transcode`, which turns a playlist into a stream.
-- Java 8 or newer on the server, only for discs with Java menus, and only if you turn that on.
 - [WittyDisc](https://github.com/wittywilla/WittyDisc)'s crates, which read the images (`witty-isofs`, `witty-disc-fs`) and serve the disc session's routes (`witty-disc-session`, `witty-disc-routes`). They are built in.
 - No media comes with it.
 
@@ -64,7 +64,7 @@ The host draws these from `settings.json`.
 | Setting | What it does |
 |---|---|
 | Java menus (BD-J) | Runs the Java programs some Blu-rays use for their menus. Off by default. Off: those discs play from their playlists |
-| Java | The Java program, or a Java's folder. Empty: found on the machine (`JAVA_HOME`, then the `PATH`, then the usual places) |
+| Your own Java | Empty: the Java that comes with the module. Otherwise a Java of yours (8 or newer) to run instead: the program, or its folder. No other Java on the machine is looked for |
 | Region | A, B or C: the region the player says it is, for discs that check |
 | Age for parental checks | The age the player gives discs that check it. 0: no limit |
 | Audio, subtitle and menu language | The language a disc starts in when it has it, as a two or three letter code. Each person's own |
@@ -96,6 +96,7 @@ A Blu-ray's page in every WittyMediaServer app comes from this module's `screens
 | `crates/witty-bluray` | The engine: the disc's files, its program, the virtual machine, menus, subtitles, which playlist is the film, the disc check, the Java host, the disc session (`witty_bluray::session`), and what is asked of libbluray (feature `libbluray`) |
 | `crates/wittybluray-libbluray` | The module's `libbluray` process, with libbluray's source built in |
 | `crates/wittybluray` | The module and the command-line tool, one program: its routes, a disc's page, the store, settings, the disc check and `cli.rs` |
+| `scripts/java-runtime.sh` | Makes the small Java runtime the menus run on, with `jlink`, from the OpenJDK build `scripts/java-runtime.lock` pins. `witty test` and `witty pack` run it (`build.bdj`, `scripts/build-bdj.sh`) for the platform they build, into `bundled/<platform>/java` |
 | `bdj/` | The Java side of the Java menus: `java/` is the source, `runtime.jar` is built from it and embedded in the engine, `testdata/` holds test JARs |
 | `witty.json`, `api.json`, `settings.json`, `screens.json` | The manifest, the routes, the settings and the page's sections |
 | `docs/` | `RUST-PORT.md` (the design: decisions, budgets and gaps), `PLAYLIST-HEURISTICS.md`, `description.md` |
@@ -128,7 +129,7 @@ witty check --strict
 witty test
 ```
 
-The memory budget (`cargo test -p witty-bluray --features synth --test memory_budget -- --nocapture`), the parsers' fuzz seeds and the ranking scenarios run with the tests. Tests that start Java find it through `JAVA_HOME` (or `WMS_TEST_JAVA`) and skip where there is none; `WMS_REQUIRE_JAVA=1` makes a skip a failure. The real-disc test uses the tester's own disc (`WMS_TEST_BD`); without one it skips. `bdj/runtime.jar` is built by `bdj/java/build.sh`, which needs a JDK 11 or newer; you only need that to change the runtime.
+The memory budget (`cargo test -p witty-bluray --features synth --test memory_budget -- --nocapture`), the parsers' fuzz seeds and the ranking scenarios run with the tests. Tests that start Java use `WMS_TEST_JAVA`, else `JAVA_HOME`, else the runtime `scripts/java-runtime.sh` made in `bundled/`, and skip where there is none (the `bdj` command's test: `WITTYBLURAY_JAVA`); `WMS_REQUIRE_JAVA=1` makes a skip a failure. The real-disc test uses the tester's own disc (`WMS_TEST_BD`); without one it skips. `bdj/runtime.jar` is built by `bdj/java/build.sh`, which needs a JDK 11 or newer; you only need that to change the runtime.
 
 To look at a disc by hand:
 
@@ -169,7 +170,7 @@ The decisions, budgets and gaps are in [docs/RUST-PORT.md](docs/RUST-PORT.md).
 
 ## Licence
 
-GNU Affero General Public License v3.0 (or later): see [LICENSE](LICENSE) and [NOTICE](NOTICE). If you redistribute it or build on it, please keep the NOTICE attribution. It's an original implementation and contains no code from other players. `bdj/runtime.jar` is original code that re-implements the published interfaces disc applications link against, and contains no Java runtime.
+GNU Affero General Public License v3.0 (or later): see [LICENSE](LICENSE) and [NOTICE](NOTICE). If you redistribute it or build on it, please keep the NOTICE attribution. It's an original implementation and contains no code from other players. `bdj/runtime.jar` is original code that re-implements the published interfaces disc applications link against, and contains no Java runtime. The packages also hold a Java runtime made from OpenJDK (GPL-2.0-only WITH Classpath-exception-2.0) and, on Linux, IBM Plex Sans (OFL-1.1): see NOTICE.
 
 ## Releasing
 

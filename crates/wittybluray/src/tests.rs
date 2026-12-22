@@ -1220,6 +1220,24 @@ mod disc_check {
         assert!(seen.lock().unwrap().windows(2).all(|w| w[0] <= w[1]), "progress only goes forward");
     }
 
+    /// A path an administrator picked goes through WittyDisc's check with this module's engine.
+    #[test]
+    fn a_picked_folder_is_checked_by_the_engine() {
+        use witty_disc_check::{DiscKind, NoRest, PathOptions, check_path};
+        let (s, _) = synth::small_disc(5);
+        let dir = s.write_folder();
+        let look = |path: &std::path::Path| {
+            let engine = Some(crate::check::engine(DiscOptions { crawl: true, ..Default::default() }, true, false));
+            let job = witty_disc_check::Collector::default();
+            check_path(&job, &NoRest, path, PathOptions { damage: true, want: Some(DiscKind::Bluray), engine })
+        };
+        let r = look(dir.path());
+        assert!(r.kind == DiscKind::Bluray && r.refused.is_empty() && r.findings.len() > 3, "{r:?}");
+        assert_eq!(r.findings[0].title, "This is a Blu-ray");
+        let none = tempfile::tempdir().unwrap();
+        assert_eq!(look(none.path()).findings[0].title, "No disc here");
+    }
+
     /// A disc its host knows by no name is named by the check, with the name in the disc's own metadata; a
     /// disc the host already names (a folder's name) gets no other name from the check.
     #[test]
@@ -1421,6 +1439,19 @@ fn manifest_has_the_disc_dialogs() {
     }
 }
 
+/// `wittybluray:diagnose` is offered for a Blu-ray's folder and images, answered by `main`, with its options.
+#[test]
+fn manifest_offers_a_diagnose() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let m: Value = serde_json::from_slice(&std::fs::read(root.join("witty.json")).unwrap()).unwrap();
+    let d = &m["extends"]["diagnose"];
+    assert_eq!((d["process"].as_str(), d["kinds"][0]["markers"][0].as_str()), (Some("main"), Some("BDMV")));
+    assert!(m["processes"]["main"]["permissions"].as_array().unwrap().iter().any(|p| p == "diagnose"));
+    assert!(m["events"]["subscribe"].as_array().unwrap().iter().any(|e| e == "task.cancelled"));
+    let o: Value = serde_json::from_slice(&std::fs::read(root.join(d["options"].as_str().unwrap())).unwrap()).unwrap();
+    assert_eq!((&o["properties"]["damage"]["default"], &o["properties"]["crawl"]["default"]), (&json!(true), &json!(false)));
+}
+
 /// The shared feature disc.playback is offered as WittyDisc's fragment says, with its contract on disk.
 #[test]
 fn manifest_offers_disc_playback() {
@@ -1597,7 +1628,7 @@ fn other_versions_rows_only_when_there_are_several() {
 }
 
 /// DSC-016, DSC-017, DSC-019 to DSC-022 (the Blu-ray half): the module's settings and their defaults: region A,
-/// no age or country limit, the disc's own languages, low power off, Java menus off and Java found by itself.
+/// no age or country limit, the disc's own languages, low power off, Java menus off and the package's own Java.
 #[test]
 fn settings_file_has_the_blu_ray_settings_and_defaults() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
