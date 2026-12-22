@@ -69,6 +69,22 @@ pub(crate) fn place(main: &Stream, second: &Stream, at: Option<PipPlace>, size: 
     (x, y, width)
 }
 
+/// A subtitle stream as a player is told of it: one it can't take out of the film's own stream is drawn from the
+/// session's events.
+pub(crate) fn subtitle_track(n: usize, s: &Stream) -> Track {
+    let external = s.coding == 0x92 || s.entry_type != 1;
+    let id = if external { 0 } else { i64::from(s.pid) };
+    Track { n: n as i64, language: s.lang.clone(), id, external, ..Track::default() }
+}
+
+/// The subtitles register 2 has chosen for picture in picture (from 0), which are shown in place of the film's.
+/// They count only while a picture that goes with them is shown.
+pub(crate) fn pip_subtitle(it: &PlayItem, register: u32, video: Option<i64>) -> Option<i64> {
+    let v = video.and_then(|v| it.sec_video.get(usize::try_from(v).ok()?))?;
+    let n = (register >> 16 & 0xfff).checked_sub(1)?;
+    (register >> 30 & 1 == 1 && v.with_pg.iter().any(|p| u32::from(*p) == n)).then_some(i64::from(n))
+}
+
 impl Core {
     /// Puts what is on into a title's media, and what the disc offers into its view. `item` is the play item,
     /// `start` where playback begins.
@@ -85,9 +101,13 @@ impl Core {
         if let Some((n, s)) = is.video.and_then(|n| it.sec_video.get(n).map(|s| (n, s))) {
             match (self.second_media(laid, s, false), it.video.first()) {
                 (Ok((media, at)), Some(main)) => {
-                    let pi = laid.find(item);
-                    let clip_time = pi.map_or(0, |p| p.start_pts.saturating_add(((start - p.start).max(0.0) * 45000.0) as u32));
-                    let (x, y, width) = place(main, s, laid.pl.pip_place(item, n, clip_time), (register >> 24) & 15);
+                    // Its place when it is first seen: where playback starts, or where it begins if that is later.
+                    let seen = start.max(at);
+                    let ticks = |sec: f64| (sec.max(0.0) * 45000.0) as u32;
+                    let film = laid.find(item).map_or(0, |p| p.start_pts.saturating_add(ticks(seen - p.start)));
+                    let own = laid.pl.sub_paths.get(s.sub_path).and_then(|p| p.items.first()).map_or(0, |i| i.in_);
+                    let own = own.saturating_add(ticks(seen - at));
+                    let (x, y, width) = place(main, s, laid.pl.pip_place(item, n, film, own), (register >> 24) & 15);
                     let share = |v: f64| (v * 10000.0) as i64;
                     m.token += &format!("-v{}.{:x}.{}.{}.{}.{}", s.sub_path, s.pid, share(x), share(y), share(width), (at * 1000.0) as i64);
                     m.second_video = Some(SecondVideo { media, video: i64::from(s.pid), at, x, y, width });
@@ -117,6 +137,14 @@ impl Core {
         }
         for (i, v) in it.sec_video.iter().enumerate() {
             tv.secondary_video.push(Track { n: i as i64, codec: v.coding_name(), id: i64::from(v.pid), ..Track::default() });
+        }
+        // The picture's own subtitles are offered while it is shown.
+        if let Some(v) = is.video.and_then(|n| it.sec_video.get(n)) {
+            for n in v.with_pg.iter().map(|n| usize::from(*n)).filter(|n| *n >= it.pg.len()) {
+                if let Some(s) = it.subtitle(n) {
+                    tv.subtitles.push(subtitle_track(n, s));
+                }
+            }
         }
         tv.secondary_audio_n = is.audio.map(|n| n as i64);
         tv.secondary_video_n = is.video.map(|n| n as i64);

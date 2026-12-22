@@ -14,6 +14,7 @@ use witty_disc_session::log::{MENUS, note, quietly};
 use super::Core;
 use super::layout::Laid;
 use super::png::encode;
+use super::second::pip_subtitle;
 use crate::graphics::{Nrgba, Rect};
 use crate::ig::{Button, ButtonState, Menu, NO_BUTTON, Page};
 use crate::mpls::{PlayItem, Playlist, Stream};
@@ -173,10 +174,13 @@ impl Core {
     /// A title that shows the subtitles the registers say now.
     fn subtitles_chosen(&mut self, mut p: Presentation) -> Presentation {
         let pg = self.nav.registers().psr[PSR_PG];
+        let item = self.step.as_ref().map_or(0, |s| s.item);
+        let it = self.playlist.as_ref().and_then(|l| l.pl.items.get(item));
         if let Some(tv) = p.title.as_mut() {
-            let n = i64::from(pg & 0xfff) - 1;
-            if n >= 0 && n < tv.subtitles.len() as i64 {
-                tv.sub_n = if pg >> 31 == 1 { n } else { -1 };
+            let pip = it.and_then(|it| pip_subtitle(it, pg, tv.secondary_video_n));
+            let n = pip.unwrap_or(i64::from(pg & 0xfff) - 1);
+            if tv.subtitles.iter().any(|t| t.n == n) {
+                tv.sub_n = if pip.is_some() || pg >> 31 == 1 { n } else { -1 };
                 tv.forced_stream = n;
                 self.current = Some(p.clone());
             }

@@ -73,7 +73,7 @@ impl Core {
                 continue;
             }
             let it = &pl.items[pi.item];
-            let Some(st) = usize::try_from(n).ok().and_then(|n| it.pg.get(n)) else { continue };
+            let Some(st) = usize::try_from(n).ok().and_then(|n| it.subtitle(n)) else { continue };
             if st.coding == 0x92 {
                 out.extend(self.text_events(&pl, pi, st, from, to));
                 continue;

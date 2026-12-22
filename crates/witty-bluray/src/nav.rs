@@ -435,6 +435,16 @@ impl Nav {
         self.st.regs.set_pg(s, shown);
     }
 
+    /// Shows a subtitle stream of picture in picture (1-based, numbered on after the film's own) in place of the
+    /// film's, or none.
+    pub fn set_pip_subtitle(&mut self, n: Option<u32>) {
+        let r = &mut self.st.regs.psr[PSR_PG];
+        *r = match n {
+            Some(n) => *r & !0x0fff_0000 | (n & 0xfff) << 16 | 1 << 30,
+            None => *r & !(1 << 30),
+        };
+    }
+
     /// Mixes in a secondary audio stream (1-based), or none.
     pub fn set_secondary_audio(&mut self, n: Option<u32>) {
         let r = &mut self.st.regs.psr[PSR_SECONDARY];
