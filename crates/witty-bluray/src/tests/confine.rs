@@ -58,7 +58,7 @@ fn runs(places: &Places, program: &Path, args: &[&str]) -> (String, String) {
     (ended.text, out)
 }
 
-/// Runs a line of the shell's own commands in the box, and gives what it printed. The shell has to have run: from
+/// Runs a line of the shell's own commands in the box, and gives what that printed. The shell has to have run: from
 /// one that never did, nothing missing in its words would mean that anything was refused.
 fn boxed(places: &Places, line: &str) -> String {
     let (ended, out) = if cfg!(windows) {
@@ -68,8 +68,8 @@ fn boxed(places: &Places, line: &str) -> String {
         let shell = if Path::new("/bin/dash").exists() { "/bin/dash" } else { "/bin/sh" };
         runs(places, Path::new(shell), &["-c", &format!("echo ALIVE; {line}")])
     };
-    assert!(out.contains("ALIVE"), "the shell did not run in the box ({ended}): {out}");
-    out
+    let Some(said) = out.strip_prefix("ALIVE") else { panic!("the shell did not run in the box ({ended}): {out}") };
+    said.trim_start().to_owned()
 }
 
 #[test]
