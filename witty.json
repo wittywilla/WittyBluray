@@ -280,6 +280,10 @@
         "videos",
         "discs"
       ],
+      "itemKinds": [
+        "movie",
+        "show"
+      ],
       "process": "main",
       "describe": true,
       "facets": [
