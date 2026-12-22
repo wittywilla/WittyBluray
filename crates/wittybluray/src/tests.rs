@@ -746,6 +746,32 @@ fn chapter_names_and_the_host_requests() {
     assert_eq!(engine_glue::still_name("7", &media, 30.0), "thumbs/7/p00800-g1-30000.jpg");
     assert_ne!(engine_glue::still_name("7", &media, 31.0), engine_glue::still_name("7", &media, 30.0));
     assert!(!engine_glue::still_name("../x", &media, 1.0).contains(".."), "an item's name is no path");
+    // A second sound and picture go beside the media, as the host takes them; a chapter's picture has neither.
+    let own = witty_disc_session::Media { token: "s0-1b00".into(), video: 0x1b00, ..media.clone() };
+    let both = witty_disc_session::Media {
+        hdr: true,
+        second_audio: Some(witty_disc_session::SecondAudio { audio: 0x1a00, ..Default::default() }),
+        second_video: Some(witty_disc_session::SecondVideo {
+            media: Some(Box::new(own)),
+            video: 0x1b00,
+            at: 20.0,
+            x: 0.5,
+            y: 0.1,
+            width: 0.25,
+        }),
+        ..media.clone()
+    };
+    let b = engine_glue::transcode_body("7", &both, &opts);
+    assert!(b["media"].get("secondAudio").is_none() && b["media"].get("secondVideo").is_none() && b.get("hdr").is_none());
+    let t = engine_glue::typed(b).unwrap();
+    assert_eq!(t.second_audio.as_ref().map(|a| (a.audio, a.media.is_none())), Some((0x1a00, true)));
+    let v = t.second_video.expect("the second picture");
+    assert_eq!((v.video, v.at, v.x, v.width), (0x1b00, Some(20.0), 0.5, 0.25));
+    assert_eq!(v.media.and_then(|m| m.token).as_deref(), Some("s0-1b00"));
+    let asked = witty_disc_routes::StreamOptions { hdr: true, hdr_as: "keep".into(), ..Default::default() };
+    assert_eq!(engine_glue::transcode_body("7", &both, &asked)["hdr"], "keep", "the viewer's choice");
+    let st = engine_glue::typed(engine_glue::still_body("7", &both, 1.0, "x.jpg")).unwrap();
+    assert!(st.second_audio.is_none() && st.second_video.is_none() && st.hdr == Some(witty::host::TranscodeRequestHdr::Normal));
     // The disc's extents may be many: a stream over the host's limit is the host's to refuse, not ours to cut.
     let mut big = media.clone();
     big.extents = vec![[0, 0, 1]; 5000];
@@ -1513,8 +1539,14 @@ fn describe_sets_a_blurays_play_route() {
             std::future::ready(answer)
         }
     };
-    let none = |_: String| std::future::ready(Ok::<_, Problem>(String::new()));
-    let d = |item: &str, kind: &str| Describe { item: item.into(), library: "films".into(), kind: kind.into(), path: "Films/Disc".into() };
+    let none = |_: String| std::future::ready(Ok::<_, Problem>(witty_disc_routes::DiscSettings::default()));
+    let d = |item: &str, kind: &str| Describe {
+        item: item.into(),
+        library: "films".into(),
+        kind: kind.into(),
+        path: "Films/Disc".into(),
+        ..Default::default()
+    };
     for kind in ["bluray-iso", "bluray-folder"] {
         let got = rt.block_on(crate::scan::describe(&d("7", kind), none, set(Ok(()))));
         assert_eq!(got.unwrap(), witty::module::Described::default());
@@ -1526,8 +1558,17 @@ fn describe_sets_a_blurays_play_route() {
     rt.block_on(crate::scan::describe(&d("9", "dvd-iso"), none, set(Ok(())))).unwrap();
     rt.block_on(crate::scan::describe(&d("../x", "bluray-iso"), none, set(Ok(())))).unwrap();
     // The disc's saved settings make the route's query.
-    let saved = |_: String| std::future::ready(Ok::<_, Problem>("mode=title&fx=off".to_owned()));
-    rt.block_on(crate::scan::describe(&d("11", "bluray-iso"), saved, set(Ok(())))).unwrap();
+    let own = |content: &str| {
+        let own = witty_disc_routes::DiscSettings { content: content.into(), play_mode: "title".into(), insert_fx: "off".into() };
+        move |_: String| std::future::ready(Ok::<_, Problem>(own))
+    };
+    rt.block_on(crate::scan::describe(&d("11", "bluray-iso"), own(""), set(Ok(())))).unwrap();
+    // DSC-024: what an administrator said is on the disc is told with it.
+    for (content, want) in [("movie", "Movie"), ("tv", "TV series")] {
+        let ignored = |_: String, _: String| std::future::ready(Ok(()));
+        let got = rt.block_on(crate::scan::describe(&d("11", "bluray-iso"), own(content), ignored)).unwrap();
+        assert_eq!(got.fields.get("content").and_then(Value::as_str), Some(want));
+    }
     let asked = asked.into_inner().unwrap();
     let route = "/play/disc/wittybluray/";
     let mut want: Vec<(String, String)> =
@@ -1536,6 +1577,7 @@ fn describe_sets_a_blurays_play_route() {
     assert_eq!(asked, want);
     let m: Value = serde_json::from_slice(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../witty.json")).unwrap()).unwrap();
     assert_eq!(m["extends"]["scan"]["describe"], true);
+    assert_eq!(m["extends"]["scan"]["facets"], json!([witty_disc_routes::content_facet()]));
     assert!(m["extends"]["scan"].get("identify").is_none(), "the host keeps claiming disc items");
     let kinds: Vec<&str> = m["extends"]["scan"]["libraryKinds"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
     assert_eq!(kinds, crate::scan::LIBRARY_KINDS);
@@ -1562,11 +1604,17 @@ fn describe_on_the_host_sets_or_leaves_the_play_route() {
         // Only what the manifest grants for this: reading items and setting their route.
         let c = h.client_with(None, &["library.read".to_owned(), "library.write".to_owned()]);
         let describe = async |id: &str| {
-            let d = Describe { item: id.into(), library: "films".into(), kind: "bluray-folder".into(), path: "Films/Disc".into() };
+            let d = Describe {
+                item: id.into(),
+                library: "films".into(),
+                kind: "bluray-folder".into(),
+                path: "Films/Disc".into(),
+                ..Default::default()
+            };
             let c = c.clone();
             crate::scan::describe(
                 &d,
-                |_| async { Ok(String::new()) },
+                |_| async { Ok(witty_disc_routes::DiscSettings::default()) },
                 |item, route| async move { c.set_play_route(&item, &witty::host::PlayRoute { route }).await },
             )
             .await
@@ -1693,4 +1741,20 @@ fn settings_file_has_the_blu_ray_settings_and_defaults() {
     let none = BTreeMap::new();
     let s = Prefs::from_values(&none, &none).session();
     assert_eq!((s.bluray_region, s.bluray_age, s.bdj), (1, 0, false));
+}
+
+// A disc read on from the host takes few requests, and holds half a megabyte at most.
+#[test]
+fn reading_on_asks_the_host_seldom() {
+    let data: Vec<u8> = (0..4_000_000u32).map(|i| (i % 249) as u8).collect();
+    let asked: Arc<std::sync::Mutex<Vec<(u64, usize)>>> = Arc::default();
+    let r = witty_disc_fs::CachedImage::small(Reader::new(Mem(data.clone(), asked.clone()), data.len() as u64));
+    let mut b = [0u8; 2048];
+    for i in 0..1900usize {
+        assert_eq!(r.read_at(&mut b, i as i64 * 2048).unwrap(), 2048);
+        assert_eq!(b, data[i * 2048..(i + 1) * 2048], "sector {i}");
+    }
+    let asked = asked.lock().unwrap();
+    assert!(asked.len() < 80, "{} requests", asked.len());
+    assert!(asked.iter().all(|&(_, l)| l <= 512 * 1024));
 }

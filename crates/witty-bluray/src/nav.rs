@@ -12,6 +12,8 @@
 use std::fmt;
 use std::sync::Arc;
 
+use witty_disc_session::log::{NAV, note, quietly};
+
 use crate::index::{IndexObject, ObjectKind};
 use crate::mobj::Command;
 use crate::mpls::{PlayItem, Playlist, Stream, UO_MENU_CALL};
@@ -19,8 +21,8 @@ use crate::open::Disc;
 use crate::vm::{
     Effects, Group, NavTimer, PSR_ANGLE, PSR_AUDIO, PSR_AUDIO_LANG, PSR_BACKUP_BUTTON, PSR_BACKUP_CHAPTER, PSR_BACKUP_ITEM,
     PSR_BACKUP_PAGE, PSR_BACKUP_PLAYLIST, PSR_BACKUP_STYLE, PSR_BACKUP_TIME, PSR_BACKUP_TITLE, PSR_BUTTON, PSR_CHAPTER, PSR_IG_STREAM,
-    PSR_NAV_TIMER, PSR_PAGE, PSR_PG, PSR_PG_LANG, PSR_PLAY_ITEM, PSR_PLAYLIST, PSR_STYLE, PSR_TIME, PSR_TITLE, RegisterOptions, Registers,
-    ResultKind, RunOptions, RunResult, decode, pack_lang,
+    PSR_NAV_TIMER, PSR_PAGE, PSR_PG, PSR_PG_LANG, PSR_PLAY_ITEM, PSR_PLAYLIST, PSR_SECONDARY, PSR_STYLE, PSR_TIME, PSR_TITLE,
+    RegisterOptions, Registers, ResultKind, RunOptions, RunResult, decode, pack_lang,
 };
 
 /// What the player should do.
@@ -232,7 +234,7 @@ impl Nav {
         if st.item_only {
             return false;
         }
-        let next = self.clone().playlist_ended();
+        let next = quietly(|| self.clone().playlist_ended());
         next.kind == StepKind::Play
             && next.playlist.as_ref().is_some_and(|p| Arc::ptr_eq(p, pl))
             && next.item == st.item
@@ -258,6 +260,7 @@ impl Nav {
     pub fn press_button(&mut self, cmds: &[Command]) -> Step {
         let mut fx = Effects::default();
         let res = self.st.regs.run(cmds, 0, RunOptions { button: true, ..RunOptions::default() }, Some(&mut fx));
+        note(NAV, || format!("the button's commands: {}", what_ran(&res)));
         if res.kind == ResultKind::End {
             // A button's commands ran out (or it had none): the menu stays as it is.
             self.note_timer(&fx);
@@ -432,6 +435,24 @@ impl Nav {
         self.st.regs.set_pg(s, shown);
     }
 
+    /// Mixes in a secondary audio stream (1-based), or none.
+    pub fn set_secondary_audio(&mut self, n: Option<u32>) {
+        let r = &mut self.st.regs.psr[PSR_SECONDARY];
+        *r = match n {
+            Some(n) => *r & !0xff | n & 0xff | 1 << 30,
+            None => *r & !(1 << 30),
+        };
+    }
+
+    /// Shows a secondary video stream (1-based), or none.
+    pub fn set_secondary_video(&mut self, n: Option<u32>) {
+        let r = &mut self.st.regs.psr[PSR_SECONDARY];
+        *r = match n {
+            Some(n) => *r & !0xff00 | (n & 0xff) << 8 | 1 << 31,
+            None => *r & !(1 << 31),
+        };
+    }
+
     /// Records the angle the player shows (1-based).
     pub fn set_angle(&mut self, a: u32) {
         self.st.regs.psr[PSR_ANGLE] = a;
@@ -524,6 +545,7 @@ impl Nav {
             };
             let mut fx = Effects::default();
             let res = self.st.regs.run(&m.commands, pc, RunOptions::default(), Some(&mut fx));
+            note(NAV, || format!("movie object {obj} from command {pc}: {}", what_ran(&res)));
             let st = self.apply(&res, obj, &fx);
             if st.kind == StepKind::Stay && st.object >= 0 {
                 obj = st.object; // apply asks to keep running elsewhere
@@ -743,6 +765,14 @@ impl Nav {
             at = it.in_; // time 0 means the item's start
         }
         r[PSR_CHAPTER] = chapter_at(pl, item, at);
+        note(NAV, || {
+            let title = match self.st.title {
+                0 => "the top menu".to_string(),
+                0xffff => "first play".to_string(),
+                n => format!("title {n}"),
+            };
+            format!("{title} plays playlist {:05}, item {item}, from {:.1} s of its clip", pl.number, f64::from(at) / 45000.0)
+        });
         let mut st = Step {
             kind: StepKind::Play,
             reason: reason.into(),
@@ -773,6 +803,19 @@ impl Nav {
             }
         }
         st
+    }
+}
+
+/// How a run of commands ended, for the log.
+fn what_ran(r: &RunResult) -> String {
+    match r.kind {
+        ResultKind::JumpObject | ResultKind::CallObject => format!("{:?} {}", r.kind, r.object),
+        ResultKind::JumpTitle | ResultKind::CallTitle => format!("{:?} {}", r.kind, r.title),
+        ResultKind::Play => format!("Play {:05}, item {}, mark {}", r.playlist, r.item, r.mark),
+        ResultKind::LinkItem => format!("LinkItem {}", r.item),
+        ResultKind::LinkMark => format!("LinkMark {}", r.mark),
+        ResultKind::Error => format!("Error: {}", r.err.as_deref().unwrap_or_default()),
+        k => format!("{k:?}"),
     }
 }
 

@@ -30,7 +30,7 @@ Measured on 2026-12-17, macOS arm64; debug and release builds count the same byt
 
 ## Build facts
 
-- `witty` (WittyModule) is pinned at rev `1a48f7a96185fcec5dd194e1b4852981763abf12`, spelled in full. `witty-disc-routes` (WittyDisc) is pinned at rev `6f168e2e`, and must be built on the same `witty` crate so `Cx` and the routes are one type.
+- `witty` (WittyModule) is pinned at rev `34772969b8f5627f186ce9a20e5abcaf39593c90`, spelled in full. `witty-disc-routes` (WittyDisc) is pinned at rev `30ae828c`, and must be built on the same `witty` crate so `Cx` and the routes are one type.
 - Java comes in the package: `bundled/<platform>/java`, a `jlink` runtime of Eclipse Temurin's OpenJDK 21 with `java.base`, `java.desktop`, `java.rmi`, `java.xml` and `jdk.charsets`. `scripts/java-runtime.sh` makes it from the builds and checksums in `scripts/java-runtime.lock`; `build.bdj` in `witty.json` runs `scripts/build-bdj.sh` before the `bdj` program is built. The repository keeps only each folder's `NOTICE.txt`.
 - Linux runtime: four font files and `lib/fontconfig.properties`, read only when fontconfig finds nothing.
 - Java is confined by namespaces on Linux (`bdj/confine.rs`); where unprivileged user namespaces are refused, it runs in its own process group with a minimal environment and limits watched from outside.
@@ -41,10 +41,7 @@ Measured on 2026-12-17, macOS arm64; debug and release builds count the same byt
 
 - **The bundled Java has not been run yet.** The runtime script, `build-bdj.sh`, the font fallback and a package made with them are written; no package has been built or tried.
 - **Linux namespaces for Java (BLU-046):** the tests (`tests::confine`) run only on Linux and skip where unprivileged user namespaces are refused. Not yet seen run un-skipped. Linux limits (`/proc`) are covered by parser tests only.
-- **HDR and picture height** of a playlist are in the session's `Media` and `StreamOptions`, but the pinned SDK's `TranscodeRequest` and `DiscMedia` have no field for them, so the server doesn't get them.
-- **Secondary audio and picture in picture** are recorded, not mixed in: the pinned SDK's `DiscMedia` names one video and one audio stream of one input. The 2D view of a 3D disc plays.
-- **The log topics write nothing.** `nav`, `menus` and `bdj` are declared, but the server keeps every line a module writes at one level.
-- **A Windows package needs a newer `witty`.** `witty check` and `witty pack` refuse (WM1042) any `.exe` or `.dll` that imports the Visual C++ runtime, and OpenJDK's do. The SDK's rule has to accept the x64 and Arm runtimes as they are built.
+- **Picture in picture** stays in the place it has when the stream starts: the host takes one place, so a disc that moves its picture in the middle of a scene is followed at the next jump only. A picture with see-through parts (luma key) is shown as a rectangle, and picture-in-picture subtitles are not shown. The 2D view of a 3D disc plays.
 
 ## Windows handoff
 
@@ -52,7 +49,7 @@ Run on Windows: CI's `windows-latest` (with Java: the hostile-disc tests, `usage
 
 To build and test on the Windows PC (repositories in `D:\WittyDev\Github`):
 
-1. Clone `wittywilla/WittyBluray`, branch `testing`, into `D:\WittyDev\Github\WittyBluray`. Install Rust 1.96 (MSVC) and the `witty` tool: `cargo install --locked --git https://github.com/wittywilla/WittyMediaSDK --branch testing witty-cli`.
+1. Clone `wittywilla/WittyBluray`, branch `testing`, into `D:\WittyDev\Github\WittyBluray`. Install Rust 1.100.1 (MSVC) and the `witty` tool: `cargo install --locked --git https://github.com/wittywilla/WittyMediaSDK --branch testing witty-cli`.
 2. Set `CARGO_TARGET_DIR` to a folder on D:. Set `TMP` (or `WITTYBLURAY_TMP`) to an NTFS folder on D: too: the synthetic discs are written there. The 90 GB sparse-file test is skipped on Windows by itself.
 3. In Git Bash, make the module's own Java: `sh scripts/java-runtime.sh windows x64 bundled/windows-x64/java`. Set `WMS_REQUIRE_JAVA=1` so a missing Java fails instead of skipping.
 4. Run `cargo test --workspace`, then `witty check --strict` and `witty test`.

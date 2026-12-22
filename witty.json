@@ -44,12 +44,16 @@
       "optional": true
     },
     {
+      "capability": "users.read",
+      "why": "Closes an open disc, and stops its stream, when its person's limits change and they may no longer see it."
+    },
+    {
       "capability": "features.provide",
       "why": "Lets TV channels and previews play a disc's titles."
     },
     {
       "capability": "library.write",
-      "why": "Gives each Blu-ray it describes a play address that opens this module's player."
+      "why": "Gives each Blu-ray it describes a play address that opens this module's player, and writes on it that it is a movie or a TV series when an administrator says so in the disc's settings."
     },
     {
       "capability": "diagnose",
@@ -68,6 +72,7 @@
         "data",
         "features.provide",
         "library.write",
+        "users.read",
         "diagnose"
       ],
       "limits": {
@@ -192,7 +197,7 @@
       {
         "id": "bdj",
         "label": "Java menus",
-        "description": "What a disc's Java program prints and asks the player to do."
+        "description": "What a disc's Java program asks the player to do, and the faults it has."
       }
     ]
   },
@@ -200,6 +205,7 @@
     "subscribe": [
       "library.item.removed",
       "activity.changed",
+      "user.limits.changed",
       "task.cancelled"
     ]
   },
@@ -273,7 +279,13 @@
         "discs"
       ],
       "process": "main",
-      "describe": true
+      "describe": true,
+      "facets": [
+        {
+          "id": "content",
+          "label": "What's on the disc"
+        }
+      ]
     }
   },
   "views": {

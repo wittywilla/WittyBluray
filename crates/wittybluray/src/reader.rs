@@ -19,7 +19,7 @@ use witty::{
     host::{HostClient, Item},
     web::{HeaderMap, header},
 };
-use witty_disc_fs::{DiscFs, Image, Listed, from_listed};
+use witty_disc_fs::{CachedImage, DiscCache, DiscFs, Image, Listed, from_listed};
 
 /// The most one ranged request asks for: a bigger read is made in pieces, so a request never holds much.
 pub const MAX_PIECE: usize = 1 << 20;
@@ -133,7 +133,11 @@ pub fn open_with(item: &Item, make: impl Fn(i64, u64) -> Arc<dyn Image>) -> io::
     from_listed(&item.title, files)
 }
 
-/// A disc from a host item, read through `readItemFile`. Call it inside `spawn_blocking`.
+/// A disc from a host item, read through `readItemFile`, with one small cache for all its files: an image's sectors
+/// are read one by one, and each would be a request of its own. Call it inside `spawn_blocking`.
 pub fn open_item(host: &HostClient, runtime: &Handle, item: &Item) -> io::Result<Box<dyn DiscFs>> {
-    open_with(item, |index, size| Arc::new(Reader::new(HostFile::new(host.clone(), runtime.clone(), &item.id, index), size)))
+    let cache = Arc::new(DiscCache::small());
+    open_with(item, |index, size| {
+        Arc::new(CachedImage::of(&cache, Reader::new(HostFile::new(host.clone(), runtime.clone(), &item.id, index), size)))
+    })
 }
