@@ -84,7 +84,7 @@ The module offers WittyDisc's `disc.playback` 1.2.0 (what WittyTV's disc channel
 
 ## Checking a disc
 
-- An administrator's **Check this disc** is the module's own route, `POST /discs/{item}/check`; the host's library check (`extends.checks` `disc`) looks at up to 20 Blu-rays.
+- An administrator's **Check this disc** is the module's own route, `POST /discs/{item}/check`; the host's library check (`extends.checks` `disc`) works through every Blu-ray in the library, and stops when it is cancelled.
 - `wittybluray:diagnose` (`extends.diagnose`) checks a folder or an image an administrator picks by its path, in a library or not. WittyDisc's `check_path` opens it, and the engine's check runs on it, with libbluray's second opinion when that setting is on. Its two options come with WittyDisc's dialogs (`views/disc-settings/diagnose-options.json`): look for damage (on), press every menu button (off).
 
 ## Gaps

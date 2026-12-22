@@ -1208,6 +1208,34 @@ mod disc_check {
         assert_eq!(r.fix.as_deref(), Some("Use a clear copy."));
     }
 
+    #[tokio::test]
+    async fn the_library_check_takes_every_page_of_both_kinds() {
+        let page = |kind: &'static str, cursor: Option<String>| async move {
+            let at: usize = cursor.map_or(0, |c| c.parse().unwrap());
+            let item = |i: usize| Item { id: format!("{kind}-{i}"), kind: kind.into(), ..Default::default() };
+            Ok(((at..at + 2).map(item).collect(), (at < 40).then(|| (at + 2).to_string())))
+        };
+        let all = crate::check::every_disc(page).await.unwrap();
+        assert_eq!(all.len(), 84);
+        assert_eq!(all.iter().map(|i| &i.id).collect::<std::collections::BTreeSet<_>>().len(), 84);
+        let broken = |_: &'static str, _: Option<String>| async { Err(Problem::new(503, "X", "t", "gone")) };
+        assert_eq!(crate::check::every_disc(broken).await.unwrap_err().status, 503);
+    }
+
+    /// A check whose request goes away stops instead of reading the rest of the disc.
+    #[tokio::test]
+    async fn a_check_stops_when_its_request_goes_away() {
+        use witty_bluray::diagnose::{Collector, Job};
+        let job = Arc::new(Collector::default());
+        let j = job.clone();
+        let asked = async move {
+            let _stop = crate::check::StopOnDrop(move || j.stop());
+            std::future::pending::<()>().await;
+        };
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(10), asked).await.is_err());
+        assert!(job.stopped());
+    }
+
     #[test]
     fn a_real_disc_is_checked_through_its_files() {
         let (s, _) = synth::small_disc(5);
