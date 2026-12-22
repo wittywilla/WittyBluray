@@ -2,6 +2,7 @@
 // Copyright (C) 2026 WittyWilla and contributors
 package witty.bdj;
 
+import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -65,9 +66,10 @@ final class Sandbox {
         REFUSED.add("getNestMembers()[Ljava/lang/Class;");
         REFUSED.add("getPermittedSubclasses()[Ljava/lang/Class;");
         REFUSED.add("getClassContext()[Ljava/lang/Class;");
+        // Not here: org.w3c.dom.DOMConfiguration, which can have a document checked against a schema from any place.
         String[] xml = {"java.awt.color.ColorSpace", "java.awt.color.CMMException", "java.awt.color.ProfileDataException",
             "javax.xml.parsers.ParserConfigurationException", "javax.xml.parsers.FactoryConfigurationError",
-            "org.w3c.dom.Attr", "org.w3c.dom.CDATASection", "org.w3c.dom.CharacterData", "org.w3c.dom.Comment", "org.w3c.dom.DOMConfiguration", "org.w3c.dom.DOMError", "org.w3c.dom.DOMErrorHandler", "org.w3c.dom.DOMException",
+            "org.w3c.dom.Attr", "org.w3c.dom.CDATASection", "org.w3c.dom.CharacterData", "org.w3c.dom.Comment", "org.w3c.dom.DOMError", "org.w3c.dom.DOMErrorHandler", "org.w3c.dom.DOMException",
             "org.w3c.dom.DOMImplementation", "org.w3c.dom.DOMLocator", "org.w3c.dom.DOMStringList", "org.w3c.dom.Document", "org.w3c.dom.DocumentFragment", "org.w3c.dom.DocumentType", "org.w3c.dom.Element", "org.w3c.dom.Entity",
             "org.w3c.dom.EntityReference", "org.w3c.dom.NameList", "org.w3c.dom.NamedNodeMap", "org.w3c.dom.Node", "org.w3c.dom.NodeList", "org.w3c.dom.Notation", "org.w3c.dom.ProcessingInstruction", "org.w3c.dom.Text", "org.w3c.dom.TypeInfo", "org.w3c.dom.UserDataHandler",
             "org.xml.sax.AttributeList", "org.xml.sax.Attributes", "org.xml.sax.ContentHandler", "org.xml.sax.DTDHandler", "org.xml.sax.DocumentHandler", "org.xml.sax.EntityResolver", "org.xml.sax.ErrorHandler", "org.xml.sax.HandlerBase",
@@ -125,13 +127,27 @@ final class Sandbox {
     /**
      * Whether a disc may not call this (names as in a class file, after renaming). Besides the methods above, that is
      * every method of the JDK's that takes or gives a class a disc may not link: Class.forName(Module, String) would
-     * find any class, past DiscLoader. Constructors are left alone, for without such an object they get only null.
+     * find any class, past DiscLoader. A disc's own class, or the platform's, may have inherited such a method, so
+     * those are asked for too. Constructors are left alone: no call and no field gives a disc such an object, so
+     * they get only null.
      */
     static boolean refusedCall(String owner, String name, String desc) {
         if (REFUSED.contains(name + desc)) return true;
         if (name.equals("<init>")) return false;
         String o = owner.replace('/', '.');
-        if (o.startsWith("[") || isPlatform(o) || !(isReserved(o) || allowedJdk(o))) return false;
+        if (o.startsWith("[") || !namesOther(desc)) return false; // an array has only Object's methods
+        if (!isPlatform(o) && (isReserved(o) || allowedJdk(o))) return true;
+        return inherited().contains(name + desc);
+    }
+
+    /** Whether a disc may not use this field: one of the JDK's, of a class a disc may not link. */
+    static boolean refusedField(String owner, String desc) {
+        String o = owner.replace('/', '.');
+        return !isPlatform(o) && (isReserved(o) || allowedJdk(o)) && namesOther(desc);
+    }
+
+    /** Whether a descriptor names a class of the JDK's, or of ours, that a disc may not link. */
+    private static boolean namesOther(String desc) {
         for (int at = desc.indexOf('L'); at >= 0; ) {
             int end = desc.indexOf(';', at);
             if (end < 0) return true;
@@ -140,6 +156,55 @@ final class Sandbox {
             at = desc.indexOf('L', end);
         }
         return false;
+    }
+
+    private static Set<String> inherited;
+
+    /**
+     * The methods a class could inherit from those a disc may link that name a class it may not. Worked out when a
+     * disc's class first makes such a call, which hardly any does.
+     */
+    private static synchronized Set<String> inherited() {
+        if (inherited != null) return inherited;
+        Set<String> all = new HashSet<String>();
+        Set<String> from = new HashSet<String>(EXACT);
+        for (String r : RENAME.keySet()) from.add(r.replace('/', '.'));
+        for (String name : from) {
+            try {
+                for (Class<?> c = Class.forName(name, false, Sandbox.class.getClassLoader()); c != null; c = c.getSuperclass()) {
+                    for (Method m : c.getDeclaredMethods()) {
+                        String d = descriptor(m);
+                        if (namesOther(d)) all.add(m.getName() + d);
+                    }
+                }
+            } catch (ClassNotFoundException e) {
+                // A Java without it has nothing to inherit from it.
+            }
+        }
+        return inherited = all;
+    }
+
+    /** As a disc's class file names it, after renaming. */
+    private static String descriptor(Method m) {
+        StringBuilder s = new StringBuilder("(");
+        for (Class<?> p : m.getParameterTypes()) s.append(descriptor(p));
+        return s.append(')').append(descriptor(m.getReturnType())).toString();
+    }
+
+    private static String descriptor(Class<?> c) {
+        if (c.isArray()) return "[" + descriptor(c.getComponentType());
+        if (!c.isPrimitive()) {
+            String n = c.getName().replace('.', '/');
+            return "L" + (RENAME.containsKey(n) ? RENAME.get(n) : n) + ";";
+        }
+        return c == void.class ? "V" : c == boolean.class ? "Z" : c == byte.class ? "B" : c == char.class ? "C" : c == short.class ? "S"
+            : c == int.class ? "I" : c == long.class ? "J" : c == float.class ? "F" : "D";
+    }
+
+    /** Whether a disc may have an object made of a class it holds: it can get the class of anything it is handed. */
+    static boolean mayMake(Class<?> c) {
+        String n = c.getName();
+        return c.getClassLoader() instanceof DiscLoader || isPlatform(n) || allowedJdk(n);
     }
 
     static boolean allowedJdk(String name) {

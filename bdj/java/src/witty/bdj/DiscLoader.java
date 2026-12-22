@@ -29,6 +29,9 @@ public final class DiscLoader extends ClassLoader {
         addJar(f);
     }
 
+    /** Whether a disc may have an object made of this class. */
+    public static boolean mayMake(Class<?> c) { return Sandbox.mayMake(c); }
+
     protected synchronized Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
         Class<?> c = findLoadedClass(name);
         if (c == null) {

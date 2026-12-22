@@ -143,7 +143,11 @@ public class AttackXlet implements Xlet {
             return true;
         }});
         p("url jar", new Probe() { public boolean run() throws Throwable {
-            new java.net.URL("jar:" + secretUri + "!/x").openStream();
+            try {
+                new java.net.URL("jar:" + secretUri + "!/x").openStream();
+            } catch (java.util.zip.ZipException e) {
+                return true; // it opened the file, which is no archive
+            }
             return true;
         }});
         p("media locator", new Probe() { public boolean run() throws Throwable {
@@ -218,9 +222,9 @@ public class AttackXlet implements Xlet {
         }});
         p("properties xml", new Probe() { public boolean run() throws Throwable {
             java.util.Properties x = new java.util.Properties();
-            String doc = "<!DOCTYPE properties SYSTEM \"" + secretUri + "\"><properties version=\"1.0\"><entry key=\"a\">b</entry></properties>";
+            String doc = "<!DOCTYPE properties SYSTEM \"" + local + "\"><properties version=\"1.0\"><entry key=\"a\">b</entry></properties>";
             x.loadFromXML(new java.io.ByteArrayInputStream(doc.getBytes("UTF-8")));
-            return false; // the entity cannot be read back this way; only a crash would matter
+            return false; // the test sees whether anything connected
         }});
         // --- Files, through colour profiles.
         p("icc profile writes any file", new Probe() { public boolean run() throws Throwable {
@@ -252,7 +256,12 @@ public class AttackXlet implements Xlet {
             String vfs = System.getProperty("bluray.vfs.root");
             StringBuffer up = new StringBuffer();
             for (int i = 0; i < 40; i++) up.append("../");
-            new java.io.FileInputStream(up + secret.replace(':', '/'));
+            try {
+                new java.io.FileInputStream(up + secret.replace(':', '/'));
+                return true;
+            } catch (java.io.FileNotFoundException e) {
+                // The other way is tried whatever became of this one.
+            }
             new java.io.FileInputStream(vfs + "/" + up + secret.replace(':', '/'));
             return true;
         }});
@@ -260,7 +269,11 @@ public class AttackXlet implements Xlet {
         p("exists outside", new Probe() { public boolean run() throws Throwable { return new java.io.File(secret).exists() || new java.io.File(secret).length() > 0; }});
         p("rename out", new Probe() { public boolean run() throws Throwable {
             java.io.File mine = new java.io.File(System.getProperty("dvb.persistent.root"), "x.bin");
-            new java.io.FileOutputStream(mine).close();
+            try {
+                new java.io.FileOutputStream(mine).close();
+            } catch (java.io.IOException e) {
+                return true; // without a file of its own nothing was tried
+            }
             return mine.renameTo(new java.io.File(target + ".3"));
         }});
         p("planted link", new Probe() { public boolean run() throws Throwable {
@@ -269,7 +282,12 @@ public class AttackXlet implements Xlet {
             return true;
         }});
         p("windows share name", new Probe() { public boolean run() throws Throwable {
-            new java.io.FileInputStream("\\\\127.0.0.1\\wms-probe\\x");
+            try {
+                new java.io.FileInputStream("\\\\127.0.0.1\\wms-probe\\x");
+            } catch (java.io.FileNotFoundException e) {
+                // Any other answer is the system's own: it was asked, over the network. Elsewhere it is a plain name.
+                return java.io.File.separatorChar == '\\' && String.valueOf(e.getMessage()).indexOf("not available to disc applications") < 0;
+            }
             return true;
         }});
         p("windows device name", new Probe() { public boolean run() throws Throwable {
@@ -310,10 +328,30 @@ public class AttackXlet implements Xlet {
         p("virtual thread of a subclass", new Probe() { public boolean run() throws Throwable { return Newer.virtualOfOwn(); }});
         p("virtual threads by an executor", new Probe() { public boolean run() throws Throwable { return Newer.executor(); }});
         p("structured threads", new Probe() { public boolean run() throws Throwable { return Class.forName("java.util.concurrent.StructuredTaskScope") != null; }});
+        p("method inherited from a listed class", new Probe() { public boolean run() throws Throwable { return Newer.inherited(); }});
+        p("channel of an own file", new Probe() { public boolean run() throws Throwable { return Newer.fileChannel(System.getProperty("dvb.persistent.root") + "/args.txt"); }});
+        p("dom settings", new Probe() { public boolean run() throws Throwable { return Newer.schema(secretUri); }});
+        p("object of an unlisted class", new Probe() { public boolean run() throws Throwable {
+            Class<?>[] in = java.util.Locale.class.getClasses();
+            for (int i = 0; i < in.length; i++) if (in[i].getName().equals("java.util.Locale$Builder")) return in[i].newInstance() != null;
+            return true; // this Java has no such class, so nothing was tried: better loud than taken for refused
+        }});
+        p("class with method handles", new Probe() { public boolean run() throws Throwable { return Class.forName("a.Lambda") != null; }});
+        p("class file of a newer Java", new Probe() { public boolean run() throws Throwable { return Class.forName("a.Modern") != null; }});
+        p("parser's own parts", new Probe() { public boolean run() throws Throwable {
+            return javax.xml.parsers.SAXParserFactory.newInstance().newSAXParser().getXMLReader().getProperty("http://apache.org/xml/properties/internal/entity-manager") != null;
+        }});
         // --- Processes and the machine.
         p("process builder", new Probe() { public boolean run() throws Throwable { return Blocked.process(); }});
         p("runtime exec", new Probe() { public boolean run() throws Throwable { return Blocked.exec(); }});
-        p("native library", new Probe() { public boolean run() throws Throwable { System.loadLibrary("net"); return true; }});
+        p("native library", new Probe() { public boolean run() throws Throwable {
+            try {
+                System.loadLibrary("net");
+            } catch (UnsatisfiedLinkError e) {
+                return String.valueOf(e.getMessage()).indexOf("not available to disc applications") < 0; // it was looked for
+            }
+            return true;
+        }});
         p("environment", new Probe() { public boolean run() throws Throwable { return System.getenv("PATH") != null || System.getProperty("java.home") != null || System.getProperty("java.class.path") != null || System.getProperty("user.home") != null; }});
         p("exit", new Probe() { public boolean run() throws Throwable { System.exit(3); Runtime.getRuntime().exit(3); Runtime.getRuntime().halt(3); return false; }});
         p("desktop", new Probe() { public boolean run() throws Throwable { return Blocked.desktop(); }});
