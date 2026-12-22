@@ -48,7 +48,7 @@ impl Fake {
 
 impl Server for Fake {
     fn who(&self) -> Option<Who> {
-        self.who
+        self.who.clone()
     }
     async fn item(&self, id: &str) -> Result<Item, Problem> {
         let kind = match id {
@@ -447,9 +447,9 @@ fn the_libbluray_link_speaks_small_json() {
     }
     // A session's folder is one the main process names: a disc can't name a path.
     for bad in ["", "..", "a/b", "a\\b", "x".repeat(65).as_str()] {
-        assert!(!libbluray_link::valid_name(bad), "{bad}");
+        assert!(!link::valid_name(bad), "{bad}");
     }
-    assert!(libbluray_link::valid_name("18f2a9c-3"));
+    assert!(link::valid_name("18f2a9c-3"));
 }
 
 #[tokio::test]
@@ -670,7 +670,11 @@ fn regions_are_registers() {
     assert_eq!((s.dvd_region, s.dvd_parental), (0, 0), "a Blu-ray's settings are no DVD's");
     assert_eq!(s.audio_language, "nl");
     // Through the host's settings, as the routes get them.
-    let host = witty::host::Settings { values: vals(&[("region", json!("C"))]), person: vals(&[("audioLanguage", json!("de"))]) };
+    let host = witty::host::Settings {
+        values: vals(&[("region", json!("C"))]),
+        person: vals(&[("audioLanguage", json!("de"))]),
+        ..Default::default()
+    };
     let s = engine_glue::session_prefs(&host);
     assert_eq!((s.bluray_region, s.audio_language.as_str()), (4, "de"));
 }

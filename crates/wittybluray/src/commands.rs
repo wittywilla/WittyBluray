@@ -6,8 +6,8 @@
 //! can't be done, and a Problem only for a failure (not an administrator, no such disc).
 
 use serde_json::{Value, json};
-use witty::Problem;
-use witty::module::{Answer, CommandRequest};
+use witty::module::CommandRequest;
+use witty::{Answer, Problem};
 
 use crate::engine_glue::Engine;
 use crate::host::Server;

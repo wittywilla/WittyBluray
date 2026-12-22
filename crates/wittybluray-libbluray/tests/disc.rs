@@ -29,7 +29,7 @@ fn it_reads_a_folder_and_an_image_as_wittybluray_does() {
         let d = open(&path).expect("open");
         let info = ask(&d);
         assert_eq!(info.version, "1.5.0");
-        assert!(info.titles.iter().any(|t| t.playlist == feature as i32 && t.chapter_starts.len() > 1), "{info:?}");
+        assert!(info.titles.iter().any(|t| t.playlist == feature && t.chapter_starts.len() > 1), "{info:?}");
         let r = d.analyze(&RankOptions { second_opinion: Some(info.second_opinion()), ..Default::default() });
         for x in &r.second_opinion.as_ref().expect("it was compared").disagreements {
             assert!(matches!(x.field.as_str(), "main" | "present"), "{path:?}: libbluray disagrees: {x:?}");
