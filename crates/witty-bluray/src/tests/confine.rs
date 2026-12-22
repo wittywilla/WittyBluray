@@ -152,8 +152,14 @@ fn programs_start_in_the_box() {
         // Now that the box was told of Java's folder: can it be read? Names with their own argument, so quotes are right.
         let release = home.join("release").display().to_string();
         tried.push(("Java's folder is read", "JAVA_VERSION", runs(&r.places, &shell, &["/d", "/c", "type", &release])));
-        let dlls = home.join("bin").display().to_string();
-        tried.push(("Java's own libraries are seen", "jli.dll", runs(&r.places, &shell, &["/d", "/c", "dir", "/b", &dlls])));
+        // One of its libraries, copied byte for byte to the box's own folder. Not `dir`: that asks about the whole drive
+        // too, which the box refuses.
+        let dll = home.join("bin\\jli.dll");
+        let (ended, mut out) = runs(&r.places, &shell, &["/d", "/c", "type", &dll.display().to_string(), ">", "copied.dll"]);
+        if std::fs::read(r.places.temp.join("copied.dll")).ok() == Some(std::fs::read(&dll).unwrap()) {
+            out.push_str("THE SAME");
+        }
+        tried.push(("one of Java's libraries is read", "THE SAME", (ended, out)));
     }
     let mut failed = Vec::new();
     for (name, want, (ended, out)) in tried {
