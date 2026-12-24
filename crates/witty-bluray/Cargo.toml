@@ -39,7 +39,7 @@ seccompiler = { version = "0.5", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 # The box round a disc's Java: an AppContainer and a job.
-witty-sandbox = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "7941de8bd058140ad179b49237d2faf63f1659a2" }
+witty-sandbox = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "8a25ef5127c31ab51620dca1ccc5d02b42d480af" }
 # What a disc's Java holds and uses, read from Windows itself (bdj/limits.rs).
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 
