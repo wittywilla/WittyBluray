@@ -27,7 +27,7 @@ use witty_disc_fs::DiscFs;
 use witty_disc_session::log::{MENUS, NAV, note, quietly, word};
 use witty_disc_session::{
     Action, Bdj, BoxError, CODE_PROTECTED, CODE_UNREADABLE, Info, Location, MSG_BLURAY_PROTECTED, MSG_DRIVE_UNREADABLE, Media, Opener,
-    Prefs, Presentation, RefusalError, Session, Start, SubEvent, TitleInfo, plain_reason, stop_presentation,
+    Prefs, Presentation, RefusalError, Session, Start, SubEvent, plain_reason, stop_presentation,
 };
 
 pub use bdj::{BDJ_HEIGHT, BDJ_IDLE, BDJ_WIDTH, JavaEvent, JavaHost, JavaLauncher, JavaSink};
@@ -672,7 +672,7 @@ impl Core {
 
 impl Session for Core {
     fn info(&self) -> Info {
-        let mut s = Self::info_of(&self.disc, self.main_number());
+        let mut s = Self::info_of(&self.disc, &self.rank());
         if self.disc.bdj && self.bd.host.is_none() {
             if !self.prefs.bdj {
                 s.notes.push("This disc's menus are Java programs, and Java is off. It plays the disc's titles instead.".to_string());
@@ -754,35 +754,17 @@ impl Session for Core {
 }
 
 impl Core {
-    fn main_number(&self) -> Option<i32> {
-        self.rank().main
-    }
-
-    fn info_of(disc: &Disc, main: Option<i32>) -> Info {
-        let main = main.filter(|m| *m >= 0);
-        let mut info = Info {
+    fn info_of(disc: &Disc, rank: &Ranking) -> Info {
+        let main = rank.main.filter(|m| *m >= 0);
+        Info {
             kind: "bluray".to_string(),
             label: disc.label.clone(),
             main: main.map_or(0, i64::from),
-            titles: Vec::new(),
+            titles: crate::titles::titles(disc, rank),
             has_menus: !(disc.recording || disc.movie_only),
             stereo_3d: disc.stereo3d,
             ..Info::default()
-        };
-        for (n, pl) in &disc.playlists {
-            // Very short playlists are logos and menu backgrounds, not titles.
-            let d = disc.playlist_duration(pl);
-            let is_main = Some(*n) == main;
-            if d >= 60.0 || is_main {
-                info.titles.push(TitleInfo {
-                    n: i64::from(*n),
-                    duration: d,
-                    chapters: pl.chapters().map_or(0, |c| c.len() as i64),
-                    main: is_main,
-                });
-            }
         }
-        info
     }
 }
 
