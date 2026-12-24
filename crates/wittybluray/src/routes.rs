@@ -45,7 +45,7 @@ fn admin<S: Server>(s: &S) -> Result<Who, Problem> {
 
 /// A Blu-ray item's kinds, as the host names them (`bluray-iso`, `bluray-folder`).
 pub fn is_bluray(item: &Item) -> bool {
-    item.kind.starts_with("bluray")
+    item.kind.starts_with("bluray") || witty_disc_routes::is_ours(item, "wittybluray", crate::engine_glue::KINDS)
 }
 
 /// The item of a route's id, as the person asking: one that isn't theirs to see, or isn't a Blu-ray (a disc of

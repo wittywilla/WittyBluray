@@ -7,6 +7,8 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 
 ### What's new
 
+- **DVD and Blu-ray players can be on together.** The shared feature other modules use is now `disc.playback.bluray`.
+- **Fixed:** a Blu-ray the server named as a film or a show now plays in this player, and the sections on its page load again.
 - **Rewritten in Rust, on module API 7.** The module is one program the server starts when a Blu-ray is wanted and stops when it is idle (`run: on-demand`). It is built for WittyMediaServer 0.10.0-alpha and later; servers 0.9.x keep the 0.6.x line. The engine, the disc session, the command-line tool and the Java host are all Rust, in two crates, `witty-bluray` and `wittybluray`. No Go is left. The Java for Java (BD-J) menus under `bdj/` stays Java.
 - **No helper program.** The module links the engine and WittyDisc's disc session routes in its own process. The old command list is gone: its actions are the routes in `api.json` and the buttons in `screens.json`.
 - **New: Check this disc.** An administrator can check a disc from its page, and the host's library check looks at up to 20 Blu-rays. It reports encryption, damage, structure, the ranking, clips and Java menus, and presses every menu button to list the dead ends. Asked to, it reads every sector to find what can't be read, empty stretches and broken stream packets. One check runs at a time and a few wait.

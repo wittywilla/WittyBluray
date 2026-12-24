@@ -13,7 +13,7 @@ go.work.sum
 # Rust
 target/
 views/
-disc.playback.json
+disc.playback.bluray.json
 
 # The Java runtimes scripts/java-runtime.sh makes; only their notices are kept here, so witty check finds the folders.
 bundled/*/java/*

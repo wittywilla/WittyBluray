@@ -96,14 +96,16 @@ async fn main() -> std::process::ExitCode {
             .await
         });
     for name in sources::NAMES {
+        // The server strips the module's own name before it calls a source.
+        let short = name.strip_prefix("wittybluray.").unwrap_or(name);
         module =
-            module.source(name, move |cx, req| async move { sources::answer(&CxServer(&cx), &engine_glue::Real(&cx), name, &req).await });
+            module.source(short, move |cx, req| async move { sources::answer(&CxServer(&cx), &engine_glue::Real(&cx), name, &req).await });
     }
     for name in commands::NAMES {
         module =
             module.command(name, move |cx, req| async move { commands::run(&CxServer(&cx), &engine_glue::Real(&cx), name, &req).await });
     }
-    // The shared feature disc.playback: another module (TV channels, previews) plays a disc's titles without its menus.
-    module = witty_disc_routes::playback::playback(module, &engine_glue::disc_config());
+    // The shared feature disc.playback.bluray: another module (TV channels, previews) plays a disc's titles without its menus.
+    module = witty_disc_routes::playback::playback(module, &engine_glue::disc_config(), witty_disc_routes::playback::BLURAY);
     module.run().await
 }
