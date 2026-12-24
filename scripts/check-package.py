@@ -29,7 +29,7 @@ GLIBC = re.compile(r"(lib(c|m|dl|pthread|rt)\.so\.\d+|libgcc_s\.so\.1|ld-linux[\
 
 WINDOWS = {
     f"{n}.dll"
-    for n in """advapi32 bcrypt bcryptprimitives cfgmgr32 comctl32 comdlg32 crypt32 d3d11 d3d9 dbghelp dnsapi
+    for n in """advapi32 bcrypt bcryptprimitives cfgmgr32 comctl32 comdlg32 crypt32 d3d11 d3d9 dbghelp dnsapi dsound
     dxgi gdi32 imm32 iphlpapi kernel32 mf mfplat mfreadwrite msvcrt mswsock ncrypt netapi32 ntdll ole32 oleaut32
     powrprof propsys psapi quartz rpcrt4 secur32 setupapi shell32 shlwapi synchronization ucrtbase user32 userenv
     version winhttp winmm ws2_32""".split()
