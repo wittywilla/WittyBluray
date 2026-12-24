@@ -29,6 +29,13 @@ pub fn play_route(item: &str, query: &str) -> String {
     }
 }
 
+/// Whether a described item is a Blu-ray: by its kind or this module's word for it, or, for a disc the server
+/// named itself, the disc's format as its kind.
+pub fn ours(d: &Describe) -> bool {
+    let known = |k: &str| k == "bluray" || KINDS.contains(&k);
+    known(&d.kind) || d.module_kind.as_deref().is_some_and(known)
+}
+
 /// Describes one item: a Blu-ray gets this module's play route, with the query its `saved` settings make
 /// (asked only for a Blu-ray), and what an administrator said is on it. Anything else gets nothing.
 pub async fn describe<Q, QR, F, R>(d: &Describe, saved: Q, set_route: F) -> Result<Described, Problem>
@@ -38,7 +45,7 @@ where
     F: FnOnce(String, String) -> R,
     R: Future<Output = Result<(), Problem>>,
 {
-    if KINDS.contains(&d.kind.as_str()) && crate::store::valid_id(&d.item) {
+    if ours(d) && crate::store::valid_id(&d.item) {
         let own = saved(d.item.clone()).await?;
         set(set_route(d.item.clone(), play_route(&d.item, &play_query(&own))).await)?;
         if let Some(content) = own.content_words() {

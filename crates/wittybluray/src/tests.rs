@@ -1524,7 +1524,7 @@ fn manifest_offers_a_diagnose() {
 fn manifest_offers_disc_playback() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let m: Value = serde_json::from_slice(&std::fs::read(root.join("witty.json")).unwrap()).unwrap();
-    let f = witty_disc_routes::playback::manifest_fragment();
+    let f = witty_disc_routes::playback::manifest_fragment(witty_disc_routes::playback::BLURAY);
     for p in f["provides"].as_array().unwrap() {
         assert!(m["provides"].as_array().unwrap().contains(p), "provides {p}");
         assert!(root.join(p["contract"].as_str().unwrap()).is_file(), "the contract is written");
