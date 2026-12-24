@@ -3,6 +3,10 @@
 What changed in WittyBluray, newest first. What changed before it had a repository of its own is in the
 [WittyMediaServer changelog](https://github.com/wittywilla/WittyMediaServer/blob/master/CHANGELOG.md).
 
+## Unreleased
+
+- **Every bonus feature is on the page.** The list is no longer cut at 16, never holds decoys, menus, copies or a few seconds of video, and shows the disc's own names.
+
 ## 0.10.0
 
 ### What's new

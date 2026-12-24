@@ -376,10 +376,6 @@ pub fn second_of(so: &SecondOpinionReport) -> SecondOpinion {
     SecondOpinion { source: so.source.clone(), agrees: so.agrees_on_main, main: so.main.map(ttn), differences, more, note: String::new() }
 }
 
-fn is_version(rank: &Rank, n: u32) -> bool {
-    rank.versions.iter().any(|v| v.ttn == n && v.kind != "angle")
-}
-
 /// A count of things a disc has, which never comes near `u32::MAX`.
 fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
@@ -416,9 +412,9 @@ fn worth_listing(d: &Disc, pl: &Playlist) -> bool {
     !it.video.is_empty() && dur >= 10.0 && (it.ig.is_empty() || dur >= 600.0)
 }
 
-/// What the page is made of (`discPageBluray`): with a ranking, the extras are what the engine sent as worth
-/// watching, so a disc with a thousand decoy playlists lists none of them and asks for none of them.
-pub fn kit_of(d: &Disc, rank: &Rank) -> PageKit {
+/// What the page is made of (`discPageBluray`): the extras are every playlist `witty_bluray::titles` calls a bonus feature, so
+/// a disc with a thousand decoy playlists lists none of them.
+pub fn kit_of(d: &Disc, rank: &Rank, ranking: &Ranking) -> PageKit {
     let mut kit = PageKit { engine_main: rank.main, hidden: rank.hidden + rank.decoys, ..Default::default() };
     let add = |kit: &mut PageKit, n: u32| {
         if kit.titles.contains_key(&n) || kit.titles.len() >= MAX_TITLES {
@@ -440,10 +436,14 @@ pub fn kit_of(d: &Disc, rank: &Rank) -> PageKit {
     for pl in d.sorted_playlists() {
         add(&mut kit, ttn(pl.number));
     }
-    for c in &rank.candidates {
-        // Another cut of the film is under the page's other versions, not a bonus feature.
-        if c.class != "duplicate" && c.class != "stub" && !is_version(rank, c.ttn) && kit.titles.contains_key(&c.ttn) {
-            kit.listed.push(c.ttn);
+    // Every bonus feature, however many. The engine's pick is one of them when someone chooses another film (the
+    // page leaves the film itself out).
+    for (n, facts) in witty_bluray::titles::facts(d, ranking) {
+        let Ok(n) = u32::try_from(n) else { continue };
+        let Some(title) = kit.titles.get_mut(&n) else { continue };
+        title.disc_name = facts.disc_name.unwrap_or_default();
+        if facts.bonus || (Some(n) == rank.main && title.duration_sec >= witty_bluray::titles::BONUS_MIN_SEC) {
+            kit.listed.push(n);
         }
     }
     if d.index.top_menu.kind != ObjectKind::None {
@@ -498,7 +498,7 @@ pub fn analyze(fs: Box<dyn DiscFs>, title: &str, second: Option<&Asker>) -> Resu
         ..Default::default()
     };
     if !scrambled && let Some(rank) = &info.rank {
-        let kit = Arc::new(kit_of(&d, rank));
+        let kit = Arc::new(kit_of(&d, rank, &r));
         info.page = Some(kit.page(main));
         info.kit = Some(kit);
     }

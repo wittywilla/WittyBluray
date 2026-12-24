@@ -94,6 +94,9 @@ pub struct Page {
 pub struct Title {
     /// The playlist number.
     pub ttn: u32,
+    /// The disc's own name for it; empty for none.
+    #[serde(default)]
+    pub disc_name: String,
     /// The name someone gave it; empty for none.
     #[serde(default)]
     pub label: String,
@@ -432,7 +435,8 @@ impl PageKit {
         let film = main.and_then(|n| self.titles.get(&n)).or_else(|| self.engine_main.and_then(|n| self.titles.get(&n))).cloned();
         let at = film.as_ref().map(|t| t.ttn);
         let mut extras: Vec<Title> = self.listed.iter().filter(|n| Some(**n) != at).filter_map(|n| self.titles.get(n).cloned()).collect();
-        extras.sort_by(|a, b| b.duration_sec.total_cmp(&a.duration_sec));
+        // Longest first, which is also the order they are numbered in.
+        extras.sort_by(|a, b| b.duration_sec.total_cmp(&a.duration_sec).then(a.ttn.cmp(&b.ttn)));
         Page { main: film, extras, menus: self.menus.clone(), hidden: Some(self.hidden) }
     }
 }
