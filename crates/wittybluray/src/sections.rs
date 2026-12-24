@@ -227,7 +227,11 @@ impl Rows<'_> {
             .iter()
             .enumerate()
             .map(|(i, x)| {
-                let name = if x.label.trim().is_empty() { format!("Bonus feature {}", i + 1) } else { x.label.trim().to_owned() };
+                // A person's name, else the disc's own, else its number.
+                let name = [x.label.trim(), x.disc_name.trim()]
+                    .into_iter()
+                    .find(|n| !n.is_empty())
+                    .map_or_else(|| format!("Bonus feature {}", i + 1), str::to_owned);
                 let r = set(row(format!("bonus-{}", x.ttn), name), "icon", json!("video"));
                 let r = set(r, "subtitle", json!(join_words(&[&length_words(x.duration_sec), &format!("playlist {}", x.ttn)])));
                 set(r, "route", json!(self.play(&format!("title&ttn={}", x.ttn))))

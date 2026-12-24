@@ -35,6 +35,7 @@ pub mod synth;
 #[cfg(test)]
 mod tests;
 pub mod textst;
+pub mod titles;
 pub mod transfer;
 pub mod ts;
 pub mod vm;
