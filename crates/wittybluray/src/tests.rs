@@ -760,7 +760,7 @@ fn chapter_names_and_the_host_requests() {
     let t = engine_glue::typed(st).unwrap();
     assert_eq!((t.still, t.start), (Some(true), Some(30.0)));
     // A picture is kept under the item, the playlist's token and the second: asked again, it is the same file.
-    assert_eq!(engine_glue::still_name("7", &media, 30.0), "thumbs/7/p00800-g1-30000.jpg");
+    assert_eq!(engine_glue::still_name("7", &media, 30.0), "thumbs/7/p00800-g1-30000-v2.jpg");
     assert_ne!(engine_glue::still_name("7", &media, 31.0), engine_glue::still_name("7", &media, 30.0));
     assert!(!engine_glue::still_name("../x", &media, 1.0).contains(".."), "an item's name is no path");
     // A second sound and picture go beside the media, as the host takes them; a chapter's picture has neither.
@@ -1786,4 +1786,19 @@ fn reading_on_asks_the_host_seldom() {
     let asked = asked.lock().unwrap();
     assert!(asked.len() < 80, "{} requests", asked.len());
     assert!(asked.iter().all(|&(_, l)| l <= 512 * 1024));
+}
+
+#[test]
+fn a_chapters_picture_is_taken_after_it_begins_and_never_of_one_colour() {
+    assert_eq!(engine_glue::still_times(300.0, 7200.0), vec![304.0, 312.0, 330.0]);
+    assert_eq!(engine_glue::still_times(0.0, 10.0), vec![4.0, 9.5], "never past the end");
+    let black = vec![3u8; 640 * 360 * 3];
+    assert!(engine_glue::same_nearly(&black, 3));
+    let mut half = black.clone();
+    half[..640 * 180 * 3].fill(200);
+    assert!(!engine_glue::same_nearly(&half, 3));
+    let mut speck = black;
+    speck[..300].fill(255);
+    assert!(engine_glue::same_nearly(&speck, 3), "a speck is still a black picture");
+    assert!(!engine_glue::one_colour(b"not a picture"));
 }

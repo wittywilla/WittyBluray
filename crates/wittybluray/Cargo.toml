@@ -23,6 +23,7 @@ witty-disc-check = { workspace = true, features = ["module"] }
 witty-disc-fs.workspace = true
 witty-disc-routes.workspace = true
 witty-disc-session.workspace = true
+zune-jpeg = "0.5"
 
 [features]
 # For the run that proves a system (scripts/room-trial.py), never in what is shipped (see witty-bluray).
