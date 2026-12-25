@@ -11,6 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use super::confine::{OWN, Places};
+use super::handed::Starter;
 use super::limits::{self, Limits, Watch};
 use super::{HEIGHT, Java, WIDTH, jvm_args, proc, write_runtime};
 use super::{keep, room, said};
@@ -58,6 +59,8 @@ pub struct Options {
     pub on_exit: Option<OnExit>,
     /// Has the server start Java in a room, in place of this program.
     pub(crate) way: Option<room::Way>,
+    /// Has a program outside this one's box start Java and hand over its pipes (see [`Starter`]).
+    pub starter: Option<Arc<dyn Starter>>,
     /// One of the two walls taken away, for the tests that try the other by itself. No other build has this.
     #[cfg(test)]
     pub(crate) without: Without,
@@ -89,6 +92,7 @@ impl Options {
             limits: None,
             on_exit: None,
             way: None,
+            starter: None,
             #[cfg(test)]
             without: Without::Nothing,
         }
@@ -188,7 +192,8 @@ impl Host {
     /// Starts Java on a disc's program files [`export_program`] already put in `o.work_dir`: the process
     /// that runs Java need not read the disc. Returns when the runtime answers.
     pub fn start_exported(o: Options) -> Result<Host> {
-        let jar = write_runtime(&o.cache_dir)?;
+        // A starter has its own platform: nothing this program wrote is run.
+        let jar = if o.starter.is_some() { o.cache_dir.join("unused.jar") } else { write_runtime(&o.cache_dir)? };
         #[cfg(test)]
         if matches!(o.without, Without::Rules | Without::Both) {
             std::fs::copy(crate::tests::testdata("open.jar"), &jar)?;
@@ -230,9 +235,19 @@ impl Host {
         let start = if matches!(o.without, Without::Box | Without::Both) { proc::start_without_box } else { proc::start };
         #[cfg(not(test))]
         let start = proc::start;
-        let proc::Started { process, stdin, stdout, stderr } = match &o.way {
-            Some(w) => room::start(w, &o.java.path, &args, &places)?,
-            None => start(&o.java.path, &args, &places, most)?,
+        let proc::Started { process, stdin, stdout, stderr } = match (&o.way, &o.starter) {
+            (Some(w), _) => room::start(w, &o.java.path, &args, &places)?,
+            (None, Some(s)) => {
+                let session = o.work_dir.file_name().and_then(|n| n.to_str()).ok_or_else(|| Error::other("no usable session"))?;
+                let p = s.start(session)?;
+                proc::Started {
+                    process: proc::Process::Handed(s.clone(), session.to_string()),
+                    stdin: Box::new(p.stdin),
+                    stdout: Box::new(p.stdout),
+                    stderr: Box::new(p.stderr),
+                }
+            }
+            (None, None) => start(&o.java.path, &args, &places, most)?,
         };
         let pid = process.id();
         let (tx, rx) = sync_channel::<Msg>(8192);
@@ -761,7 +776,8 @@ fn watch(i: &Arc<Inner>, pid: u32, l: Limits, stop: Receiver<()>) {
             _ => return,
         }
         let u = match &i.o.way {
-            None => limits::usage(pid),
+            // Without a number (a starter's Java) the starter watches it.
+            None => (pid != 0).then(|| limits::usage(pid)).flatten(),
             Some(_) => i.lock().uses.map(|(_, u)| u),
         };
         let silent = i.o.way.is_some() && room::SAYS_USAGE && i.lock().uses.is_none_or(|(at, _)| at.elapsed() > room::USAGE_WITHIN);
