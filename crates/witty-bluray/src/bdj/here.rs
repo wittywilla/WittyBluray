@@ -21,8 +21,9 @@ const PROVEN: bool = false;
 const PROVEN: bool = false;
 
 /// The same for Java in a room of the server's (`room`): whether the hostile disc was held on this system, through a
-/// real server, in the room and by each wall alone. The processor time and threads it uses have to be known here too.
-const PROVEN_IN_ROOM: bool = false;
+/// real server, in the room and by each wall alone (scripts/room-trial.py). The processor time and threads it uses have to
+/// be known here too, which only Linux tells.
+const PROVEN_IN_ROOM: bool = cfg!(target_os = "linux");
 const _: () = assert!(!PROVEN_IN_ROOM || super::room::SAYS_USAGE);
 
 /// The default for a disc's Java menus here, and why.
