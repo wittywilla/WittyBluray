@@ -79,13 +79,23 @@ pub(crate) fn start(java: &Path, args: &[String], places: &Places, memory: Optio
     let mut cmd = Command::new(java);
     #[cfg(not(windows))]
     let mut cmd = confine::sys::command(java, places)?;
+    spawn(&mut cmd, args, places)
+}
+
+/// The same without the box, for the tests that try the rules inside Java by themselves.
+#[cfg(test)]
+pub(crate) fn start_without_box(java: &Path, args: &[String], places: &Places, _: Option<u64>) -> io::Result<Started> {
+    spawn(&mut Command::new(java), args, places)
+}
+
+fn spawn(cmd: &mut Command, args: &[String], places: &Places) -> io::Result<Started> {
     cmd.args(args).current_dir(&places.temp).env_clear().envs(minimal_env(&places.temp));
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
-    hide(&mut cmd);
+    hide(cmd);
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     // A program started while another's pipes can be inherited would get them too.
     #[cfg(windows)]

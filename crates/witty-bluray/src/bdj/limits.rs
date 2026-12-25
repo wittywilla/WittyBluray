@@ -21,6 +21,8 @@ pub struct Limits {
     pub threads: usize,
     /// Processor cores in constant use, over `window`; 0 = no limit.
     pub cores: f64,
+    /// Bytes in the disc's storage and temporary area; 0 = no limit.
+    pub disk: u64,
     /// How long `cores` must last before it counts.
     pub window: Duration,
     /// How often the process is looked at; zero or less means never.
@@ -32,14 +34,21 @@ impl Default for Limits {
     /// its low priority; many cores at once for a minute is not a menu.
     fn default() -> Self {
         let n = std::thread::available_parallelism().map_or(1, |n| n.get()) as f64;
-        Limits { memory: 768 << 20, threads: 512, cores: n.min(2.0) * 0.9, window: Duration::from_secs(60), every: Duration::from_secs(1) }
+        Limits {
+            memory: 768 << 20,
+            threads: 512,
+            disk: 72 << 20,
+            cores: n.min(2.0) * 0.9,
+            window: Duration::from_secs(60),
+            every: Duration::from_secs(1),
+        }
     }
 }
 
 impl Limits {
     /// Leaves a process to Java's own limits (the process is looked at once an hour).
     pub fn none() -> Self {
-        Limits { memory: 0, threads: 0, cores: 0.0, window: Duration::ZERO, every: Duration::from_secs(3600) }
+        Limits { memory: 0, threads: 0, disk: 0, cores: 0.0, window: Duration::ZERO, every: Duration::from_secs(3600) }
     }
 }
 

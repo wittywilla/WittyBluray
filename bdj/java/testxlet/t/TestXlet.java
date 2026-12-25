@@ -29,12 +29,26 @@ import org.havi.ui.HSceneFactory;
  * what happened, for the Go test to read over the pipe (1 = as it should be).
  */
 public class TestXlet implements Xlet {
-    private static final int OK_CTX = 100, OK_FORNAME = 101, OK_EXEC = 102, OK_FILE = 103, OK_REFLECT = 104, OK_NET = 105, OK_PERSIST = 106, OK_WRITEDISC = 107, OK_RESOURCE = 108, OK_LOADER = 109, OK_END = 110, OK_ENDED = 111;
+    private static final int OK_CTX = 100, OK_FORNAME = 101, OK_EXEC = 102, OK_FILE = 103, OK_REFLECT = 104, OK_NET = 105, OK_PERSIST = 106, OK_WRITEDISC = 107, OK_RESOURCE = 108, OK_LOADER = 109, OK_END = 110, OK_ENDED = 111, RUNS = 112;
     private volatile Color color = Color.red;
 
     private static void report(int gpr, int v) { RegisterAccess.getInstance().setGPR(gpr, v); }
 
+    /** How often this disc was played before, from a file in the application's own folder. */
+    private static void runs(XletContext c) {
+        try {
+            java.io.File f = new java.io.File(java.lang.System.getProperty("dvb.persistent.root") + "/" + c.getXletProperty("dvb.org.id") + "/" + c.getXletProperty("dvb.app.id"), "runs.bin");
+            java.io.FileOutputStream o = new java.io.FileOutputStream(f, true);
+            o.write(1);
+            o.close();
+            report(RUNS, (int) f.length());
+        } catch (Throwable t) {
+            report(RUNS, 0);
+        }
+    }
+
     public void initXlet(XletContext c) {
+        runs(c);
         String[] args = (String[]) c.getXletProperty(XletContext.ARGS);
         report(OK_CTX, args != null && args.length == 1 && "hello world".equals(args[0]) ? 1 : 2);
     }

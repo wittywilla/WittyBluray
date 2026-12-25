@@ -18,8 +18,13 @@ use crate::open::{Disc, open};
 use crate::synth::{Rnd, TempDir, write_disc};
 
 /// A test application's jar, built by `bdj/java/build.sh`.
-pub(super) fn testdata(name: &str) -> PathBuf {
+pub(crate) fn testdata(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../bdj/testdata").join(name)
+}
+
+/// A file of the test applications' source.
+pub(super) fn java_dir(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../bdj/java/testxlet").join(name)
 }
 
 pub(super) use crate::synth::bdjo;
@@ -232,7 +237,7 @@ fn application() {
             assert_eq!(s.gpr.get(k).map(String::as_str), Some("1"), "{name}: result {:?}", s.gpr.get(k));
         }
     }
-    let score = std::fs::read(persist.path().join("score.txt"));
+    let score = std::fs::read(work_dir.join("store/score.txt"));
     assert!(score.as_ref().is_ok_and(|b| b.len() == 3), "stored file: {score:?}");
     assert!(!work_dir.join("vfs/BDMV/evil.txt").exists(), "the application wrote to the disc's files");
     // It drew a red box.
@@ -382,7 +387,7 @@ fn usage_of_a_running_process_is_read() {
 #[test]
 fn limits_are_applied() {
     use crate::bdj::{Limits, ProcUsage};
-    let l = Limits { memory: 100 << 20, threads: 10, cores: 1.0, window: Duration::from_secs(10), every: Duration::from_secs(1) };
+    let l = Limits { memory: 100 << 20, threads: 10, disk: 0, cores: 1.0, window: Duration::from_secs(10), every: Duration::from_secs(1) };
     let t0 = Instant::now();
     let mut w = crate::bdj::limits::Watch::default();
     let u = |mb: u64, th: usize, cpu: u64| ProcUsage { memory: mb << 20, threads: th, cpu: Duration::from_secs(cpu) };
@@ -422,29 +427,47 @@ fn the_process_can_be_looked_at() {
 }
 
 #[test]
-fn names_and_hashes_are_stable() {
-    use crate::bdj::local::Sha256;
-    let h = |b: &[u8]| {
-        let mut s = Sha256::new();
-        s.update(b);
-        s.finish().iter().map(|x| format!("{x:02x}")).collect::<String>()
-    };
-    assert_eq!(h(b""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
-    assert_eq!(h(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-    assert_eq!(
-        h(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
-        "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
-    );
+fn words_on_a_line_are_escaped() {
     assert_eq!(crate::bdj::host::query_escape("a b/c.d~é"), "a+b%2Fc.d~%C3%A9");
 }
 
+/// A disc finds its own bookmarks again and nothing else it left, another disc finds nothing, and no session's folder
+/// outlives it.
 #[test]
 fn storage_belongs_to_the_disc() {
-    let (Some(a), Some(b)) = (test_disc(), disc_with("00000.jar", bdjo("t.Other", &[]))) else { return };
-    let k = crate::bdj::local::storage_key;
-    assert_eq!(k(&a.disc), k(&a.disc));
-    assert_eq!(k(&a.disc).len(), 24);
-    assert_ne!(k(&a.disc), k(&b.disc), "a different program is a different disc");
+    let Some(j) = java_for_test() else { return };
+    let kept = TempDir::new();
+    // The two differ in their program alone.
+    let Some(a) = test_disc() else { return };
+    let Some(b) = disc_with("00000.jar", bdjo("t.TestXlet", &["hello another world"])) else { return };
+    let runs = |d: &TestDisc, end_well: bool| {
+        let (o, seen, _cache, _work) = recording(j.clone(), kept.path().to_path_buf(), None);
+        let work = o.work_dir.clone();
+        let h = Host::start(&d.disc, o).unwrap();
+        h.start_title(0xffff, &d.disc.bdj_object("00000").unwrap());
+        assert!(wait_for(Duration::from_secs(20), || seen.lock().unwrap().gpr.contains_key("106")), "the disc's program didn't run");
+        assert!(work.join("store/score.txt").exists(), "the disc's file is in its session's folder");
+        if end_well {
+            h.close();
+        } else {
+            h.send_raw_for_test("quit");
+        }
+        assert!(h.wait_done(Duration::from_secs(10)));
+        assert!(wait_for(Duration::from_secs(5), || !work.exists()), "the session's folder stayed");
+        let n = seen.lock().unwrap().gpr.get("112").cloned();
+        n.unwrap_or_default()
+    };
+    assert_eq!(runs(&a, true), "1");
+    assert_eq!(runs(&a, true), "2", "its bookmark was lost");
+    assert_eq!(runs(&b, true), "1", "another disc found it");
+    assert_eq!(runs(&a, false), "3");
+    assert_eq!(runs(&a, true), "3", "a session that ended by itself is not kept");
+    let mut names: Vec<String> = Vec::new();
+    for d in std::fs::read_dir(kept.path()).unwrap().flatten() {
+        names.push(d.file_name().to_string_lossy().into_owned());
+        assert!(!d.path().join("score.txt").exists(), "a file outside the application's folder was kept");
+    }
+    assert!(names.len() == 2 && names.iter().all(|n| n.len() == 64), "{names:?}");
 }
 
 #[test]

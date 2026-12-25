@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use super::confine::Places;
 use super::limits::{self, Limits, Watch};
-use super::said;
 use super::{HEIGHT, Java, WIDTH, jvm_args, proc, write_runtime};
+use super::{keep, said};
 use crate::bdjo::{BDJObject, safe_name};
 use crate::open::Disc;
 use crate::vm::Registers;
@@ -43,8 +43,8 @@ pub struct Options {
     pub cache_dir: PathBuf,
     /// This session's: the disc's program files and temporary area, removed on close.
     pub work_dir: PathBuf,
-    /// The disc's storage for high scores and bookmarks, kept between sessions.
-    pub persist_dir: PathBuf,
+    /// Where discs' bookmarks and scores are kept between sessions, each disc's in a folder of its own ([`super::keep`]).
+    pub keep_dir: PathBuf,
     /// Hears what the applications ask for.
     pub on_event: Option<OnEvent>,
     /// Hears the number of each new picture.
@@ -56,12 +56,39 @@ pub struct Options {
     /// Hears how the process ended, once it has. `stopped` means `close` asked it to go; otherwise
     /// it ended by itself, or sent something it shouldn't.
     pub on_exit: Option<OnExit>,
+    /// One of the two walls taken away, for the tests that try the other by itself. No other build has this.
+    #[cfg(test)]
+    pub(crate) without: Without,
+}
+
+/// See [`Options::without`].
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Without {
+    Nothing,
+    /// The box round Java's process.
+    Box,
+    /// The platform's own rules: a plain program is in its place.
+    Rules,
+    Both,
 }
 
 impl Options {
     /// Options with nothing listening.
-    pub fn new(java: Java, cache_dir: PathBuf, work_dir: PathBuf, persist_dir: PathBuf) -> Self {
-        Options { java, cache_dir, work_dir, persist_dir, on_event: None, on_frame: None, log: None, limits: None, on_exit: None }
+    pub fn new(java: Java, cache_dir: PathBuf, work_dir: PathBuf, keep_dir: PathBuf) -> Self {
+        Options {
+            java,
+            cache_dir,
+            work_dir,
+            keep_dir,
+            on_event: None,
+            on_frame: None,
+            log: None,
+            limits: None,
+            on_exit: None,
+            #[cfg(test)]
+            without: Without::Nothing,
+        }
     }
 }
 
@@ -91,6 +118,8 @@ struct Inner {
     cv: Condvar,
     /// `close` was called before the process ended by itself.
     closed: AtomicBool,
+    /// It was ended for what it did: nothing it stored is kept.
+    turned_out: AtomicBool,
     ended: AtomicBool,
     kill: Mutex<Option<Sender<()>>>,
     watch_stop: Mutex<Option<Sender<()>>>,
@@ -155,26 +184,33 @@ impl Host {
     /// that runs Java need not read the disc. Returns when the runtime answers.
     pub fn start_exported(o: Options) -> Result<Host> {
         let jar = write_runtime(&o.cache_dir)?;
-        let (vfs, tmp) = (o.work_dir.join("vfs"), o.work_dir.join("tmp"));
+        #[cfg(test)]
+        if matches!(o.without, Without::Rules | Without::Both) {
+            std::fs::copy(crate::tests::testdata("open.jar"), &jar)?;
+        }
+        let (vfs, tmp, store) = (o.work_dir.join("vfs"), o.work_dir.join("tmp"), o.work_dir.join("store"));
         if !vfs.join("BDMV").is_dir() {
             return Err(Error::other("the disc's program files aren't there"));
         }
-        for p in [&tmp, &o.persist_dir] {
-            std::fs::create_dir_all(p)?;
+        std::fs::create_dir_all(&tmp)?;
+        let kept = o.keep_dir.join(keep::key(&vfs)?);
+        if let Err(e) = keep::bring(&kept, &store)
+            && let Some(l) = &o.log
+        {
+            l(&format!("the disc's bookmarks weren't read: {e}"));
         }
         let mut args = jvm_args(&o.java.path, &jar);
         args.push(format!("-Djava.io.tmpdir={}", tmp.display()));
-        args.extend([
-            "witty.bdj.Main".to_string(),
-            vfs.display().to_string(),
-            o.persist_dir.display().to_string(),
-            tmp.display().to_string(),
-        ]);
+        args.extend(["witty.bdj.Main".to_string(), vfs.display().to_string(), store.display().to_string(), tmp.display().to_string()]);
         let limits = o.limits.unwrap_or_default();
         // A little above what the watch allows, so that the watch, which says why, is first.
         let most = (limits.memory > 0).then(|| limits.memory + limits.memory / 4);
-        let places = Places { jar, disc: vfs, temp: tmp, store: o.persist_dir.clone() };
-        let proc::Started { process, stdin, stdout, stderr } = proc::start(&o.java.path, &args, &places, most)?;
+        let places = Places { jar, disc: vfs, temp: tmp, store };
+        #[cfg(test)]
+        let start = if matches!(o.without, Without::Box | Without::Both) { proc::start_without_box } else { proc::start };
+        #[cfg(not(test))]
+        let start = proc::start;
+        let proc::Started { process, stdin, stdout, stderr } = start(&o.java.path, &args, &places, most)?;
         let pid = process.id();
         let (tx, rx) = sync_channel::<Msg>(8192);
         let (ktx, krx) = channel::<()>();
@@ -186,6 +222,7 @@ impl Host {
             sh: Mutex::new(Shared { frame: vec![0; WIDTH * HEIGHT * 4], ..Shared::default() }),
             cv: Condvar::new(),
             closed: AtomicBool::new(false),
+            turned_out: AtomicBool::new(false),
             ended: AtomicBool::new(false),
             kill: Mutex::new(Some(ktx)),
             watch_stop: Mutex::new(Some(wtx)),
@@ -194,7 +231,7 @@ impl Host {
         // The process: ended on request, after a moment's grace, with what it started.
         {
             let i = i.clone();
-            std::thread::spawn(move || reap(process, krx, &i, &work_dir));
+            std::thread::spawn(move || reap(process, krx, &i, &work_dir, &kept));
         }
         {
             let i = i.clone();
@@ -347,6 +384,12 @@ impl Host {
         self.i.end();
     }
 
+    /// Java leaves by itself, with nobody having closed it.
+    #[cfg(test)]
+    pub(crate) fn send_raw_for_test(&self, line: &str) {
+        let _ = self.i.tx.try_send(Msg::Line(line.to_string()));
+    }
+
     /// The processor time and memory the process has now, for the diagnostic.
     pub fn usage(&self) -> Option<limits::ProcUsage> {
         limits::usage(self.pid)
@@ -409,7 +452,7 @@ pub(crate) fn query_escape(s: &str) -> String {
 }
 
 /// Owns the process: waits for it to end, or for the request to end it.
-fn reap(mut process: proc::Process, krx: Receiver<()>, i: &Arc<Inner>, work_dir: &std::path::Path) {
+fn reap(mut process: proc::Process, krx: Receiver<()>, i: &Arc<Inner>, work_dir: &Path, kept: &Path) {
     let status = loop {
         match process.try_wait() {
             Ok(Some(s)) => break Ok(s),
@@ -450,7 +493,13 @@ fn reap(mut process: proc::Process, krx: Receiver<()>, i: &Arc<Inner>, work_dir:
     i.notify();
     i.ended.store(true, Ordering::SeqCst);
     // The session is over once the process is; its files go after, before on_exit says so.
-    let _ = std::fs::remove_dir_all(work_dir);
+    if stopped
+        && !i.turned_out.load(Ordering::SeqCst)
+        && let Err(e) = keep::keep(&work_dir.join("store"), kept)
+    {
+        i.logf(&format!("the disc's bookmarks weren't kept: {e}"));
+    }
+    keep::clear(work_dir);
     if let Some(f) = &i.o.on_exit {
         f(err, stopped);
     }
@@ -528,6 +577,9 @@ fn read_line(br: &mut BufReader<impl Read>, buf: &mut Vec<u8>) -> std::io::Resul
 /// anything else ends the process.
 fn read_pipe(i: &Arc<Inner>, r: impl Read) {
     let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| read_loop(i, r)));
+    if !i.ended.load(Ordering::SeqCst) {
+        i.turned_out.store(true, Ordering::SeqCst); // it left, or said something it shouldn't, before it was asked to go
+    }
     if res.is_err() {
         // What comes down this pipe is a disc's to choose: a bug it finds here ends this process,
         // not the host.
@@ -648,7 +700,11 @@ fn watch(i: &Arc<Inner>, pid: u32, l: Limits, stop: Receiver<()>) {
             _ => return,
         }
         let Some(u) = limits::usage(pid) else { continue };
-        if let Some(why) = w.check(&l, Instant::now(), u) {
+        // Its own file classes keep to less than this; what it wrote is counted from here too.
+        let full = l.disk > 0 && keep::over(&["store", "tmp"].map(|d| i.o.work_dir.join(d)), l.disk);
+        let why = w.check(&l, Instant::now(), u).or_else(|| full.then(|| "it filled its storage".to_string()));
+        if let Some(why) = why {
+            i.turned_out.store(true, Ordering::SeqCst);
             i.logf(&format!("ending the disc's Java process: {why}"));
             if let Some(f) = &i.o.on_event {
                 f(Event { kind: "limit".into(), args: vec![why] });
@@ -679,6 +735,7 @@ mod tests {
             sh: Mutex::new(Shared { frame: vec![0; WIDTH * HEIGHT * 4], ..Shared::default() }),
             cv: Condvar::new(),
             closed: AtomicBool::new(false),
+            turned_out: AtomicBool::new(false),
             ended: AtomicBool::new(false),
             kill: Mutex::new(None),
             watch_stop: Mutex::new(None),

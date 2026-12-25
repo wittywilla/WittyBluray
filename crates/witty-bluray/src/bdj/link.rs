@@ -18,8 +18,8 @@
 //!   `log {line}`, `exit {error, stopped}`, `png {v, parts}` followed by that many binary messages
 //!   holding the PNG, and `probe {version, path, cantRun}` for a link opened only to try Java.
 //!
-//! The link's query says which session: `session` (the folder's name under `bdj/sessions`), `key`
-//! (the disc's storage, [`storage_key`]), or `probe=1`. Which Java runs is Java's side's to say, never the link's.
+//! The link's query says which session: `session` (the folder's name under `bdj/sessions`), or
+//! `probe=1`. Which Java runs is Java's side's to say, never the link's.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use super::said;
-use super::{Event, Host, JavaProbe, Limits, LocalJava, Options, export_program, storage_key, sync_lines, title_lines};
+use super::{Event, Host, JavaProbe, Limits, LocalJava, Options, export_program, sync_lines, title_lines};
 use crate::open::Disc;
 use crate::session::{JavaHost, JavaLauncher, JavaSink};
 use crate::vm::Registers;
@@ -105,10 +105,6 @@ fn json(b: &Back) -> String {
 /// A session's folder name under `bdj/sessions`.
 pub(crate) fn session_ok(s: &str) -> bool {
     !s.is_empty() && s.len() <= 128 && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) && s != "." && s != ".."
-}
-
-fn key_ok(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 fn sessions(data_dir: &Path) -> PathBuf {
@@ -393,7 +389,7 @@ impl JavaLauncher for RemoteJava {
             pace: Mutex::new((Instant::now(), 0)),
             out: OnceLock::new(),
         });
-        let q = vec![("session".to_string(), session.to_string()), ("key".to_string(), storage_key(disc))];
+        let q = vec![("session".to_string(), session.to_string())];
         let hears = st.clone();
         let out = match self.link.open(q, Box::new(move |m| hears.hear(m))) {
             Ok(o) => o,
@@ -530,8 +526,8 @@ pub(crate) fn serve(l: LocalJava, query: &[(String, String)], out: Arc<dyn LinkO
             Err(e) => fail(e.to_string()),
         };
     }
-    let (session, key) = (q("session"), q("key"));
-    if !session_ok(session) || !key_ok(key) {
+    let session = q("session");
+    if !session_ok(session) {
         return fail("the link names no usable session".to_string());
     }
     let java = match l.java() {
@@ -539,7 +535,7 @@ pub(crate) fn serve(l: LocalJava, query: &[(String, String)], out: Arc<dyn LinkO
         Err(e) => return fail(e.to_string()),
     };
     let root = data_dir.join("bdj");
-    let mut o = Options::new(java, root.clone(), sessions(data_dir).join(session), root.join("discs").join(key));
+    let mut o = Options::new(java, root.clone(), sessions(data_dir).join(session), root.join("kept"));
     o.limits = l.limits;
     let to = out.clone();
     o.on_event = Some(Box::new(move |e: Event| to.text(json(&Back::Event { kind: e.kind, args: e.args }))));
