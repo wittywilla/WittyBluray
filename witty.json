@@ -38,7 +38,7 @@
     },
     {
       "capability": "rooms.run",
-      "why": "Has the server start the Java that comes with the module, in a closed room, for discs with Java (BD-J) menus, unless an administrator turns those off. Only the bdj process, which does nothing else, may ask.",
+      "why": "Has the server start the module's own Java in a closed room, for discs with Java (BD-J) menus, unless an administrator turns those off. Only the bdj process may ask.",
       "optional": true
     },
     {
@@ -113,7 +113,7 @@
       "memoryMb": 840,
       "seconds": 43200,
       "jit": true,
-      "why": "Runs a disc's Java menus while the disc is open. It reads that disc's program and writes one folder that goes with the session; it has no network and starts no other program."
+      "why": "Runs a disc's Java menus while it is open. It reads that disc's program, writes one folder that goes with the session, and has no network."
     }
   },
   "build": {

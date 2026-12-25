@@ -24,6 +24,11 @@ witty-disc-fs.workspace = true
 witty-disc-routes.workspace = true
 witty-disc-session.workspace = true
 
+[features]
+# For the run that proves a system (scripts/room-trial.py), never in what is shipped (see witty-bluray).
+trial = ["witty-bluray/trial"]
+trial-open = ["trial", "witty-bluray/trial-open"]
+
 [build-dependencies]
 # The dialog views it ships (build.rs writes them to views/).
 witty-disc-routes.workspace = true
