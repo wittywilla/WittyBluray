@@ -160,22 +160,31 @@ async fn drawn(h: &WittyHost, who: &Person, sid: &str) -> bool {
     status == 200 && b.starts_with(b"\x89PNG")
 }
 
-/// Without Java to run, the status page still asks `bdj`, which is started for it: the main process
-/// can't run Java itself.
+/// The status page asks `bdj`, which is started for it: the main process can't run Java itself. What it answers
+/// follows from the package: the version of its Java, or why there is none.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_java_status_is_asked_of_the_bdj_process() {
     if !may_run() {
         return;
     }
+    let os = match std::env::consts::OS {
+        "macos" => "macos",
+        "windows" => "windows",
+        _ => "linux",
+    };
+    let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
+    let java = root().join(format!("bundled/{os}-{arch}/java/bin/java{}", std::env::consts::EXE_SUFFIX));
     let h = start(json!({"bdj": "auto"})).await;
     assert_eq!(h.processes()["bdj"].state(), State::Stopped);
     let st = json_of(&h, &admin(), "GET", "/bdj/status", None).await;
     assert_eq!(st["enabled"], true, "{st}");
-    assert!(!st["error"].as_str().unwrap_or_default().is_empty(), "{st}");
-    assert!(
-        !st["error"].as_str().unwrap().contains("couldn't be reached") && !st["error"].as_str().unwrap().contains("hasn't started"),
-        "bdj answered: {st}"
-    );
+    let error = st["error"].as_str().unwrap_or_default();
+    if java.is_file() {
+        assert!(error.is_empty() && !st["version"].as_str().unwrap_or_default().is_empty(), "{st}");
+    } else {
+        assert!(!error.is_empty(), "{st}");
+        assert!(!error.contains("couldn't be reached") && !error.contains("hasn't started"), "bdj answered: {st}");
+    }
     let bdj: Vec<_> = h.record().since(0).into_iter().filter(|e| e.process == "bdj").map(|e| e.data).collect();
     assert!(
         !bdj.is_empty(),

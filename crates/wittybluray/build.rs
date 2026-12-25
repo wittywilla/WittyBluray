@@ -15,4 +15,7 @@ fn main() {
     )
     .expect("write the disc.playback.bluray contract");
     println!("cargo::rerun-if-changed=build.rs");
+    // What is written here is written again when it has been taken away, as by a clean checkout over an old build.
+    println!("cargo::rerun-if-changed=../../views");
+    println!("cargo::rerun-if-changed=../../disc.playback.bluray.json");
 }
