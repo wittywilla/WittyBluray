@@ -26,8 +26,8 @@ fn root() -> PathBuf {
 /// A Java that can run the platform (`synth::test_java`), or `None` (said) when this machine has none.
 fn java() -> Option<String> {
     let cache = tempfile::tempdir().unwrap();
-    let found =
-        witty_bluray::bdj::Java::for_test(&synth::test_java()).and_then(|mut j| j.probe(cache.path()).map(|_| j.path.display().to_string()));
+    let found = witty_bluray::bdj::Java::for_test(&synth::test_java())
+        .and_then(|mut j| j.probe(cache.path()).map(|_| j.path.display().to_string()));
     match found {
         Ok(p) => Some(p),
         Err(e) => {

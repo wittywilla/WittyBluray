@@ -184,16 +184,8 @@ pub(crate) mod linux {
     /// What Java reads of the system: its libraries, and how much memory and how many processors the machine has. Not
     /// who runs it, what the machine is called, which programs run or where its settings are; its fonts and time zones
     /// come with it.
-    const SYSTEM: [&str; 8] = [
-        "/lib",
-        "/lib64",
-        "/usr/lib",
-        "/usr/lib64",
-        "/etc/ld.so.cache",
-        "/proc/cpuinfo",
-        "/proc/meminfo",
-        "/proc/stat",
-    ];
+    const SYSTEM: [&str; 8] =
+        ["/lib", "/lib64", "/usr/lib", "/usr/lib64", "/etc/ld.so.cache", "/proc/cpuinfo", "/proc/meminfo", "/proc/stat"];
     const PLAIN: [&str; 4] = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom"];
 
     /// What the child writes into `/proc/self`: groups refused, then its own ids mapped to the server's.

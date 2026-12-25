@@ -170,7 +170,8 @@ final class Sandbox {
         if (inherited != null) return inherited;
         Set<String> all = new HashSet<String>();
         Set<String> from = new HashSet<String>(EXACT);
-        for (String r : RENAME.keySet()) from.add(r.replace('/', '.'));
+        // A disc's class that extends one of the replaced classes extends the replacement, and what that extends.
+        for (String r : RENAME.values()) from.add(r.replace('/', '.'));
         for (String name : from) {
             try {
                 for (Class<?> c = Class.forName(name, false, Sandbox.class.getClassLoader()); c != null; c = c.getSuperclass()) {

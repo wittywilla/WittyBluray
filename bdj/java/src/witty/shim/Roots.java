@@ -13,15 +13,33 @@ final class Roots {
     static final long QUOTA = 64L << 20;
     private static long used = -1;
 
+    /** The file behind a name; every message about it has the name alone. */
     static java.io.File resolve(String path, boolean write) throws IOException {
         if (path == null) throw new NullPointerException();
-        if (!plain(path)) throw new java.io.FileNotFoundException(path + " is not available to disc applications");
-        java.io.File f = new java.io.File(path);
-        if (!f.isAbsolute()) f = new java.io.File(Host.vfsRoot, path);
-        String c = f.getCanonicalPath();
-        if (under(c, Host.persistRoot) || under(c, Host.tempRoot)) return f;
-        if (!write && under(c, Host.vfsRoot)) return f;
-        throw new java.io.FileNotFoundException(path + " is not available to disc applications");
+        java.io.File f = plain(path) ? Host.real(path, write) : null;
+        if (f == null) throw new java.io.FileNotFoundException(path + " is not available to disc applications");
+        return f;
+    }
+
+    /** The same for opening it, so that Java has nothing to say about the real one. */
+    static java.io.File open(String path, boolean write) throws java.io.FileNotFoundException {
+        java.io.File f;
+        try {
+            f = resolve(path, write);
+        } catch (java.io.FileNotFoundException e) {
+            throw e;
+        } catch (IOException e) {
+            throw new java.io.FileNotFoundException(path);
+        }
+        java.io.File in = f.getParentFile();
+        boolean ok = f.exists() ? f.isFile() && (write ? f.canWrite() : f.canRead()) : write && in != null && in.isDirectory();
+        if (!ok) throw new java.io.FileNotFoundException(path + " (No such file or directory)");
+        return f;
+    }
+
+    /** A name in full: one that isn't is the disc's. */
+    static String full(String path) {
+        return new java.io.File(path).isAbsolute() ? path : Host.DISC + java.io.File.separator + path;
     }
 
     /**
@@ -36,10 +54,6 @@ final class Roots {
         return colon < 0 || (colon == 1 && path.indexOf(':', 2) < 0);
     }
 
-    private static boolean under(String path, String root) {
-        return path.equals(root) || path.startsWith(root + java.io.File.separator);
-    }
-
     static boolean known(String path) {
         try {
             resolve(path, false);
@@ -50,20 +64,12 @@ final class Roots {
     }
 
     static synchronized void charge(long n) throws IOException {
-        if (used < 0) used = size(new java.io.File(Host.persistRoot)) + size(new java.io.File(Host.tempRoot));
+        if (used < 0) used = Host.stored();
         if (used + n > QUOTA) throw new IOException("the disc's storage is full");
         used += n;
     }
 
     static synchronized void refund(long n) {
         if (used >= n) used -= n;
-    }
-
-    private static long size(java.io.File f) {
-        if (f.isFile()) return f.length();
-        long t = 0;
-        java.io.File[] l = f.listFiles();
-        if (l != null) for (int i = 0; i < l.length; i++) t += size(l[i]);
-        return t;
     }
 }

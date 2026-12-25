@@ -208,6 +208,43 @@ public class PlatformXlet implements Xlet {
             return true;
         }});
         c("a class file of Java 1.4", new Check() { public boolean run() { return Old.sum(new int[] {1, -2, 3}) == 4; }});
+        c("file names say nothing of this computer", new Check() { public boolean run() throws Throwable {
+            String s = File.separator, top = s.equals("/") ? "/" : "B:\\";
+            if (!persist.equals(top + "store") || !System.getProperty("bluray.vfs.root").equals(top + "disc") || !System.getProperty("java.io.tmpdir").equals(top + "temp")) throw new Exception(persist);
+            if (!new File("a").getAbsolutePath().equals(top + "disc" + s + "a")) throw new Exception(new File("a").getAbsolutePath());
+            File f = new File(persist + "/x/../y/./z");
+            if (!f.getCanonicalPath().equals(persist + s + "y" + s + "z")) throw new Exception(f.getCanonicalPath());
+            if (f.toURI().toString().indexOf("/store/x/") < 0 || f.toURL().toString().indexOf("/store/x/") < 0) throw new Exception(f.toURI() + " " + f.toURL());
+            String[] none = {persist + "/none", persist, "none", persist + "/none/none", "/etc/none", "../../../../none"};
+            for (int i = 0; i < none.length; i++) {
+                try {
+                    new FileInputStream(none[i]).close();
+                    throw new Exception("opened " + none[i]);
+                } catch (java.io.IOException e) {
+                    if (e.getMessage().indexOf(none[i]) != 0) throw e;
+                }
+                if (i == 0 || i == 2) continue;
+                try {
+                    new RandomAccessFile(none[i], "rw").close();
+                    throw new Exception("made " + none[i]);
+                } catch (java.io.IOException e) {
+                    if (e.getMessage().indexOf(none[i]) != 0) throw e;
+                }
+            }
+            return new File(persist).list() != null && !new File(persist).delete() && new File("/").list() == null && new File("BDMV").isDirectory();
+        }});
+        c("a time that is none", new Check() { public boolean run() throws Throwable {
+            // The server takes numbers within bounds only; a slip of a disc's must not end its menu.
+            javax.media.Player pl = javax.media.Manager.createPlayer(new javax.media.MediaLocator("bd://0.PLAYLIST:00001"));
+            pl.setMediaTime(new javax.media.Time(Long.MIN_VALUE));
+            pl.setMediaTime(new javax.media.Time(Double.NaN));
+            pl.setMediaTime(new javax.media.Time(Double.POSITIVE_INFINITY));
+            pl.setRate(Float.NaN);
+            pl.setRate(Float.NEGATIVE_INFINITY);
+            pl.setRate(1);
+            pl.setMediaTime(new javax.media.Time(0L));
+            return true;
+        }});
         c("sums and chance", new Check() { public boolean run() throws Throwable {
             byte[] sha = java.security.MessageDigest.getInstance("SHA-1").digest(new byte[0]);
             return sha.length == 20 && (sha[0] & 255) == 0xda && java.security.MessageDigest.getInstance("MD5").digest(new byte[0]).length == 16

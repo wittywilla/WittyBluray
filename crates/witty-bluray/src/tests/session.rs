@@ -475,8 +475,10 @@ fn a_java_title_starts_follows_requests_and_gives_up() {
     s.do_action(Action { kind: "key".into(), key: "up".into(), ..Action::default() });
     assert_eq!(l.host.sent.lock().unwrap().last().map(String::as_str), Some("key 38"));
     // A title whose applications cannot run plays the feature.
-    l.say("appfailed", &["0", "boom"]);
-    eventually("the fallback", || s.current().bdj.is_none() && s.current().reason.contains("could not run (boom)"));
+    l.say("appfailed", &["0"]);
+    eventually("the fallback", || {
+        s.current().bdj.is_none() && s.current().reason == "This disc's menu could not run. Playing the main feature."
+    });
     assert!(l.host.sent.lock().unwrap().iter().any(|x| x == "stopapps"));
     // The process ends: the player hears it is gone.
     l.say("exit", &[]);

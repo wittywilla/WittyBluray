@@ -7,6 +7,7 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 
 - **A disc's own menus run only where they can be shut in completely.** The setting is now Automatic or Off.
 - **The Java for a disc's menus is smaller and has less in it.** It has no parts for networks, other programs, sound or printing, it is the only Java used, and it isn't told who or where you are.
+- **A disc's menu program can say only what the player knows.** Each message has a fixed form and size, and one that hasn't ends the menu; the disc then plays without it.
 - **Fixed:** menus that ask about copy protection load again. The player answers that it has none.
 
 - **Each title of a disc says what it is** to other parts of the program: its name, what kind it is, whether it is a bonus feature, and its sound and subtitle languages (`disc.playback.bluray` 1.3.0).

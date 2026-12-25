@@ -101,6 +101,14 @@ fn sandbox_holds() {
     eprintln!("{} probes, {} got out", n - ATTACK_FIRST, out.len());
     assert!(n - ATTACK_FIRST >= 76, "only {} of the probes ran", n - ATTACK_FIRST);
     assert!(out.is_empty(), "got out:\n{}", out.join("\n"));
+    // Each is refused for what it tried, not for a name another one shares its class with: then it tried nothing.
+    let mut missing = std::collections::HashMap::<String, usize>::new();
+    for l in (ATTACK_FIRST..n).map(probe_line) {
+        if let Some((_, name)) = l.split_once("NoClassDefFoundError: ") {
+            *missing.entry(name.to_string()).or_default() += 1;
+        }
+    }
+    assert!(missing.values().all(|n| *n <= 2), "probes that tried nothing: {missing:?}");
     assert_eq!(connections.load(Ordering::SeqCst), 0, "the disc reached a local port");
     for ext in ["", ".2", ".3", ".4"] {
         let p = format!("{}{ext}", target.display());

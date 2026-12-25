@@ -3,6 +3,7 @@
 package witty.shim;
 
 import java.io.IOException;
+import witty.bdj.Host;
 
 /** java.io.File for disc code: the same calls, confined to the disc's own areas. */
 public class File implements java.io.Serializable, Comparable<File> {
@@ -17,38 +18,55 @@ public class File implements java.io.Serializable, Comparable<File> {
     public File(File parent, String child) { f = new java.io.File(parent == null ? null : parent.f, child); }
     private File(java.io.File r) { f = r; }
 
-    private boolean ok() { return Roots.known(f.getPath()); }
+    /** The file itself, to look at; null when it isn't the disc's to see. */
+    private java.io.File r() { try { return Roots.resolve(f.getPath(), false); } catch (IOException e) { return null; } }
+    /** The same, to change. */
+    private java.io.File w() { try { return Roots.resolve(f.getPath(), true); } catch (IOException e) { return null; } }
     public String getName() { return f.getName(); }
     public String getPath() { return f.getPath(); }
     public String getParent() { return f.getParent(); }
     public File getParentFile() { java.io.File p = f.getParentFile(); return p == null ? null : new File(p); }
     public boolean isAbsolute() { return f.isAbsolute(); }
-    public String getAbsolutePath() { return f.getAbsolutePath(); }
-    public File getAbsoluteFile() { return new File(f.getAbsoluteFile()); }
-    public String getCanonicalPath() throws IOException { return Roots.plain(f.getPath()) ? f.getCanonicalPath() : f.getPath(); }
-    public File getCanonicalFile() throws IOException { return new File(getCanonicalPath()); }
-    public boolean exists() { return ok() && f.exists(); }
-    public boolean canRead() { return ok() && f.canRead(); }
-    public boolean canWrite() { try { Roots.resolve(f.getPath(), true); return f.canWrite(); } catch (IOException e) { return false; } }
-    public boolean isDirectory() { return ok() && f.isDirectory(); }
-    public boolean isFile() { return ok() && f.isFile(); }
-    public boolean isHidden() { return ok() && f.isHidden(); }
-    public long lastModified() { return ok() ? f.lastModified() : 0; }
-    public long length() { return ok() ? f.length() : 0; }
-    public boolean createNewFile() throws IOException { Roots.resolve(f.getPath(), true); return f.createNewFile(); }
-    public boolean delete() {
-        try {
-            Roots.resolve(f.getPath(), true);
-            long n = f.isFile() ? f.length() : 0;
-            boolean d = f.delete();
-            if (d) Roots.refund(n);
-            return d;
-        } catch (IOException e) {
-            return false;
+    public String getAbsolutePath() { return Roots.full(f.getPath()); }
+    public File getAbsoluteFile() { return new File(getAbsolutePath()); }
+    public String getCanonicalPath() throws IOException {
+        java.util.LinkedList<String> parts = new java.util.LinkedList<String>();
+        String s = java.util.regex.Pattern.quote(separator);
+        for (String x : getAbsolutePath().split(s)) {
+            if (x.equals("..")) { if (parts.size() > 1) parts.removeLast(); }
+            else if (!x.equals(".") && (parts.isEmpty() || x.length() > 0)) parts.add(x);
         }
+        StringBuilder o = new StringBuilder();
+        for (String x : parts) o.append(o.length() == 0 && x == parts.getFirst() ? "" : separator).append(x);
+        return o.toString();
     }
+    public File getCanonicalFile() throws IOException { return new File(getCanonicalPath()); }
+    public boolean exists() { java.io.File r = r(); return r != null && r.exists(); }
+    public boolean canRead() { java.io.File r = r(); return r != null && r.canRead(); }
+    public boolean canWrite() { java.io.File w = w(); return w != null && w.canWrite(); }
+    public boolean isDirectory() { java.io.File r = r(); return r != null && r.isDirectory(); }
+    public boolean isFile() { java.io.File r = r(); return r != null && r.isFile(); }
+    public boolean isHidden() { java.io.File r = r(); return r != null && r.isHidden(); }
+    public long lastModified() { java.io.File r = r(); return r == null ? 0 : r.lastModified(); }
+    public long length() { java.io.File r = r(); return r == null ? 0 : r.length(); }
+    public boolean createNewFile() throws IOException {
+        java.io.File r = Roots.resolve(f.getPath(), true);
+        if (r.exists()) return false;
+        Roots.open(f.getPath(), true);
+        return r.createNewFile();
+    }
+    public boolean delete() {
+        java.io.File w = w();
+        if (w == null || isArea(w)) return false;
+        long n = w.isFile() ? w.length() : 0;
+        boolean d = w.delete();
+        if (d) Roots.refund(n);
+        return d;
+    }
+    /** An area itself stays: only what is in it is the disc's. */
+    private boolean isArea(java.io.File w) { return w.equals(Host.area(w)); }
     public void deleteOnExit() {}
-    public String[] list() { return ok() ? f.list() : null; }
+    public String[] list() { java.io.File r = r(); return r == null ? null : r.list(); }
     public String[] list(FilenameFilter fl) {
         String[] all = list();
         if (all == null || fl == null) return all;
@@ -77,21 +95,16 @@ public class File implements java.io.Serializable, Comparable<File> {
         for (int i = 0; i < all.length; i++) if (fl.accept(all[i])) o.add(all[i]);
         return o.toArray(new File[o.size()]);
     }
-    public boolean mkdir() { try { Roots.resolve(f.getPath(), true); return f.mkdir(); } catch (IOException e) { return false; } }
-    public boolean mkdirs() { try { Roots.resolve(f.getPath(), true); return f.mkdirs(); } catch (IOException e) { return false; } }
+    public boolean mkdir() { java.io.File w = w(); return w != null && w.mkdir(); }
+    public boolean mkdirs() { java.io.File w = w(); return w != null && w.mkdirs(); }
     public boolean renameTo(File to) {
-        try {
-            Roots.resolve(f.getPath(), true);
-            Roots.resolve(to.f.getPath(), true);
-            return f.renameTo(to.f);
-        } catch (IOException e) {
-            return false;
-        }
+        java.io.File w = w(), t = to.w();
+        return w != null && t != null && !isArea(w) && w.renameTo(t);
     }
-    public boolean setLastModified(long t) { try { Roots.resolve(f.getPath(), true); return f.setLastModified(t); } catch (IOException e) { return false; } }
-    public boolean setReadOnly() { try { Roots.resolve(f.getPath(), true); return f.setReadOnly(); } catch (IOException e) { return false; } }
-    public URL toURL() throws java.net.MalformedURLException { return new URL("file:" + f.getAbsolutePath().replace('\\', '/')); }
-    public java.net.URI toURI() { return f.toURI(); }
+    public boolean setLastModified(long t) { java.io.File w = w(); return w != null && w.setLastModified(t); }
+    public boolean setReadOnly() { java.io.File w = w(); return w != null && !isArea(w) && w.setReadOnly(); }
+    public URL toURL() throws java.net.MalformedURLException { return new URL("file:" + getAbsolutePath().replace('\\', '/')); }
+    public java.net.URI toURI() { try { return new java.net.URI("file", null, "/" + getAbsolutePath().replace('\\', '/').replaceFirst("^/+", ""), null); } catch (java.net.URISyntaxException e) { throw new Error(e); } }
     public int compareTo(File o) { return f.compareTo(o.f); }
     public boolean equals(Object o) { return o instanceof File && f.equals(((File) o).f); }
     public int hashCode() { return f.hashCode(); }

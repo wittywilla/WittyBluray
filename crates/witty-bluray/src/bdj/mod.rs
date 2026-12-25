@@ -23,6 +23,7 @@ pub(crate) mod limits;
 pub(crate) mod link;
 pub(crate) mod local;
 pub(crate) mod proc;
+pub(crate) mod said;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -135,7 +136,7 @@ impl Java {
             return Err(Error::other(format!("this Java cannot run BD-J ({}): {}", out.status, last_line(&out.stderr))));
         }
         let line = out.stdout.trim();
-        let Some(v) = line.strip_prefix("ok ") else {
+        let Some(v) = line.strip_prefix("ok ").and_then(said::version) else {
             return Err(Error::other(format!("this Java cannot run BD-J: {}", last_line(&out.stderr))));
         };
         self.version = v.to_string();
@@ -151,7 +152,9 @@ impl Java {
         if !out.ok {
             return Err(Error::other(format!("Java stopped: {}", out.status)));
         }
-        Ok(out.stdout.lines().filter_map(|l| l.trim().strip_prefix("refused ").map(str::to_string)).collect())
+        let said = out.stdout.lines().filter_map(|l| l.trim().strip_prefix("refused "));
+        // Only names it was asked about.
+        Ok(said.filter(|n| names.iter().any(|a| a == n)).map(str::to_string).collect())
     }
 
     /// Asks the runtime something, in the box a disc's programs run in: a Java that can't run there can't run them.

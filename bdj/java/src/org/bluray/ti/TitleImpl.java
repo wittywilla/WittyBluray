@@ -15,7 +15,7 @@ public class TitleImpl implements Title {
     }
     /** Every playlist of the disc: which of them a title plays is decided by its program, not written down. */
     public PlayList[] getPlayLists() {
-        String[] names = new witty.shim.File(witty.bdj.Host.vfsRoot + java.io.File.separator + "BDMV" + java.io.File.separator + "PLAYLIST").list();
+        String[] names = new witty.shim.File(witty.bdj.Host.DISC + java.io.File.separator + "BDMV" + java.io.File.separator + "PLAYLIST").list();
         if (names == null) return new PlayList[0];
         java.util.List<PlayList> o = new java.util.ArrayList<PlayList>();
         for (int i = 0; i < names.length; i++) {

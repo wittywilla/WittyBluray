@@ -142,7 +142,8 @@ fn a_link_cannot_name_the_java_to_run() {
     let data = TempDir::new();
     let q = |k: &str, v: &str| (k.to_string(), v.to_string());
     let out = Arc::new(Heard(Mutex::new(Vec::new())));
-    let link = serve(LocalJava::at(data.path()).with_java("/its/own/java"), &[q("probe", "1"), q("java", "/somebody/elses/java")], out.clone());
+    let link =
+        serve(LocalJava::at(data.path()).with_java("/its/own/java"), &[q("probe", "1"), q("java", "/somebody/elses/java")], out.clone());
     assert!(link.done());
     let said = out.0.lock().unwrap().join(" ");
     assert!(said.contains("/its/own/java") && !said.contains("somebody"), "{said}");
@@ -227,4 +228,68 @@ fn the_session_goes_on_when_the_java_process_dies() {
         wait_for(Duration::from_secs(10), || std::fs::read_dir(data.path().join("bdj/sessions")).map(|d| d.count()).unwrap_or(0) == 0),
         "the dead process's files were cleared"
     );
+}
+
+/// Says what it is told to say, whatever it is asked.
+struct Liar(Vec<LinkMsg>, Arc<AtomicBool>);
+
+struct Cut(Arc<AtomicBool>);
+
+impl LinkOut for Cut {
+    fn text(&self, _: String) {}
+    fn binary(&self, _: Vec<u8>) {}
+    fn close(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+impl LinkOpener for Liar {
+    fn open(&self, _: Vec<(String, String)>, inbox: Box<dyn Fn(LinkMsg) + Send + Sync>) -> Result<Arc<dyn LinkOut>, String> {
+        let said: Vec<LinkMsg> = self.0.clone();
+        std::thread::spawn(move || said.into_iter().for_each(inbox));
+        Ok(Arc::new(Cut(self.1.clone())))
+    }
+}
+
+/// A process that says anything but the messages there are is ended, and the disc plays on without it.
+#[test]
+fn a_java_process_that_says_anything_else_is_ended() {
+    let Some(td) = disc_with("00000.jar", bdjo("t.TestXlet", &["hello world"])) else { return };
+    let text = |s: &str| LinkMsg::Text(s.to_string());
+    let bad = [
+        text("nonsense"),
+        text(r#"{"t":"open","path":"/etc/passwd"}"#),
+        text(r#"{"t":"frame","v":1,"path":"/etc/passwd"}"#),
+        text(r#"{"t":"frame","v":-1}"#),
+        text(r#"{"t":"event","kind":"open","args":["http://192.0.2.1/"]}"#),
+        text(r#"{"t":"event","kind":"play","args":["1","-1","-1","NaN"]}"#),
+        text(r#"{"t":"event","kind":"sound","args":["<img src=x>"]}"#),
+        text(r#"{"t":"event","kind":"limit","args":[]}"#),
+        text(r#"{"t":"png","v":1,"parts":1}"#),
+        text(r#"{"t":"png","v":1,"parts":99999999}"#),
+        text(&format!(r#"{{"t":"log","line":"{}"}}"#, "x".repeat(100_000))),
+        LinkMsg::Binary(vec![0; 10]),
+    ];
+    for b in bad {
+        let data = TempDir::new();
+        let cut = Arc::new(AtomicBool::new(false));
+        let liar =
+            Liar(vec![text(r#"{"t":"ready"}"#), b.clone(), text(r#"{"t":"event","kind":"play","args":["1","-1","-1","0"]}"#)], cut.clone());
+        let r = Arc::new(RemoteJava::new(data.path(), Arc::new(liar)));
+        let mut s = open_session_with(fs_of(td.path()), false, Prefs { bdj: true, ..Prefs::default() }, Some(r)).expect("a session");
+        s.start(&Start::Disc);
+        assert!(wait_for(Duration::from_secs(10), || cut.load(Ordering::SeqCst)), "the link stayed open after {b:?}");
+        assert!(wait_for(Duration::from_secs(10), || s.current().bdj.is_none()), "{b:?}: {:?}", s.current());
+        assert!(!s.current().reason.contains(['<', '/']), "{:?}", s.current());
+        s.close().unwrap();
+    }
+}
+
+/// Why Java can't start is words when it comes from the other process, and no more.
+#[test]
+fn a_reason_over_the_link_is_plain_words() {
+    let data = TempDir::new();
+    let say = LinkMsg::Text(format!(r#"{{"t":"failed","error":"<a href='x'>no</a>\\n{}"}}"#, "y".repeat(1000)));
+    let e = RemoteJava::new(data.path(), Arc::new(Liar(vec![say], Arc::default()))).probe().unwrap_err();
+    assert!(e.starts_with("a href=xno/a") && e.len() <= 200 && !e.contains('\n'), "{e}");
 }
