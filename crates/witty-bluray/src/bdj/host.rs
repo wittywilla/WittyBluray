@@ -205,6 +205,14 @@ impl Host {
         {
             l(&format!("the disc's bookmarks weren't read: {e}"));
         }
+        // The run that proves a system tells its disc where everything is: that run's files, links as they are.
+        #[cfg(all(feature = "trial", unix))]
+        for e in std::fs::read_dir(o.cache_dir.join("trial")).into_iter().flatten().flatten() {
+            match std::fs::read_link(e.path()) {
+                Ok(to) => std::os::unix::fs::symlink(to, store.join(e.file_name()))?,
+                Err(_) => std::fs::copy(e.path(), store.join(e.file_name())).map(drop)?,
+            }
+        }
         let mut args = jvm_args(&o.java.path, &places.jar);
         args.push(format!("-Djava.io.tmpdir={}", tmp.display()));
         args.extend(["witty.bdj.Main".to_string(), vfs.display().to_string(), store.display().to_string(), tmp.display().to_string()]);

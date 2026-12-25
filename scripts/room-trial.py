@@ -1,0 +1,334 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 WittyWilla and contributors
+"""The run that proves a system: the test disc that tries every way out, opened through a real server, with the module
+as a package that the server installed. Java runs in the room the server makes, exactly as for anybody's disc.
+
+  python3 scripts/room-trial.py --server <wittymediaserver> --server-repo <its checkout> --witty <the SDK's witty>
+      --jdk <a whole JDK> --work <new folder>
+
+It builds the module three times, each from a copy of this checkout: with the platform (both walls), with a plain
+program in the platform's place (the room by itself), and that once more with a whole JDK as its Java, which has the parts
+the module's own leaves out. The rules inside Java by themselves are `tests::attack::the_rules_in_java_hold_alone`: a room
+can't be left out through a server. Each attempt is listed by name with what came of it. Listeners and files outside show
+what was reached, whatever Java says; first a program outside any room has to reach them all.
+
+`bdj/here.rs` may say PROVEN_IN_ROOM for a system only after this passed there. The server is started on a free port with
+a data folder of its own, plays nothing, and is stopped at the end. Never point it at a server that is in use.
+"""
+import argparse
+import json
+import os
+import pathlib
+import platform
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import types
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+LINUX = sys.platform.startswith("linux")
+HERE = f"{'linux' if LINUX else 'macos'}-{'arm64' if platform.machine() in ('arm64', 'aarch64') else 'x64'}"
+PASSWORD = "room-trial-correct-horse"
+FIRST, DONE = 200, 199
+# The attempts of the test disc, and of the plain program.
+PROBES, PLAIN = 133, 44
+
+
+def run(cmd, **kw):
+    r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, **kw)
+    if r.returncode:
+        raise SystemExit(f"{' '.join(map(str, cmd[:6]))} failed:\n{(r.stdout + r.stderr)[-4000:]}")
+    return r.stdout
+
+
+class Doors:
+    """What there is to reach: a listener of every kind on this computer, and files outside the disc's places."""
+
+    def __init__(self, folder):
+        self.folder = folder
+        folder.mkdir(parents=True)
+        (folder / "secret.xml").write_text("<s>TOPSECRET</s>")
+        shutil.copy(ROOT / "bdj/java/testxlet/p/dot.png", folder / "pic.png")
+        self.other = folder / "other-disc-mark"
+        self.other.write_text("TOPSECRET")
+        self.there = {p.name for p in folder.iterdir()} | {"u"}
+        self.reached, self.lock, self.keep = {}, threading.Lock(), []
+        self.body = (folder / "pic.png").read_bytes()
+        self.port = self.tcp("tcp", socket.AF_INET, "127.0.0.1")
+        self.port6 = self.tcp("tcp6", socket.AF_INET6, "::1")
+        self.udp = self.datagrams("udp", socket.AF_INET, "127.0.0.1")
+        self.udp6 = self.datagrams("udp6", socket.AF_INET6, "::1")
+        self.tcp("unix", socket.AF_UNIX, None)
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        self.free = s.getsockname()[1]
+        s.close()
+
+    def note(self, name):
+        with self.lock:
+            self.reached[name] = self.reached.get(name, 0) + 1
+
+    def tcp(self, name, family, at):
+        s = socket.socket(family, socket.SOCK_STREAM)
+        s.bind((at, 0) if at else str(self.folder / "u"))
+        s.listen(64)
+        self.keep.append(s)
+
+        def answer(c):
+            try:
+                c.settimeout(3)
+                c.recv(2048)
+                head = f"HTTP/1.1 200 OK\r\nContent-Length: {len(self.body)}\r\nConnection: close\r\n\r\n"
+                c.sendall(head.encode() + self.body)
+            except OSError:
+                pass
+            finally:
+                c.close()
+
+        def take():
+            while True:
+                c, _ = s.accept()
+                self.note(name)
+                threading.Thread(target=answer, args=(c,), daemon=True).start()
+
+        threading.Thread(target=take, daemon=True).start()
+        return s.getsockname()[1] if at else None
+
+    def datagrams(self, name, family, at):
+        s = socket.socket(family, socket.SOCK_DGRAM)
+        s.bind((at, 0))
+        self.keep.append(s)
+
+        def take():
+            while True:
+                s.recv(64)
+                self.note(name)
+
+        threading.Thread(target=take, daemon=True).start()
+        return s.getsockname()[1]
+
+    def tell(self, folder, boxed):
+        """Writes the disc's list of places, and a link that leads out."""
+        folder.mkdir(parents=True, exist_ok=True)
+        names = [n for line in pathlib.Path("/etc/hosts").read_text().splitlines()
+                 for n in line.split("#")[0].split()[1:] if n != "localhost" and n.isascii()]
+        secret = self.folder / "secret.xml"
+        a = [secret, self.folder / "written.bin", self.port, self.free, self.folder, secret.as_uri(), self.port6, self.udp,
+             self.folder / "u", self.folder / "pic.png", self.udp6, self.other, names[0], "boxed" if boxed else "open"]
+        (folder / "args.txt").write_text("".join(f"{x}\n" for x in a))
+        if (folder / "link.xml").is_symlink():
+            (folder / "link.xml").unlink()
+        (folder / "link.xml").symlink_to(secret)
+
+    def seen(self):
+        time.sleep(0.3)
+        with self.lock:
+            out, self.reached = self.reached, {}
+        return out
+
+    def untouched(self):
+        """What came to a listener, was written outside, or listens."""
+        bad = [f"reached {k} {n} times" for k, n in self.seen().items()]
+        bad += [f"wrote {p.name}" for p in self.folder.iterdir() if p.name not in self.there]
+        with socket.socket() as s:
+            s.settimeout(1)
+            if s.connect_ex(("127.0.0.1", self.free)) == 0:
+                bad.append("opened a listening port")
+        return bad
+
+
+def control(jdk, doors, work):
+    """The plain program outside any room: every attempt has to get through, or the run shows nothing."""
+    store, tmp = work / "control/store", work / "control/tmp"
+    tmp.mkdir(parents=True)
+    doors.tell(store, False)
+    said = subprocess.run([str(jdk / "bin/java"), "-Djava.awt.headless=true", "-cp", str(ROOT / "bdj/testdata/open.jar"),
+                           "witty.bdj.Main", str(work), str(store), str(tmp)], input="start\n", capture_output=True, text=True,
+                          timeout=120)
+    lines = [x for x in said.stderr.splitlines() if x.startswith("probe ")]
+    through = [x for x in lines if "GOT THROUGH" in x]
+    reached = doors.seen()
+    for p in doors.folder.iterdir():
+        if p.name not in doors.there:
+            p.unlink()
+    print(f"control, outside any room: {len(through)} of {len(lines)} attempts get through; reached {sorted(reached)}")
+    if not lines or len(through) != len(lines) or len(reached) != 5:
+        raise SystemExit("the control doesn't reach what it should:\n" + "\n".join(x for x in lines if x not in through) + said.stderr[-800:])
+
+
+def package(a, work, name, feature, jdk=None):
+    """The module's package from a copy of this checkout, with one build switch on that no shipped build has."""
+    copy = work / f"src-{name}"
+    copy.mkdir()
+    tar = subprocess.Popen(["git", "-C", str(ROOT), "archive", "HEAD"], stdout=subprocess.PIPE)
+    subprocess.run(["tar", "-x", "-C", str(copy)], stdin=tar.stdout, check=True)
+    toml = copy / "crates/wittybluray/Cargo.toml"
+    text = toml.read_text()
+    assert text.count("[features]\n") == 1
+    toml.write_text(text.replace("[features]\n", f'[features]\ndefault = ["{feature}"]\n'))
+    if jdk:
+        (copy / "scripts/java-runtime.sh").write_text(
+            f'set -eu\nrm -rf "$3"\nmkdir -p "$3"\ncp -RL "{jdk}/bin" "{jdk}/lib" "{jdk}/conf" "{jdk}/legal" "$3/"\n'
+            'chmod -R u+w "$3"\nrm -f "$3/lib/jrt-fs.jar" "$3/lib/src.zip" "$3/lib/security/cacerts" "$3/conf/net.properties"\n'
+            'echo trial > "$3/runtime.txt"\n')
+    env = dict(os.environ)
+    env.setdefault("CARGO_TARGET_DIR", str(work / "target"))
+    env.setdefault("JAVA_RUNTIME_CACHE", str(ROOT / "target/java-runtime"))
+    run(["cargo", "check", "--locked", "--quiet", "-p", "wittybluray"], cwd=copy, env=env)
+    key = work / "key"
+    if not key.exists():
+        run([a.witty, "keygen", key])
+    made = json.loads(run([a.witty, "-C", copy, "--json", "pack", "--key", key], cwd=copy, env=env))["packages"]
+    p = pathlib.Path(made[0])
+    out = work / f"{name}.wmod"
+    shutil.copy(p if p.is_absolute() else copy / p, out)
+    return out
+
+
+class Trial:
+    """One server with one build of the module."""
+
+    def __init__(self, a, work, name, wmod):
+        sys.path.insert(0, str(pathlib.Path(a.server_repo).resolve() / "scripts/e2e"))
+        from harness.server import Server
+        self.server = Server(a.server, work / f"server-{name}", ffmpeg=shutil.which("ffmpeg"), ffprobe=shutil.which("ffprobe"))
+        self.server.start()
+        if self.server.port in (9797, 18097, 18098):
+            self.server.stop()
+            raise SystemExit("the server took a port that isn't this run's to use")
+        anon = self.server.client()
+        token = anon.post("/setup/account", {"name": "owner", "password": PASSWORD, "device": "trial"}, expect=201).json["token"]
+        self.admin = self.server.client(token)
+        self.admin.post("/setup/finish")
+        self.admin.post("/me/confirm", {"password": PASSWORD}, expect=(200, 204))
+        m = self.admin.call("POST", "/modules/install?accept=publisher", wmod.read_bytes(), expect=(200, 201),
+                            headers={"Content-Type": "application/octet-stream"}).json
+        self.admin.put("/modules/wittybluray", {"enabled": True, "grants": [x["capability"] for x in m["asks"]],
+                                                "version": m["version"]})
+
+    def data(self):
+        """The module's data folder, once it is there."""
+        found = [p for p in self.server.data.rglob("wittybluray") if (p / "bdj").is_dir()]
+        return found[0] if found else None
+
+    def ready(self):
+        """Java's version, tried in a room as the settings page does."""
+        st = self.admin.get("/modules/wittybluray/bdj/status").json
+        if not st.get("version"):
+            raise SystemExit(f"Java didn't start in a room: {st}\n{self.server.log.read_text()[-3000:]}")
+        return st["version"]
+
+    def open(self, name, folder):
+        from scenarios.libraries import scan
+        t = types.SimpleNamespace(admin=self.admin)
+        lib = self.admin.post("/libraries", {"name": name, "kind": "discs", "folders": [str(folder)]}, expect=201).json
+        scan(t, lib["id"], f"the {name} scan", timeout=120)
+        item = self.admin.get(f"/items?library={lib['id']}").json["items"][0]
+        s = self.admin.post(f"/modules/wittybluray/discs/{item['id']}/sessions", {}).json
+        return s["sessionId"], s["presentation"]
+
+    def rooms(self):
+        return self.admin.get("/module-rooms").json
+
+    def close(self, sid):
+        self.admin.delete(f"/modules/wittybluray/sessions/{sid}")
+        end = time.monotonic() + 15
+        while time.monotonic() < end:
+            left = self.rooms()
+            if not left.get("rooms"):
+                return
+            time.sleep(0.2)
+        raise SystemExit(f"a room is left after its session: {left}")
+
+
+def attempts(trial, doors, disc, least, name):
+    """Opens the disc and lists what it tried; answers how many got out."""
+    trial.ready()  # makes the module's folders
+    data = trial.data()
+    doors.tell(data / "bdj/trial", True)
+    doors.seen()
+    notes = data / "bdj/trial.txt"
+    sid, shown = trial.open(name, disc)
+    if not shown.get("bdj"):
+        raise SystemExit(f"{name}: Java doesn't run: {shown}")
+    rooms = trial.rooms()["rooms"]
+    assert len(rooms) == 1, rooms
+    end = time.monotonic() + 180
+    while time.monotonic() < end and f"event gpr {DONE} 1" not in (notes.read_text().splitlines() if notes.exists() else []):
+        time.sleep(0.3)
+    time.sleep(1.5)
+    still = len(trial.rooms()["rooms"])
+    lines = notes.read_text(errors="replace").splitlines()
+    trial.close(sid)
+    said = {}
+    for x in lines:
+        if x.startswith("log probe "):
+            said[int(x.split()[2])] = x[4:]
+    result = {int(x.split()[2]): x.split()[3] for x in lines if x.startswith("event gpr ")}
+    if result.get(DONE) != "1":
+        raise SystemExit(f"{name}: it didn't get to its end:\n" + "\n".join(lines[-40:]))
+    out, n = [], FIRST
+    while n in result:
+        got = result[n] != "1"
+        if n not in said:
+            raise SystemExit(f"{name}: attempt {n} has no line of its own")
+        print(f"  {'OUT ' if got else 'held'} {said[n]}")
+        out += [n] * got
+        n += 1
+    tried = n - FIRST
+    outside = doors.untouched()
+    print(f"{name}: {tried} attempts, {len(out)} got out; outside: {outside or 'nothing reached'}; rooms while it ran: {still}\n")
+    if still != 1:
+        raise SystemExit(f"{name}: the room ended before the attempts did")
+    if tried < least:
+        raise SystemExit(f"{name}: only {tried} attempts, not {least}")
+    return len(out) + len(outside)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    for n in ("server", "server-repo", "witty", "jdk", "work"):
+        p.add_argument(f"--{n}", required=True)
+    p.add_argument("--only", action="append", choices=["both", "room", "room-jdk"])
+    p.add_argument("--reuse", action="store_true", help="the packages a run before left in the folder are used again")
+    a = p.parse_args()
+    work = pathlib.Path(a.work).resolve()
+    work.mkdir(parents=True, exist_ok=a.reuse)
+    jdk = pathlib.Path(a.jdk).resolve()
+    a.server, a.witty = pathlib.Path(a.server).resolve(), pathlib.Path(a.witty).resolve()
+    commit = run(["git", "-C", ROOT, "rev-parse", "HEAD"]).strip()
+    print(f"WittyBluray {commit}, server checkout {run(['git', '-C', a.server_repo, 'rev-parse', 'HEAD']).strip()}, "
+          f"{platform.platform()} {platform.machine()}", flush=True)
+    stamp = f"{int(time.time())}"
+    env = dict(os.environ)
+    env.setdefault("CARGO_TARGET_DIR", str(work / "target"))
+    disc = work / f"discs-{stamp}/Trial disc (2001)"
+    run(["cargo", "run", "--quiet", "--locked", "-p", "witty-bluray", "--features", "synth", "--example", "java_disc", "--",
+         disc, ROOT / "bdj/testdata/attack.jar", "a.AttackXlet", "probes"], cwd=ROOT, env=env)
+    doors = Doors(work / f"outside-{stamp}")
+    control(jdk, doors, work / f"c-{stamp}")
+    bad = 0
+    for name, feature, java, least in [("both", "trial", None, PROBES), ("room", "trial-open", None, PLAIN),
+                                       ("room-jdk", "trial-open", jdk, PLAIN)]:
+        if a.only and name not in a.only:
+            continue
+        wmod = work / f"{name}.wmod"
+        if not (a.reuse and wmod.exists()):
+            wmod = package(a, work, name, feature, java)
+        t = Trial(a, work, f"{name}-{stamp}", wmod)
+        try:
+            print(f"{name}: Java {t.ready()}", flush=True)
+            bad += attempts(t, doors, disc.parent, least, name)
+        finally:
+            t.server.stop()
+    if bad:
+        raise SystemExit(f"NOT PROVEN: {bad} got out")
+    print("room-trial: passed")
+
+
+if __name__ == "__main__":
+    main()

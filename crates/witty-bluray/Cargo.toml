@@ -53,6 +53,10 @@ windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Securi
 # Counts the bytes the memory budget test allocates (tests/memory_budget.rs).
 cap = { version = "0.1", features = ["stats"] }
 
+[[example]]
+name = "java_disc"
+required-features = ["synth"]
+
 [[test]]
 name = "memory_budget"
 required-features = ["synth"]

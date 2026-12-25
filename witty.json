@@ -218,7 +218,10 @@
       "activity.changed",
       "user.limits.changed",
       "task.cancelled",
-      "room.ended"
+      {
+        "type": "room.ended",
+        "process": "bdj"
+      }
     ]
   },
   "data": {

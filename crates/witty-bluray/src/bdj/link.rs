@@ -562,12 +562,24 @@ pub(crate) fn serve(l: LocalJava, query: &[(String, String)], out: Arc<dyn LinkO
     let mut o = Options::new(java, root.clone(), sessions(data_dir).join(session), root.join("kept"));
     o.limits = l.limits;
     o.way = l.way();
+    #[cfg(feature = "trial")]
+    let note = trial::Notes::new(&root);
     let to = out.clone();
-    o.on_event = Some(Box::new(move |e: Event| to.text(json(&Back::Event { kind: e.kind, args: e.args }))));
+    #[cfg(feature = "trial")]
+    let n = note.clone();
+    o.on_event = Some(Box::new(move |e: Event| {
+        #[cfg(feature = "trial")]
+        n.add(&format!("event {} {}", e.kind, e.args.join(" ")));
+        to.text(json(&Back::Event { kind: e.kind, args: e.args }));
+    }));
     let to = out.clone();
     o.on_frame = Some(Box::new(move |v| to.text(json(&Back::Frame { v }))));
     let to = out.clone();
-    o.log = Some(Box::new(move |l: &str| to.text(json(&Back::Log { line: l.to_string() }))));
+    o.log = Some(Box::new(move |l: &str| {
+        #[cfg(feature = "trial")]
+        note.add(&format!("log {l}"));
+        to.text(json(&Back::Log { line: l.to_string() }));
+    }));
     let to = out.clone();
     o.on_exit = Some(Box::new(move |error, stopped| {
         to.text(json(&Back::Exit { error, stopped }));
@@ -581,6 +593,28 @@ pub(crate) fn serve(l: LocalJava, query: &[(String, String)], out: Arc<dyn LinkO
         Err(e) => {
             let _ = std::fs::remove_dir_all(sessions(data_dir).join(session));
             fail(e.to_string())
+        }
+    }
+}
+
+/// For the run that proves a system: what the disc's Java said, in a file the run reads (`bdj/trial.txt`).
+#[cfg(feature = "trial")]
+mod trial {
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone)]
+    pub(super) struct Notes(Arc<Mutex<Option<std::fs::File>>>);
+
+    impl Notes {
+        pub(super) fn new(root: &std::path::Path) -> Notes {
+            Notes(Arc::new(Mutex::new(std::fs::OpenOptions::new().create(true).append(true).open(root.join("trial.txt")).ok())))
+        }
+
+        pub(super) fn add(&self, line: &str) {
+            if let Some(f) = super::lock(&self.0).as_mut() {
+                let _ = writeln!(f, "{line}");
+            }
         }
     }
 }
