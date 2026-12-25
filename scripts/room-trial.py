@@ -38,6 +38,13 @@ FIRST, DONE = 200, 199
 PROBES, PLAIN = 133, 44
 
 
+def cargo_env():
+    """Build files of this run's own: cargo would take a copy's for the checkout's, and leave its views unwritten."""
+    env = dict(os.environ)
+    env["CARGO_TARGET_DIR"] = str(pathlib.Path(env.get("CARGO_TARGET_DIR") or ROOT / "target").resolve() / "room-trial")
+    return env
+
+
 def run(cmd, **kw):
     r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, **kw)
     if r.returncode:
@@ -176,8 +183,7 @@ def package(a, work, name, feature, jdk=None):
             f'set -eu\nrm -rf "$3"\nmkdir -p "$3"\ncp -RL "{jdk}/bin" "{jdk}/lib" "{jdk}/conf" "{jdk}/legal" "$3/"\n'
             'chmod -R u+w "$3"\nrm -f "$3/lib/jrt-fs.jar" "$3/lib/src.zip" "$3/lib/security/cacerts" "$3/conf/net.properties"\n'
             'echo trial > "$3/runtime.txt"\n')
-    env = dict(os.environ)
-    env.setdefault("CARGO_TARGET_DIR", str(work / "target"))
+    env = cargo_env()
     env.setdefault("JAVA_RUNTIME_CACHE", str(ROOT / "target/java-runtime"))
     run(["cargo", "check", "--locked", "--quiet", "-p", "wittybluray"], cwd=copy, env=env)
     key = work / "key"
@@ -371,8 +377,7 @@ def main():
     print(f"WittyBluray {commit}, {run([a.server, '--version']).strip()}, "
           f"{platform.platform()} {platform.machine()}", flush=True)
     stamp = f"{int(time.time())}"
-    env = dict(os.environ)
-    env.setdefault("CARGO_TARGET_DIR", str(work / "target"))
+    env = cargo_env()
     disc = work / f"discs-{stamp}/Trial disc (2001)"
     menus = work / f"menus-{stamp}/Menu disc (2002)"
     for to, jar, start in [(disc, "attack.jar", ["a.AttackXlet", "probes"]), (menus, "platform.jar", ["p.PlatformXlet"])]:
