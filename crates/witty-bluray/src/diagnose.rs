@@ -215,8 +215,6 @@ pub struct DiscOptions {
     pub crawl_budget: Duration,
     /// A disc's Java programs are turned on, on this server.
     pub bdj: bool,
-    /// The Java to use; empty finds it.
-    pub java: String,
     /// What a libbluray installed on this machine read of the disc, to compare (the module asks its own
     /// `libbluray` process; nothing here loads the library). None unless given.
     #[cfg(feature = "libbluray")]
@@ -231,7 +229,6 @@ impl Default for DiscOptions {
             to: 1.0,
             crawl_budget: CRAWL_BUDGET,
             bdj: false,
-            java: String::new(),
             #[cfg(feature = "libbluray")]
             libbluray: None,
         }
@@ -917,7 +914,7 @@ fn bdj_report(job: &dyn Job, d: &Disc, o: &DiscOptions) {
         )
         .details(det),
     );
-    let java = Java::find(&o.java);
+    let java = Java::bundled();
     if !o.bdj {
         let mut what = "It's off here, so the disc plays from its playlists, without its Java menus.".to_string();
         if java.is_err() {

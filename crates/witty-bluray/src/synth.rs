@@ -41,7 +41,7 @@ pub const SYN_BYTES_PER_SEC: u32 = 3 << 20;
 // ---------------------------------------------------------------- small helpers
 
 /// Two bytes, big-endian.
-/// The Java the tests that run one use, as [`crate::bdj::Java::find`] takes it: `WMS_TEST_JAVA`, else `JAVA_HOME`,
+/// The Java the tests that run one use, as [`crate::bdj::Java::for_test`] takes it: `WMS_TEST_JAVA`, else `JAVA_HOME`,
 /// else the runtime `scripts/java-runtime.sh` made for this machine in this repository. Empty when there is none.
 pub fn test_java() -> String {
     let named = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
@@ -1561,7 +1561,21 @@ pub fn ig_menu_stream(pid: u16, target: u32) -> Vec<u8> {
 // ---------------------------------------------------------------- a BD-J disc
 
 /// Builds a BD-J object with one application.
+/// A BD-J object of one application that starts by itself and is bound to no title.
 pub fn bdjo(class: &str, params: &[&str]) -> Vec<u8> {
+    bdjo_apps(&[BdjApp { id: 0x4001, bound: false, class, params }])
+}
+
+/// One application of a made-up BD-J object; it starts by itself.
+pub struct BdjApp<'a> {
+    pub id: u16,
+    /// Whether it ends with its title.
+    pub bound: bool,
+    pub class: &'a str,
+    pub params: &'a [&'a str],
+}
+
+pub fn bdjo_apps(apps: &[BdjApp<'_>]) -> Vec<u8> {
     let mut b: Vec<u8> = Vec::new();
     fn u32_(b: &mut Vec<u8>, v: u32) {
         b.extend(v.to_be_bytes());
@@ -1586,29 +1600,31 @@ pub fn bdjo(class: &str, params: &[&str]) -> Vec<u8> {
     u32_(&mut b, 4);
     u32_(&mut b, 0);
     u32_(&mut b, 0);
-    b.extend([1, 0]);
-    b.extend([1, 0x10]);
-    u32_(&mut b, 0x1234_5678);
-    u16_(&mut b, 0x4001);
-    b.extend([0u8; 10]);
-    u16_(&mut b, 0);
-    b.extend([200, 0x70]);
-    u16_(&mut b, 0);
-    str_(&mut b, "");
-    u16_(&mut b, 0);
-    str_(&mut b, "00000");
-    str_(&mut b, "");
-    str_(&mut b, class);
-    // The parameters: the block's length, then each one's length byte and text; the block is padded to even.
-    let mut block = Vec::new();
-    for p in params {
-        block.push(p.len() as u8);
-        block.extend(p.as_bytes());
-    }
-    b.push(block.len() as u8);
-    b.extend(&block);
-    if (block.len() + 1) & 1 != 0 {
-        b.push(0);
+    b.extend([apps.len() as u8, 0]);
+    for a in apps {
+        b.extend([1, 0x10]);
+        u32_(&mut b, 0x1234_5678);
+        u16_(&mut b, a.id);
+        b.extend([0u8; 10]);
+        u16_(&mut b, 0);
+        b.extend([200, if a.bound { 0xf0 } else { 0x70 }]);
+        u16_(&mut b, 0);
+        str_(&mut b, "");
+        u16_(&mut b, 0);
+        str_(&mut b, "00000");
+        str_(&mut b, "");
+        str_(&mut b, a.class);
+        // The parameters: the block's length, then each one's length byte and text; the block is padded to even.
+        let mut block = Vec::new();
+        for p in a.params {
+            block.push(p.len() as u8);
+            block.extend(p.as_bytes());
+        }
+        b.push(block.len() as u8);
+        b.extend(&block);
+        if (block.len() + 1) & 1 != 0 {
+            b.push(0);
+        }
     }
     u32_(&mut b, 0);
     u16_(&mut b, 0);

@@ -79,13 +79,23 @@ pub(crate) fn start(java: &Path, args: &[String], places: &Places, memory: Optio
     let mut cmd = Command::new(java);
     #[cfg(not(windows))]
     let mut cmd = confine::sys::command(java, places)?;
+    spawn(&mut cmd, args, places)
+}
+
+/// The same without the box, for the tests that try the rules inside Java by themselves.
+#[cfg(test)]
+pub(crate) fn start_without_box(java: &Path, args: &[String], places: &Places, _: Option<u64>) -> io::Result<Started> {
+    spawn(&mut Command::new(java), args, places)
+}
+
+fn spawn(cmd: &mut Command, args: &[String], places: &Places) -> io::Result<Started> {
     cmd.args(args).current_dir(&places.temp).env_clear().envs(minimal_env(&places.temp));
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
-    hide(&mut cmd);
+    hide(cmd);
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     // A program started while another's pipes can be inherited would get them too.
     #[cfg(windows)]
@@ -182,14 +192,11 @@ fn hide(cmd: &mut Command) {
     let _ = cmd;
 }
 
-/// What Java needs and nothing else: a disc's code never sees the host's environment anyway, and
-/// this keeps secrets out of the process too. Its home and temporary folders are the session's.
+/// Nothing of this program's own environment, but the one word no program starts without on Windows. Its home and
+/// temporary folders are the session's.
 fn minimal_env(temp: &Path) -> Vec<(String, std::ffi::OsString)> {
-    let mut env: Vec<(String, std::ffi::OsString)> =
-        ["PATH", "SystemRoot", "LANG", "LD_LIBRARY_PATH", "FONTCONFIG_PATH", "FONTCONFIG_FILE"]
-            .iter()
-            .filter_map(|k| std::env::var_os(k).map(|v| (k.to_string(), v)))
-            .collect();
+    let root = std::env::var_os("SystemRoot").filter(|_| cfg!(windows));
+    let mut env: Vec<(String, std::ffi::OsString)> = root.map(|v| ("SystemRoot".to_string(), v)).into_iter().collect();
     env.extend(["HOME", "TMPDIR", "TEMP", "TMP"].map(|k| (k.to_string(), temp.as_os_str().to_owned())));
     env
 }

@@ -26,6 +26,11 @@ public class Loader {
     /** Adds what a disc's application names to the class path, if it is the disc's. */
     protected final void addDiscFile(String path) throws java.io.IOException {
         java.io.File f = Roots.resolve(path, false);
-        if (f.exists()) real.addDiscFile(f.getCanonicalFile());
+        if (!f.exists()) return;
+        try {
+            real.addDiscFile(f.getCanonicalFile());
+        } catch (java.io.IOException e) {
+            throw new java.io.IOException(path + " is no JAR file");
+        }
     }
 }

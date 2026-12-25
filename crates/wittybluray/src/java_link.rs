@@ -21,7 +21,7 @@ use witty_bluray::bdj::{LinkMsg, LinkOpener, LinkOut, serve_link};
 /// The route both processes speak over.
 pub const LINK_OPERATION: &str = "bdjLink";
 /// The names of the link's query a session's side sends.
-const QUERY: [&str; 3] = ["session", "key", "probe"];
+const QUERY: [&str; 2] = ["session", "probe"];
 /// How long the `bdj` process may take to answer a new socket.
 const OPEN_WITHIN: Duration = Duration::from_secs(30);
 
@@ -186,7 +186,7 @@ async fn answer(_: Cx, s: Socket) -> Result<(), Problem> {
     let (in_tx, in_rx) = std::sync::mpsc::channel::<LinkMsg>();
     std::thread::spawn(move || {
         // Always the package's own Java: nothing that comes over the link or from a setting names a program.
-        let server = serve_link(&data, "", None, &query, out);
+        let server = serve_link(&data, None, &query, out);
         while let Ok(m) = in_rx.recv() {
             let last = matches!(m, LinkMsg::Closed(_));
             server.hear(m);

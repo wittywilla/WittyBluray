@@ -15,8 +15,9 @@ use crate::synth::TempDir;
 pub(super) struct Hostile {
     pub host: Host,
     pub seen: Shared,
-    pub persist: TempDir,
-    _keep: (TestDisc, TempDir, TempDir),
+    /// The disc's storage in this session.
+    pub store: std::path::PathBuf,
+    _keep: (TestDisc, TempDir, TempDir, TempDir),
 }
 
 /// Starts the hostile disc in one of its modes; `None` where Java or the test application is missing.
@@ -26,9 +27,10 @@ pub(super) fn hostile(mode: &str, limits: Limits) -> Option<Hostile> {
     let obj = td.disc.bdj_object("00000").unwrap();
     let persist = TempDir::new();
     let (o, seen, cache, work) = recording(j, persist.path().to_path_buf(), Some(limits));
+    let store = o.work_dir.join("store");
     let host = Host::start(&td.disc, o).unwrap();
     host.start_title(0xffff, &obj);
-    Some(Hostile { host, seen, persist, _keep: (td, cache, work) })
+    Some(Hostile { host, seen, store, _keep: (td, cache, work, persist) })
 }
 
 /// Leaves a process to Java's own limits.
@@ -106,7 +108,7 @@ fn flood_case(mode: &str) {
                 })
                 .sum()
         }
-        let total = size(h.persist.path());
+        let total = size(&h.store);
         assert!(total <= 65 << 20, "the disc stored {total} bytes");
     }
     // Ending the session ends it, whatever state it left itself in.

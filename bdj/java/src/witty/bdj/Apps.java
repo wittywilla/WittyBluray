@@ -152,7 +152,8 @@ public final class Apps {
                     Host.send("appstarted " + a.id);
                 } catch (Throwable e) {
                     a.state = 4;
-                    Host.send("appfailed " + a.id + " " + e.toString().replace('\n', ' '));
+                    Host.log("application " + a.id + " failed: " + e);
+                    Host.send("appfailed " + a.id);
                     e.printStackTrace();
                 }
             }

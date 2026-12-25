@@ -27,6 +27,8 @@ public final class Playback {
     private static volatile boolean running;
     private static volatile double rate = 1;
     private static int nextMark, nextItem;
+    /** Seconds; no playlist is as long. */
+    private static final double LONGEST = 10000000;
 
     static {
         Host.listen(new Host.Listener() {
@@ -126,17 +128,17 @@ public final class Playback {
         setClock(at);
         at(6, pl);
         at(7, Math.max(0, item));
-        Host.send("play " + pl + " " + item + " " + mark + " " + at);
+        Host.send("play " + pl + " " + item + " " + mark + " " + Host.within(at, 0, LONGEST));
     }
     public static void stop() { running = false; Host.send("stop"); }
     public static void pause() { time = now(); running = false; Host.send("pause"); }
     public static void resume() { timeAt = java.lang.System.currentTimeMillis(); running = true; Host.send("resume"); }
-    public static void seek(double t) { setClock(t); Host.send("seek " + t); }
+    public static void seek(double t) { setClock(t); Host.send("seek " + Host.within(t, 0, LONGEST)); }
     public static void setRate(double r) {
         time = now();
         timeAt = java.lang.System.currentTimeMillis();
-        rate = r;
-        Host.send("rate " + r);
+        rate = r != r ? 1 : Host.within(r, -1000, 1000);
+        Host.send("rate " + rate);
     }
     public static double getRate() { return rate; }
     public static void videoRect(int x, int y, int w, int h) { Host.send("video " + x + " " + y + " " + w + " " + h); }

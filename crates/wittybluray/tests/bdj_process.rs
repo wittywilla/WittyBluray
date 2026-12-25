@@ -26,8 +26,8 @@ fn root() -> PathBuf {
 /// A Java that can run the platform (`synth::test_java`), or `None` (said) when this machine has none.
 fn java() -> Option<String> {
     let cache = tempfile::tempdir().unwrap();
-    let found =
-        witty_bluray::bdj::Java::find(&synth::test_java()).and_then(|mut j| j.probe(cache.path()).map(|_| j.path.display().to_string()));
+    let found = witty_bluray::bdj::Java::for_test(&synth::test_java())
+        .and_then(|mut j| j.probe(cache.path()).map(|_| j.path.display().to_string()));
     match found {
         Ok(p) => Some(p),
         Err(e) => {
@@ -67,7 +67,13 @@ fn packaged(dir: &Path, java: &str) -> String {
     std::fs::copy(exe, &program).unwrap();
     // `java` may be a link into the runtime's own folder.
     let java = std::fs::canonicalize(java).unwrap();
-    copy_all(java.parent().and_then(Path::parent).expect("the runtime's folder"), &dir.join("bundled/test/java"));
+    let home = dir.join("bundled/test/java");
+    copy_all(java.parent().and_then(Path::parent).expect("the runtime's folder"), &home);
+    // A whole Java is made to look like the package's own (scripts/java-runtime.sh), or it isn't started.
+    for f in ["lib/jrt-fs.jar", "lib/security/cacerts", "conf/net.properties"] {
+        let _ = std::fs::remove_file(home.join(f));
+    }
+    std::fs::write(home.join("runtime.txt"), "test").unwrap();
     program.display().to_string()
 }
 

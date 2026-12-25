@@ -28,7 +28,11 @@ public final class Host {
     public static final int[] PSR = new int[128];
     public static final int[] GPR = new int[4096];
     private static final List<Listener> listeners = new CopyOnWriteArrayList<Listener>();
-    public static String vfsRoot = "", persistRoot = "", tempRoot = "";
+    /** Where the disc's files, its storage and its temporary area are. A disc's code is told the names below instead. */
+    static String vfsRoot = "", persistRoot = "", tempRoot = "";
+    private static final String TOP = File.separatorChar == '\\' ? "B:\\" : "/";
+    /** What a disc's code calls them: names of ours, that say nothing of this computer. */
+    public static final String DISC = TOP + "disc", STORE = TOP + "store", TEMP = TOP + "temp";
     public static int width = 1920, height = 1080;
     public static long started = java.lang.System.currentTimeMillis();
 
@@ -69,7 +73,57 @@ public final class Host {
         }
     }
 
-    public static void log(String s) { send("log " + s.replace('\n', ' ')); }
+    public static void log(String s) { send("log " + line(s)); }
+
+    /** One line, of a length the server takes. */
+    private static String line(String s) {
+        if (s.length() > 2000) s = s.substring(0, 2000);
+        return s.replace('\n', ' ').replace('\r', ' ');
+    }
+
+    /** A number the server takes: a disc may ask for a time or speed that is none. */
+    static double within(double v, double low, double high) { return v >= low ? Math.min(v, high) : low; }
+
+    /** The file behind a name a disc's code used, or null: its own areas are all there is. Links don't lead out. */
+    public static File real(String path, boolean write) throws IOException {
+        String p = path.replace(File.separatorChar, '/');
+        String top = TOP.replace(File.separatorChar, '/');
+        if (p.startsWith(top)) p = p.substring(top.length());
+        else if (p.startsWith("/")) p = p.substring(1);
+        else p = "disc/" + p;
+        java.util.LinkedList<String> parts = new java.util.LinkedList<String>();
+        for (String s : p.split("/")) {
+            if (s.length() == 0 || s.equals(".")) continue;
+            if (!s.equals("..")) parts.add(s);
+            else if (parts.isEmpty()) return null;
+            else parts.removeLast();
+        }
+        if (parts.isEmpty()) return null;
+        String area = parts.removeFirst();
+        String root = area.equals("store") ? persistRoot : area.equals("temp") ? tempRoot : area.equals("disc") && !write ? vfsRoot : null;
+        if (root == null) return null;
+        File f = new File(root);
+        for (String s : parts) f = new File(f, s);
+        String c = f.getCanonicalPath();
+        return c.equals(root) || c.startsWith(root + File.separator) ? f : null;
+    }
+
+    /** The area a real file is in. */
+    public static File area(File f) {
+        for (String r : new String[] {persistRoot, tempRoot, vfsRoot}) if (f.getPath().equals(r) || f.getPath().startsWith(r + File.separator)) return new File(r);
+        return null;
+    }
+
+    /** What the disc's storage and temporary area hold. */
+    public static long stored() { return size(new File(persistRoot), 0) + size(new File(tempRoot), 0); }
+
+    private static long size(File f, int depth) {
+        if (f.isFile()) return f.length();
+        File[] all = depth > 32 ? null : f.listFiles();
+        long t = 0;
+        if (all != null) for (File x : all) t += size(x, depth + 1);
+        return t;
+    }
 
     static void dispatch(String[] w) {
         if (w[0].equals("psr")) {

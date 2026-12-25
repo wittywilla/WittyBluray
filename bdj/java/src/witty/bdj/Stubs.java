@@ -36,12 +36,12 @@ public final class Stubs {
     }
 
     /** `target` as the application asking may use it; `from` is the application that shared it. */
-    public static java.rmi.Remote forCaller(java.rmi.Remote target, Apps.App from, javax.tv.xlet.XletContext asking) {
+    public static witty.shim.rmi.Remote forCaller(witty.shim.rmi.Remote target, Apps.App from, javax.tv.xlet.XletContext asking) {
         // The context says who asks: the thread may be one that belongs to no application.
         return stub(target, from, Apps.loaderFor(asking));
     }
 
-    private static java.rmi.Remote stub(final java.rmi.Remote target, final Apps.App from, final DiscLoader to) {
+    private static witty.shim.rmi.Remote stub(final witty.shim.rmi.Remote target, final Apps.App from, final DiscLoader to) {
         if (target == null || !(target.getClass().getClassLoader() instanceof DiscLoader) || target.getClass().getClassLoader() == to) return target;
         final Set<Class<?>> theirs = new LinkedHashSet<Class<?>>();
         for (Class<?> c = target.getClass(); c != null; c = c.getSuperclass()) remotes(c.getInterfaces(), theirs);
@@ -49,7 +49,7 @@ public final class Stubs {
         for (Class<?> i : theirs) {
             try {
                 Class<?> mine = to.loadClass(i.getName());
-                if (mine.isInterface() && Modifier.isPublic(mine.getModifiers()) && java.rmi.Remote.class.isAssignableFrom(mine)) ours.add(mine);
+                if (mine.isInterface() && Modifier.isPublic(mine.getModifiers()) && witty.shim.rmi.Remote.class.isAssignableFrom(mine)) ours.add(mine);
             } catch (ClassNotFoundException e) {
                 // The caller has no such interface, so it can't ask for it either.
             }
@@ -63,21 +63,21 @@ public final class Stubs {
                     return "stub of " + target.getClass().getName();
                 }
                 Method real = find(theirs, m);
-                if (real == null) throw new java.rmi.RemoteException("no such method: " + m.getName());
+                if (real == null) throw new witty.shim.rmi.RemoteException("no such method: " + m.getName());
                 Object[] given = args == null ? new Object[0] : args.clone();
                 for (int i = 0; i < given.length; i++) {
-                    if (given[i] instanceof java.rmi.Remote) given[i] = stub((java.rmi.Remote) given[i], Apps.owner(), (DiscLoader) target.getClass().getClassLoader());
+                    if (given[i] instanceof witty.shim.rmi.Remote) given[i] = stub((witty.shim.rmi.Remote) given[i], Apps.owner(), (DiscLoader) target.getClass().getClassLoader());
                 }
                 Object back = call(target, from, real, given);
-                return back instanceof java.rmi.Remote ? stub((java.rmi.Remote) back, from, to) : back;
+                return back instanceof witty.shim.rmi.Remote ? stub((witty.shim.rmi.Remote) back, from, to) : back;
             }
         };
-        return (java.rmi.Remote) Proxy.newProxyInstance(new Maker(to), ours.toArray(new Class<?>[0]), pass);
+        return (witty.shim.rmi.Remote) Proxy.newProxyInstance(new Maker(to), ours.toArray(new Class<?>[0]), pass);
     }
 
     private static void remotes(Class<?>[] of, Set<Class<?>> into) {
         for (Class<?> i : of) {
-            if (i != java.rmi.Remote.class && java.rmi.Remote.class.isAssignableFrom(i)) into.add(i);
+            if (i != witty.shim.rmi.Remote.class && witty.shim.rmi.Remote.class.isAssignableFrom(i)) into.add(i);
             remotes(i.getInterfaces(), into);
         }
     }
@@ -109,7 +109,7 @@ public final class Stubs {
                 } catch (InvocationTargetException e) {
                     failed[0] = e.getCause();
                 } catch (Throwable e) {
-                    failed[0] = new java.rmi.RemoteException(e.toString());
+                    failed[0] = new witty.shim.rmi.RemoteException(e.toString());
                 }
             }
         };
@@ -120,11 +120,11 @@ public final class Stubs {
             t.setDaemon(true);
             t.start();
             t.join(WAIT_MS);
-            if (t.isAlive()) throw new java.rmi.RemoteException("no answer from the other application");
+            if (t.isAlive()) throw new witty.shim.rmi.RemoteException("no answer from the other application");
         }
         if (failed[0] == null) return out[0];
         // Its own classes are not the caller's: only what every application knows goes back as it is.
-        if (failed[0].getClass().getClassLoader() instanceof DiscLoader) throw new java.rmi.RemoteException(failed[0].toString());
+        if (failed[0].getClass().getClassLoader() instanceof DiscLoader) throw new witty.shim.rmi.RemoteException(failed[0].toString());
         throw failed[0];
     }
 }

@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use super::confine::Places;
 use super::limits::{self, Limits, Watch};
 use super::{HEIGHT, Java, WIDTH, jvm_args, proc, write_runtime};
+use super::{keep, said};
 use crate::bdjo::{BDJObject, safe_name};
 use crate::open::Disc;
 use crate::vm::Registers;
@@ -42,8 +43,8 @@ pub struct Options {
     pub cache_dir: PathBuf,
     /// This session's: the disc's program files and temporary area, removed on close.
     pub work_dir: PathBuf,
-    /// The disc's storage for high scores and bookmarks, kept between sessions.
-    pub persist_dir: PathBuf,
+    /// Where discs' bookmarks and scores are kept between sessions, each disc's in a folder of its own ([`super::keep`]).
+    pub keep_dir: PathBuf,
     /// Hears what the applications ask for.
     pub on_event: Option<OnEvent>,
     /// Hears the number of each new picture.
@@ -55,12 +56,39 @@ pub struct Options {
     /// Hears how the process ended, once it has. `stopped` means `close` asked it to go; otherwise
     /// it ended by itself, or sent something it shouldn't.
     pub on_exit: Option<OnExit>,
+    /// One of the two walls taken away, for the tests that try the other by itself. No other build has this.
+    #[cfg(test)]
+    pub(crate) without: Without,
+}
+
+/// See [`Options::without`].
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Without {
+    Nothing,
+    /// The box round Java's process.
+    Box,
+    /// The platform's own rules: a plain program is in its place.
+    Rules,
+    Both,
 }
 
 impl Options {
     /// Options with nothing listening.
-    pub fn new(java: Java, cache_dir: PathBuf, work_dir: PathBuf, persist_dir: PathBuf) -> Self {
-        Options { java, cache_dir, work_dir, persist_dir, on_event: None, on_frame: None, log: None, limits: None, on_exit: None }
+    pub fn new(java: Java, cache_dir: PathBuf, work_dir: PathBuf, keep_dir: PathBuf) -> Self {
+        Options {
+            java,
+            cache_dir,
+            work_dir,
+            keep_dir,
+            on_event: None,
+            on_frame: None,
+            log: None,
+            limits: None,
+            on_exit: None,
+            #[cfg(test)]
+            without: Without::Nothing,
+        }
     }
 }
 
@@ -90,6 +118,8 @@ struct Inner {
     cv: Condvar,
     /// `close` was called before the process ended by itself.
     closed: AtomicBool,
+    /// It was ended for what it did: nothing it stored is kept.
+    turned_out: AtomicBool,
     ended: AtomicBool,
     kill: Mutex<Option<Sender<()>>>,
     watch_stop: Mutex<Option<Sender<()>>>,
@@ -109,6 +139,8 @@ const LOG_LINE_MAX: usize = 4 << 10;
 /// disc that sends it, and the host's other work goes on.
 const LINK_WINDOW: Duration = Duration::from_millis(100);
 const LINES_PER_WINDOW: usize = 500;
+/// And no more of the picture than this many times the whole of it: more than any screen shows.
+const PLANES_PER_WINDOW: usize = 12;
 /// The longest line the runtime may send.
 const LINE_MAX: usize = 64 << 10;
 
@@ -152,26 +184,33 @@ impl Host {
     /// that runs Java need not read the disc. Returns when the runtime answers.
     pub fn start_exported(o: Options) -> Result<Host> {
         let jar = write_runtime(&o.cache_dir)?;
-        let (vfs, tmp) = (o.work_dir.join("vfs"), o.work_dir.join("tmp"));
+        #[cfg(test)]
+        if matches!(o.without, Without::Rules | Without::Both) {
+            std::fs::copy(crate::tests::testdata("open.jar"), &jar)?;
+        }
+        let (vfs, tmp, store) = (o.work_dir.join("vfs"), o.work_dir.join("tmp"), o.work_dir.join("store"));
         if !vfs.join("BDMV").is_dir() {
             return Err(Error::other("the disc's program files aren't there"));
         }
-        for p in [&tmp, &o.persist_dir] {
-            std::fs::create_dir_all(p)?;
+        std::fs::create_dir_all(&tmp)?;
+        let kept = o.keep_dir.join(keep::key(&vfs)?);
+        if let Err(e) = keep::bring(&kept, &store)
+            && let Some(l) = &o.log
+        {
+            l(&format!("the disc's bookmarks weren't read: {e}"));
         }
-        let mut args = jvm_args(&jar);
+        let mut args = jvm_args(&o.java.path, &jar);
         args.push(format!("-Djava.io.tmpdir={}", tmp.display()));
-        args.extend([
-            "witty.bdj.Main".to_string(),
-            vfs.display().to_string(),
-            o.persist_dir.display().to_string(),
-            tmp.display().to_string(),
-        ]);
+        args.extend(["witty.bdj.Main".to_string(), vfs.display().to_string(), store.display().to_string(), tmp.display().to_string()]);
         let limits = o.limits.unwrap_or_default();
         // A little above what the watch allows, so that the watch, which says why, is first.
         let most = (limits.memory > 0).then(|| limits.memory + limits.memory / 4);
-        let places = Places { jar, disc: vfs, temp: tmp, store: o.persist_dir.clone() };
-        let proc::Started { process, stdin, stdout, stderr } = proc::start(&o.java.path, &args, &places, most)?;
+        let places = Places { jar, disc: vfs, temp: tmp, store };
+        #[cfg(test)]
+        let start = if matches!(o.without, Without::Box | Without::Both) { proc::start_without_box } else { proc::start };
+        #[cfg(not(test))]
+        let start = proc::start;
+        let proc::Started { process, stdin, stdout, stderr } = start(&o.java.path, &args, &places, most)?;
         let pid = process.id();
         let (tx, rx) = sync_channel::<Msg>(8192);
         let (ktx, krx) = channel::<()>();
@@ -183,6 +222,7 @@ impl Host {
             sh: Mutex::new(Shared { frame: vec![0; WIDTH * HEIGHT * 4], ..Shared::default() }),
             cv: Condvar::new(),
             closed: AtomicBool::new(false),
+            turned_out: AtomicBool::new(false),
             ended: AtomicBool::new(false),
             kill: Mutex::new(Some(ktx)),
             watch_stop: Mutex::new(Some(wtx)),
@@ -191,7 +231,7 @@ impl Host {
         // The process: ended on request, after a moment's grace, with what it started.
         {
             let i = i.clone();
-            std::thread::spawn(move || reap(process, krx, &i, &work_dir));
+            std::thread::spawn(move || reap(process, krx, &i, &work_dir, &kept));
         }
         {
             let i = i.clone();
@@ -299,6 +339,10 @@ impl Host {
 
     /// Queues one line for the runtime.
     pub fn send(&self, line: &str) {
+        if !said::may_go_in(line) {
+            self.i.logf("a line that is no message wasn't sent to the BD-J runtime");
+            return;
+        }
         if self.i.tx.try_send(Msg::Line(line.to_string())).is_err() {
             self.i.logf("the link to the BD-J runtime is full; a message was lost");
         }
@@ -338,6 +382,12 @@ impl Host {
     pub fn close(&self) {
         self.i.closed.store(true, Ordering::SeqCst);
         self.i.end();
+    }
+
+    /// Java leaves by itself, with nobody having closed it.
+    #[cfg(test)]
+    pub(crate) fn send_raw_for_test(&self, line: &str) {
+        let _ = self.i.tx.try_send(Msg::Line(line.to_string()));
     }
 
     /// The processor time and memory the process has now, for the diagnostic.
@@ -409,7 +459,7 @@ pub(crate) fn query_escape(s: &str) -> String {
 }
 
 /// Owns the process: waits for it to end, or for the request to end it.
-fn reap(mut process: proc::Process, krx: Receiver<()>, i: &Arc<Inner>, work_dir: &std::path::Path) {
+fn reap(mut process: proc::Process, krx: Receiver<()>, i: &Arc<Inner>, work_dir: &Path, kept: &Path) {
     let status = loop {
         match process.try_wait() {
             Ok(Some(s)) => break Ok(s),
@@ -450,7 +500,13 @@ fn reap(mut process: proc::Process, krx: Receiver<()>, i: &Arc<Inner>, work_dir:
     i.notify();
     i.ended.store(true, Ordering::SeqCst);
     // The session is over once the process is; its files go after, before on_exit says so.
-    let _ = std::fs::remove_dir_all(work_dir);
+    if stopped
+        && !i.turned_out.load(Ordering::SeqCst)
+        && let Err(e) = keep::keep(&work_dir.join("store"), kept)
+    {
+        i.logf(&format!("the disc's bookmarks weren't kept: {e}"));
+    }
+    keep::clear(work_dir);
     if let Some(f) = &i.o.on_exit {
         f(err, stopped);
     }
@@ -516,13 +572,21 @@ fn read_line(br: &mut BufReader<impl Read>, buf: &mut Vec<u8>) -> std::io::Resul
         }
         return Ok(None); // the pipe ended in the middle of a line
     }
-    Ok(Some(String::from_utf8_lossy(buf).trim_end_matches(['\r', '\n']).to_string()))
+    buf.pop();
+    match std::str::from_utf8(buf) {
+        Ok(s) => Ok(Some(s.to_string())),
+        Err(_) => Err(std::io::Error::other("a line that is no text")),
+    }
 }
 
 /// Handles everything the runtime sends. It is the trust boundary on this side: a disc controls what
-/// comes down this pipe, so sizes are checked before anything is read, and nonsense ends the process.
+/// comes down this pipe, so sizes are checked before anything is read, every message is one [`said::event`] knows, and
+/// anything else ends the process.
 fn read_pipe(i: &Arc<Inner>, r: impl Read) {
     let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| read_loop(i, r)));
+    if !i.ended.load(Ordering::SeqCst) {
+        i.turned_out.store(true, Ordering::SeqCst); // it left, or said something it shouldn't, before it was asked to go
+    }
     if res.is_err() {
         // What comes down this pipe is a disc's to choose: a bug it finds here ends this process,
         // not the host.
@@ -543,6 +607,7 @@ fn read_loop(i: &Arc<Inner>, r: impl Read) {
     let mut row: Vec<u8> = Vec::new();
     let mut window = Instant::now();
     let mut lines = 0usize;
+    let mut ready = false;
     loop {
         let line = match read_line(&mut br, &mut buf) {
             Ok(Some(l)) => l,
@@ -561,24 +626,35 @@ fn read_loop(i: &Arc<Inner>, r: impl Read) {
             lines = 0;
         }
         let w: Vec<&str> = line.split(' ').collect();
+        // Its first word is that it's ready, said once; a log line may come before.
+        if w[0] != "log" && (w[0] == "ready") == ready {
+            i.logf("the runtime said something out of turn: it was ended");
+            return;
+        }
         match w[0] {
-            "ready" => {
+            "ready" if w.len() == 1 => {
+                ready = true;
                 i.lock().ready = true;
                 i.notify();
             }
-            "log" => i.logf(line.strip_prefix("log ").unwrap_or("")),
+            "log" => {
+                let said: String = line.strip_prefix("log ").unwrap_or("").chars().take(LOG_LINE_MAX).collect();
+                i.logf(&said);
+            }
             "frame" => {
                 if w.len() != 5 {
                     i.logf("bad frame message");
                     return;
                 }
-                let n = |s: &str| s.parse::<i64>().unwrap_or(0);
+                let n = |s: &str| s.parse::<i64>().ok().filter(|n| (0..=WIDTH as i64).contains(n)).unwrap_or(-1);
                 let (x, y, fw, fh) = (n(w[1]), n(w[2]), n(w[3]), n(w[4]));
                 if x < 0 || y < 0 || fw <= 0 || fh <= 0 || x + fw > WIDTH as i64 || y + fh > HEIGHT as i64 {
                     i.logf("bad frame size");
                     return;
                 }
                 let (x, y, fw, fh) = (x as usize, y as usize, fw as usize, fh as usize);
+                // A picture counts for as many lines as its size makes it.
+                lines += fw * fh / (WIDTH * HEIGHT * PLANES_PER_WINDOW / LINES_PER_WINDOW);
                 row.resize(fw * 4, 0);
                 for j in 0..fh {
                     if br.read_exact(&mut row).is_err() {
@@ -593,7 +669,7 @@ fn read_loop(i: &Arc<Inner>, r: impl Read) {
                     }
                 }
             }
-            "flush" => {
+            "flush" if w.len() == 1 => {
                 let v = {
                     let mut g = i.lock();
                     g.version += 1;
@@ -606,8 +682,12 @@ fn read_loop(i: &Arc<Inner>, r: impl Read) {
                 }
             }
             kind => {
+                let Some(e) = said::event(kind, &w[1..]) else {
+                    i.logf("the runtime sent something that is no message: it was ended");
+                    return;
+                };
                 if let Some(f) = &i.o.on_event {
-                    f(Event { kind: kind.to_string(), args: w[1..].iter().map(|s| s.to_string()).collect() });
+                    f(e);
                 }
             }
         }
@@ -627,7 +707,11 @@ fn watch(i: &Arc<Inner>, pid: u32, l: Limits, stop: Receiver<()>) {
             _ => return,
         }
         let Some(u) = limits::usage(pid) else { continue };
-        if let Some(why) = w.check(&l, Instant::now(), u) {
+        // Its own file classes keep to less than this; what it wrote is counted from here too.
+        let full = l.disk > 0 && keep::over(&["store", "tmp"].map(|d| i.o.work_dir.join(d)), l.disk);
+        let why = w.check(&l, Instant::now(), u).or_else(|| full.then(|| "it filled its storage".to_string()));
+        if let Some(why) = why {
+            i.turned_out.store(true, Ordering::SeqCst);
             i.logf(&format!("ending the disc's Java process: {why}"));
             if let Some(f) = &i.o.on_event {
                 f(Event { kind: "limit".into(), args: vec![why] });
@@ -636,5 +720,74 @@ fn watch(i: &Arc<Inner>, pid: u32, l: Limits, stop: Receiver<()>) {
             i.end();
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What is heard of a process that says this: its events, its log, and the pictures shown.
+    fn heard(said: &[u8]) -> (Vec<Event>, Vec<String>, i64) {
+        let (events, logs) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(Vec::new())));
+        let nowhere = PathBuf::new;
+        let java = Java { path: nowhere(), version: String::new() };
+        let mut o = Options::new(java, nowhere(), nowhere(), nowhere());
+        let (e, l) = (events.clone(), logs.clone());
+        o.on_event = Some(Box::new(move |x| e.lock().unwrap().push(x)));
+        o.log = Some(Box::new(move |x| l.lock().unwrap().push(x.to_string())));
+        let i = Arc::new(Inner {
+            o,
+            tx: sync_channel(1).0,
+            sh: Mutex::new(Shared { frame: vec![0; WIDTH * HEIGHT * 4], ..Shared::default() }),
+            cv: Condvar::new(),
+            closed: AtomicBool::new(false),
+            turned_out: AtomicBool::new(false),
+            ended: AtomicBool::new(false),
+            kill: Mutex::new(None),
+            watch_stop: Mutex::new(None),
+        });
+        read_loop(&i, said);
+        let v = i.lock().version;
+        (std::mem::take(&mut events.lock().unwrap()), std::mem::take(&mut logs.lock().unwrap()), v)
+    }
+
+    /// Anything that is no message ends the session: what follows it is never heard.
+    #[test]
+    fn what_is_no_message_ends_it() {
+        let (e, l, v) = heard(b"log early\nready\nplay 1 -1 -1 0.0\nframe 0 0 1 1\n\xff\x01\x02\x03flush\nstop\n");
+        assert_eq!((e.len(), l.len(), v), (2, 1, 1), "{e:?} {l:?}");
+        for bad in [
+            "open /etc/passwd",
+            "limit x",
+            "exit",
+            "",
+            " ",
+            "ready",
+            "ready 1",
+            "play 1",
+            "play 1 -1 -1 NaN",
+            "gpr 1 x",
+            "appfailed 1 <b>words</b>",
+            "frame 0 0 0 1",
+            "frame -1 0 1 1",
+            "frame 1919 0 2 1",
+            "frame 0 0 99999999999999999999 1",
+            "frame 0 0 1",
+            "flush 1",
+            "STOP",
+            "stop\r",
+            "pointer http://192.0.2.1/",
+        ] {
+            let (e, l, v) = heard(format!("ready\n{bad}\nstop\nflush\n").as_bytes());
+            assert!(e.is_empty() && v == 0 && l.len() == 1, "{bad:?}: {e:?} {l:?}");
+        }
+        // Nothing before it is ready but its log; and no line without an end.
+        assert!(heard(b"stop\nready\nstop\n").0.is_empty());
+        let mut long = b"ready\nlog ".to_vec();
+        long.resize(LINE_MAX * 4, b'x');
+        long.extend(b"\nstop\n");
+        assert!(heard(&long).0.is_empty());
+        assert!(heard(b"ready\n\xff\xfe\nstop\n").0.is_empty());
     }
 }

@@ -9,6 +9,7 @@ mod bluray;
 mod confine;
 mod crosscheck;
 mod diagnose;
+mod doors;
 mod export_synth;
 mod fuzz;
 mod heuristics;
@@ -31,6 +32,8 @@ mod subtitles;
 mod transfer;
 mod udf;
 mod zip64;
+
+pub(crate) use bdj::testdata;
 
 /// A playlist number in a test's message: the number as asked (`{:05}` pads it), or `none`.
 pub(crate) struct Pl(pub Option<i32>);

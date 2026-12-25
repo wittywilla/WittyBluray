@@ -18,17 +18,18 @@
 //!   `log {line}`, `exit {error, stopped}`, `png {v, parts}` followed by that many binary messages
 //!   holding the PNG, and `probe {version, path, cantRun}` for a link opened only to try Java.
 //!
-//! The link's query says which session: `session` (the folder's name under `bdj/sessions`), `key`
-//! (the disc's storage, [`storage_key`]), or `probe=1`. Which Java runs is Java's side's to say, never the link's.
+//! The link's query says which session: `session` (the folder's name under `bdj/sessions`), or
+//! `probe=1`. Which Java runs is Java's side's to say, never the link's.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Event, Host, Java, JavaProbe, Limits, LocalJava, Options, export_program, storage_key, sync_lines, title_lines};
+use super::said;
+use super::{Event, Host, JavaProbe, Limits, LocalJava, Options, export_program, sync_lines, title_lines};
 use crate::open::Disc;
 use crate::session::{JavaHost, JavaLauncher, JavaSink};
 use crate::vm::Registers;
@@ -63,6 +64,14 @@ pub trait LinkOpener: Send + Sync {
 
 /// The most one binary message of a picture holds: the host's sockets carry 1 MB.
 const PART: usize = 512 << 10;
+/// The most parts a picture has: its points as they are, and a little for the rest of the file.
+const PARTS: usize = super::WIDTH * super::HEIGHT * 4 / PART + 2;
+/// The longest text message, and the longest words in one.
+const TEXT_MAX: usize = 32 << 10;
+const WORDS_MAX: usize = 200;
+/// The most text messages a tenth of a second: what [`Host`] lets through, and room for its own.
+const TEXTS_PER_WINDOW: usize = 1000;
+const WINDOW: Duration = Duration::from_millis(100);
 /// How long Java may take to start before the disc plays without it.
 const READY_WITHIN: Duration = Duration::from_secs(60);
 /// How long a picture may take to come.
@@ -77,7 +86,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// What comes back over the link.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "t", rename_all = "camelCase")]
+#[serde(tag = "t", rename_all = "camelCase", deny_unknown_fields)]
 enum Back {
     Ready,
     Failed { error: String },
@@ -98,8 +107,12 @@ pub(crate) fn session_ok(s: &str) -> bool {
     !s.is_empty() && s.len() <= 128 && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) && s != "." && s != ".."
 }
 
-fn key_ok(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_hexdigit())
+/// A name for one start of a session's Java, or `None` when the session's own is unusable. A session may start Java
+/// again while the folder of the one before is still being cleared: each start has its own.
+pub(crate) fn one_start(session: &str) -> Option<String> {
+    static STARTS: AtomicU64 = AtomicU64::new(0);
+    let name = format!("{session}.{}", STARTS.fetch_add(1, Ordering::Relaxed));
+    (!session.is_empty() && session_ok(&name)).then_some(name)
 }
 
 fn sessions(data_dir: &Path) -> PathBuf {
@@ -134,13 +147,16 @@ impl RemoteJava {
         let s = said.clone();
         let inbox = move |m: LinkMsg| {
             let answer = match m {
+                LinkMsg::Text(t) if t.len() > TEXT_MAX => Err("the Java process sent something unreadable".to_string()),
                 LinkMsg::Text(t) => match serde_json::from_str::<Back>(&t) {
-                    Ok(Back::Probe(p)) => Ok(p),
-                    Ok(Back::Failed { error }) => Err(error),
-                    _ => return,
+                    Ok(Back::Probe(p)) if p.version.is_empty() || said::version(&p.version).is_some() => {
+                        Ok(JavaProbe { cant_run: said::words(&p.cant_run, WORDS_MAX), ..p })
+                    }
+                    Ok(Back::Failed { error }) => Err(said::words(&error, WORDS_MAX)),
+                    _ => Err("the Java process sent something unreadable".to_string()),
                 },
                 LinkMsg::Closed(why) => Err(why.unwrap_or_else(|| "the Java process said nothing".to_string())),
-                LinkMsg::Binary(_) => return,
+                LinkMsg::Binary(_) => Err("the Java process sent something unreadable".to_string()),
             };
             let mut g = lock(&s.0);
             if g.is_none() {
@@ -181,6 +197,14 @@ struct Remote {
     saw_exit: AtomicBool,
     /// The session closed it.
     closing: AtomicBool,
+    /// Pictures asked for that haven't begun to come.
+    asked: AtomicU64,
+    /// It sent something that is no message: nothing more of it is heard.
+    bad: AtomicBool,
+    /// This tenth of a second, and the text messages in it.
+    pace: Mutex<(Instant, usize)>,
+    /// Closes the link when it has to be from this side.
+    out: OnceLock<Arc<dyn LinkOut>>,
 }
 
 #[derive(Default)]
@@ -220,74 +244,131 @@ impl Remote {
         self.png_cv.notify_all();
     }
 
+    /// What comes from the process that holds the disc's Java. Each message is one there is, within its size and
+    /// number; anything else ends that process, and the disc plays on without it.
     fn hear(&self, m: LinkMsg) {
-        match m {
+        if self.bad.load(Ordering::SeqCst) && !matches!(m, LinkMsg::Closed(_)) {
+            return;
+        }
+        let good = match m {
             LinkMsg::Text(t) => {
-                let Ok(b) = serde_json::from_str::<Back>(&t) else {
-                    self.sink.log(&format!("the Java process sent something unreadable ({} bytes)", t.len()));
-                    return;
-                };
-                match b {
-                    Back::Ready => {
-                        let _ = self.set_ready(Ok(()));
-                    }
-                    Back::Failed { error } => {
-                        let _ = self.set_ready(Err(error));
-                    }
-                    Back::Event { kind, args } => {
-                        if kind == "exit" && self.saw_exit.swap(true, Ordering::SeqCst) {
-                            return;
-                        }
-                        self.sink.event(Event { kind, args });
-                    }
-                    Back::Frame { v } => {
-                        self.version.store(v, Ordering::SeqCst);
-                        self.sink.frame(v);
-                    }
-                    Back::Log { line } => self.sink.log(&line),
-                    Back::Exit { error, stopped } => self.exit(error, stopped || self.closing.load(Ordering::SeqCst)),
-                    Back::Png { v, parts } => {
-                        let mut g = lock(&self.png);
-                        if parts == 0 {
-                            g.last = Some((Vec::new(), v));
-                            self.pngs.fetch_add(1, Ordering::SeqCst);
-                            self.png_cv.notify_all();
-                        } else {
-                            g.coming = Some((v, parts, Vec::new()));
-                        }
-                    }
-                    Back::Probe(_) => {}
-                }
+                self.pace();
+                t.len() <= TEXT_MAX && serde_json::from_str(&t).is_ok_and(|b| self.take(b))
             }
-            LinkMsg::Binary(b) => {
-                let mut g = lock(&self.png);
-                let Some((v, left, mut buf)) = g.coming.take() else { return };
-                buf.extend(b);
-                if left > 1 {
-                    g.coming = Some((v, left - 1, buf));
-                } else {
-                    g.last = Some((buf, v));
-                    self.pngs.fetch_add(1, Ordering::SeqCst);
-                    self.png_cv.notify_all();
-                }
-            }
+            LinkMsg::Binary(b) => self.picture(b),
             LinkMsg::Closed(why) => {
-                let stopped = self.closing.load(Ordering::SeqCst);
-                let error = if stopped { None } else { Some(why.unwrap_or_else(|| "the Java process ended without a word".to_string())) };
-                self.exit(error, stopped);
-                // The other side removes the session's folder as Java ends; when that process died
-                // first, nobody else will.
-                let _ = std::fs::remove_dir_all(&self.work);
+                self.gone(why);
+                true
+            }
+        };
+        if !good && !self.bad.swap(true, Ordering::SeqCst) {
+            self.sink.log("the Java process sent something that is no message: it was ended");
+            self.exit(Some("it sent something it shouldn't".to_string()), false);
+            if let Some(o) = self.out.get() {
+                o.text("close".to_string());
+                o.close();
             }
         }
+    }
+
+    /// Holds a flood back, as the pipe from Java does.
+    fn pace(&self) {
+        let mut g = lock(&self.pace);
+        g.1 += 1;
+        if g.1 > TEXTS_PER_WINDOW {
+            if let Some(wait) = WINDOW.checked_sub(g.0.elapsed()) {
+                std::thread::sleep(wait);
+            }
+            *g = (Instant::now(), 0);
+        }
+    }
+
+    /// Whether the message may be, and what it does.
+    fn take(&self, b: Back) -> bool {
+        match b {
+            Back::Ready => self.set_ready(Ok(())),
+            Back::Failed { error } => self.set_ready(Err(said::words(&error, WORDS_MAX))),
+            Back::Log { line } => {
+                self.sink.log(&line.chars().take(4096).collect::<String>());
+                true
+            }
+            Back::Exit { error, stopped } => {
+                self.exit(error.map(|e| said::words(&e, WORDS_MAX)), stopped || self.closing.load(Ordering::SeqCst));
+                true
+            }
+            Back::Event { kind, args } => {
+                let e = match (kind.as_str(), args.as_slice()) {
+                    ("exit", []) => Event { kind, args },
+                    ("limit", [why]) => Event { args: vec![said::words(why, WORDS_MAX)], kind },
+                    _ => match said::event(&kind, &args) {
+                        Some(e) => e,
+                        None => return false,
+                    },
+                };
+                if e.kind != "exit" || !self.saw_exit.swap(true, Ordering::SeqCst) {
+                    self.sink.event(e);
+                }
+                true
+            }
+            Back::Frame { v } if v >= 0 => {
+                self.version.store(v, Ordering::SeqCst);
+                self.sink.frame(v);
+                true
+            }
+            Back::Png { v, parts } if v >= 0 && parts <= PARTS => {
+                // Only when asked, and one at a time.
+                if self.asked.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_err() {
+                    return false;
+                }
+                let mut g = lock(&self.png);
+                if g.coming.is_some() {
+                    return false;
+                }
+                if parts == 0 {
+                    g.last = Some((Vec::new(), v));
+                    self.pngs.fetch_add(1, Ordering::SeqCst);
+                    self.png_cv.notify_all();
+                } else {
+                    g.coming = Some((v, parts, Vec::new()));
+                }
+                true
+            }
+            Back::Frame { .. } | Back::Png { .. } | Back::Probe(_) => false,
+        }
+    }
+
+    /// One part of a picture that was announced.
+    fn picture(&self, b: Vec<u8>) -> bool {
+        let mut g = lock(&self.png);
+        let Some((v, left, mut buf)) = g.coming.take() else { return false };
+        buf.extend(&b);
+        if b.is_empty() || b.len() > PART || !buf.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return false;
+        }
+        if left > 1 {
+            g.coming = Some((v, left - 1, buf));
+        } else {
+            g.last = Some((buf, v));
+            self.pngs.fetch_add(1, Ordering::SeqCst);
+            self.png_cv.notify_all();
+        }
+        true
+    }
+
+    /// The link closed.
+    fn gone(&self, why: Option<String>) {
+        let stopped = self.closing.load(Ordering::SeqCst);
+        let error = if stopped { None } else { Some(why.unwrap_or_else(|| "the Java process ended without a word".to_string())) };
+        self.exit(error, stopped);
+        // The other side removes the session's folder as Java ends; when that process died
+        // first, nobody else will.
+        let _ = std::fs::remove_dir_all(&self.work);
     }
 }
 
 impl JavaLauncher for RemoteJava {
     fn start(&self, disc: &Arc<Disc>, session: &str, sink: Arc<dyn JavaSink>) -> Result<Arc<dyn JavaHost>, String> {
-        if !session_ok(session) {
-            return Err("the session's name is unusable".to_string());
-        }
+        let session = &one_start(session).ok_or("the session's name is unusable")?;
         if self.data_dir.as_os_str().is_empty() {
             return Err("no folder to write to was given, so a disc's Java programs can't run".to_string());
         }
@@ -309,8 +390,12 @@ impl JavaLauncher for RemoteJava {
             ended: AtomicBool::new(false),
             saw_exit: AtomicBool::new(false),
             closing: AtomicBool::new(false),
+            asked: AtomicU64::new(0),
+            bad: AtomicBool::new(false),
+            pace: Mutex::new((Instant::now(), 0)),
+            out: OnceLock::new(),
         });
-        let q = vec![("session".to_string(), session.to_string()), ("key".to_string(), storage_key(disc))];
+        let q = vec![("session".to_string(), session.to_string())];
         let hears = st.clone();
         let out = match self.link.open(q, Box::new(move |m| hears.hear(m))) {
             Ok(o) => o,
@@ -319,6 +404,7 @@ impl JavaLauncher for RemoteJava {
                 return Err(e);
             }
         };
+        let _ = st.out.set(out.clone());
         let end = Instant::now() + self.ready_within;
         let mut g = lock(&st.ready);
         while g.is_none() {
@@ -341,6 +427,12 @@ impl JavaLauncher for RemoteJava {
 struct RemoteHost {
     out: Arc<dyn LinkOut>,
     st: Arc<Remote>,
+}
+
+impl Drop for RemoteHost {
+    fn drop(&mut self) {
+        self.close();
+    }
 }
 
 impl RemoteHost {
@@ -379,6 +471,7 @@ impl JavaHost for RemoteHost {
             return (Vec::new(), now);
         }
         let before = self.st.pngs.load(Ordering::SeqCst);
+        self.st.asked.fetch_add(1, Ordering::SeqCst);
         self.out.text("png".to_string());
         let end = Instant::now() + PNG_WITHIN;
         let mut g = lock(&self.st.png);
@@ -409,10 +502,17 @@ pub struct LinkServer {
 }
 
 /// Answers a link from a session's process (see the module's documentation above). `data_dir` is the
-/// folder both processes share; `java` is the program to run, or a folder holding `bin`, and empty is the one that
-/// comes with this program; `limits` holds Java to [`Limits::default`] when `None`. A link opened
+/// folder both processes share; the Java is the one that comes with this program; `limits` holds Java to [`Limits::default`] when `None`. A link opened
 /// only to try Java is answered and closed here.
-pub fn serve_link(data_dir: &Path, java: &str, limits: Option<Limits>, query: &[(String, String)], out: Arc<dyn LinkOut>) -> LinkServer {
+pub fn serve_link(data_dir: &Path, limits: Option<Limits>, query: &[(String, String)], out: Arc<dyn LinkOut>) -> LinkServer {
+    let mut l = LocalJava::at(data_dir);
+    l.limits = limits;
+    serve(l, query, out)
+}
+
+/// [`serve_link`] with the Java and folder a test names.
+pub(crate) fn serve(l: LocalJava, query: &[(String, String)], out: Arc<dyn LinkOut>) -> LinkServer {
+    let data_dir = l.data_dir.as_path();
     let q = |k: &str| query.iter().find(|(n, _)| n == k).map_or("", |(_, v)| v.as_str());
     let fail = |error: String| {
         out.text(json(&Back::Failed { error }));
@@ -423,7 +523,6 @@ pub fn serve_link(data_dir: &Path, java: &str, limits: Option<Limits>, query: &[
         return fail("the Java process has no folder to write to".to_string());
     }
     if q("probe") == "1" {
-        let l = LocalJava { java: java.to_string(), data_dir: data_dir.to_path_buf(), limits: None };
         return match l.probe() {
             Ok(p) => {
                 out.text(json(&Back::Probe(p)));
@@ -433,17 +532,17 @@ pub fn serve_link(data_dir: &Path, java: &str, limits: Option<Limits>, query: &[
             Err(e) => fail(e.to_string()),
         };
     }
-    let (session, key) = (q("session"), q("key"));
-    if !session_ok(session) || !key_ok(key) {
+    let session = q("session");
+    if !session_ok(session) {
         return fail("the link names no usable session".to_string());
     }
-    let java = match Java::find(java) {
+    let java = match l.java() {
         Ok(j) => j,
         Err(e) => return fail(e.to_string()),
     };
     let root = data_dir.join("bdj");
-    let mut o = Options::new(java, root.clone(), sessions(data_dir).join(session), root.join("discs").join(key));
-    o.limits = limits;
+    let mut o = Options::new(java, root.clone(), sessions(data_dir).join(session), root.join("kept"));
+    o.limits = l.limits;
     let to = out.clone();
     o.on_event = Some(Box::new(move |e: Event| to.text(json(&Back::Event { kind: e.kind, args: e.args }))));
     let to = out.clone();
