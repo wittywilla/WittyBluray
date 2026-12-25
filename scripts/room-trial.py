@@ -198,6 +198,7 @@ class Trial:
         from harness.server import Server
         self.server = Server(a.server, work / f"server-{name}", ffmpeg=shutil.which("ffmpeg"), ffprobe=shutil.which("ffprobe"))
         self.server.start()
+        self.items = {}
         if self.server.port in (9797, 18097, 18098):
             self.server.stop()
             raise SystemExit("the server took a port that isn't this run's to use")
@@ -227,12 +228,13 @@ class Trial:
         return st["version"]
 
     def open(self, name, folder):
-        from scenarios.libraries import scan
-        t = types.SimpleNamespace(admin=self.admin)
-        lib = self.admin.post("/libraries", {"name": name, "kind": "discs", "folders": [str(folder)]}, expect=201).json
-        scan(t, lib["id"], f"the {name} scan", timeout=120)
-        item = self.admin.get(f"/items?library={lib['id']}").json["items"][0]
-        s = self.admin.post(f"/modules/wittybluray/discs/{item['id']}/sessions", {}).json
+        if folder not in self.items:
+            from scenarios.libraries import scan
+            t = types.SimpleNamespace(admin=self.admin)
+            lib = self.admin.post("/libraries", {"name": name, "kind": "discs", "folders": [str(folder)]}, expect=201).json
+            scan(t, lib["id"], f"the {name} scan", timeout=120)
+            self.items[folder] = self.admin.get(f"/items?library={lib['id']}").json["items"][0]["id"]
+        s = self.admin.post(f"/modules/wittybluray/discs/{self.items[folder]}/sessions", {}).json
         return s["sessionId"], s["presentation"]
 
     def rooms(self):
