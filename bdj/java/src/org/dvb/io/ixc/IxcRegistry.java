@@ -11,7 +11,17 @@ import java.util.Map;
 public class IxcRegistry {
     private static final Map<String, java.rmi.Remote> reg = new HashMap<String, java.rmi.Remote>();
 
+    /** Who bound each name: what an application bound goes when it has ended. */
+    private static final Map<String, witty.bdj.Apps.App> by = new HashMap<String, witty.bdj.Apps.App>();
+
     private IxcRegistry() {}
+    private static void forget(String k) {
+        witty.bdj.Apps.App a = by.get(k);
+        if (a != null && a.ended()) {
+            reg.remove(k);
+            by.remove(k);
+        }
+    }
     private static String hex(Object o) {
         String s = String.valueOf(o).toLowerCase();
         try { return Long.toHexString(Long.parseLong(s, 16)); } catch (NumberFormatException e) { return s; }
@@ -23,12 +33,15 @@ public class IxcRegistry {
     public static synchronized void bind(javax.tv.xlet.XletContext c, String n, java.rmi.Remote o) throws java.rmi.AlreadyBoundException {
         if (n == null || o == null) throw new NullPointerException();
         String k = owner(c) + "/" + n;
+        forget(k);
         if (reg.containsKey(k)) throw new java.rmi.AlreadyBoundException(n);
         reg.put(k, o);
+        by.put(k, witty.bdj.Apps.owner());
     }
     public static synchronized void rebind(javax.tv.xlet.XletContext c, String n, java.rmi.Remote o) {
         if (n == null || o == null) throw new NullPointerException();
         reg.put(owner(c) + "/" + n, o);
+        by.put(owner(c) + "/" + n, witty.bdj.Apps.owner());
     }
     public static synchronized void unbind(javax.tv.xlet.XletContext c, String n) throws java.rmi.NotBoundException {
         if (reg.remove(owner(c) + "/" + n) == null) throw new java.rmi.NotBoundException(n);
@@ -52,7 +65,9 @@ public class IxcRegistry {
             }
         }
         if (r == null) throw new java.rmi.NotBoundException(path);
-        return r;
+        witty.bdj.Apps.App from = null;
+        for (Map.Entry<String, java.rmi.Remote> e : reg.entrySet()) if (e.getValue() == r) from = by.get(e.getKey());
+        return witty.bdj.Stubs.forCaller(r, from, c);
     }
     public static synchronized String[] list(javax.tv.xlet.XletContext c) {
         String mine = owner(c) + "/";

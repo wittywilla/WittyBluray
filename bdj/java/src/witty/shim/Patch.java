@@ -9,11 +9,14 @@ import witty.bdj.DiscLoader;
 /** The targets of the calls ClassPatch rewrites. */
 public final class Patch {
     private Patch() {}
-    private static Loader loader;
 
-    static synchronized Loader loader() {
-        if (loader == null) loader = new Loader(Apps.loader);
-        return loader;
+    private static synchronized Loader view(DiscLoader l) {
+        if (l.view == null) l.view = new Loader(l);
+        return (Loader) l.view;
+    }
+    static Loader loader() { return view(Apps.loader()); }
+    private static DiscLoader of(Class<?> c) {
+        return c.getClassLoader() instanceof DiscLoader ? (DiscLoader) c.getClassLoader() : Apps.loader();
     }
     public static URL getResource(Class<?> c, String name) {
         String n = name;
@@ -23,7 +26,8 @@ public final class Patch {
             int d = pkg.lastIndexOf('.');
             if (d > 0) n = pkg.substring(0, d).replace('.', '/') + "/" + n;
         }
-        return Apps.loader.read(n) == null ? null : new URL(Apps.loader, n);
+        DiscLoader l = of(c);
+        return l.read(n) == null ? null : new URL(l, n);
     }
     /** Class.newInstance, for the classes a disc may link and its own. */
     public static Object newInstance(Class<?> c) throws InstantiationException, IllegalAccessException {
@@ -46,9 +50,14 @@ public final class Patch {
     /** What a constructor threw comes out as it was, as Class.newInstance has it. */
     @SuppressWarnings("unchecked")
     private static <T extends Throwable> T as(Throwable t) throws T { throw (T) t; }
-    public static Loader getClassLoader(Class<?> c) { return c.getClassLoader() instanceof DiscLoader ? loader() : null; }
+    public static Loader getClassLoader(Class<?> c) { return c.getClassLoader() instanceof DiscLoader ? view((DiscLoader) c.getClassLoader()) : null; }
     public static Loader getContextClassLoader(Thread t) { return loader(); }
     public static Toolkit getToolkit(Component c) { return Toolkit.getDefaultToolkit(); }
+    /** Component.requestFocus: a disc's plain component gets the keys too, though no window stands behind it. */
+    public static void requestFocus(Component c) {
+        c.requestFocus();
+        org.havi.ui.HComponent.focusPlain(c);
+    }
     public static boolean prepareImage(Object c, java.awt.Image i, java.awt.image.ImageObserver o) { return Toolkit.getDefaultToolkit().prepareImage(i, -1, -1, o); }
     public static boolean prepareImage(Object c, java.awt.Image i, int w, int h, java.awt.image.ImageObserver o) { return Toolkit.getDefaultToolkit().prepareImage(i, w, h, o); }
     public static void printStackTrace(Object t, PrintStream s) { if (t instanceof Throwable) ((Throwable) t).printStackTrace(s); }

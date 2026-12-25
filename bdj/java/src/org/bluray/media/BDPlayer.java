@@ -29,7 +29,8 @@ public class BDPlayer implements Player, Playback.Listener, PlaybackControl, Pla
     private org.dvb.media.VideoTransformation vt = new org.dvb.media.VideoTransformation();
     private final Component visual = new Component() { public boolean isOpaque() { return false; } };
     private final OverallGain overall = new OverallGain();
-    private final Control[] controls = {this, new PrimaryAudio(), new Subtitles(), new SecondaryAudio(), overall, new PrimaryGain(), new SecondaryGain(), new Panning(), new NoPiP()};
+    // One object for each control, as a player has: a disc sorts them by the first interface each answers to.
+    private final Control[] controls = {new Playing(), new Lists(), new Angles(), new Video(), new Size(), new Masks(), new PrimaryAudio(), new Subtitles(), new SecondaryAudio(), overall, new PrimaryGain(), new SecondaryGain(), new Panning(), new NoPiP()};
 
     public static Player create(String l) throws NoPlayerException {
         BDPlayer p = new BDPlayer();
@@ -109,6 +110,9 @@ public class BDPlayer implements Player, Playback.Listener, PlaybackControl, Pla
         } else if (what.equals("mark")) {
             final PlaybackMarkEvent e = new PlaybackMarkEvent(this, Integer.parseInt(w[1]));
             later(new Runnable() { public void run() { for (PlaybackListener l : pbs) l.markReached(e); } });
+        } else if (what.equals("item")) {
+            final PlaybackPlayItemEvent e = new PlaybackPlayItemEvent(this, Integer.parseInt(w[1]));
+            later(new Runnable() { public void run() { for (PlaybackListener l : pbs) l.playItemReached(e); } });
         } else if (what.equals("failed")) {
             post(new ResourceUnavailableEvent(this, w.length > 1 ? w[1] : ""));
         }
@@ -241,6 +245,11 @@ public class BDPlayer implements Player, Playback.Listener, PlaybackControl, Pla
         public boolean setSubtitling(boolean on) { int v = Host.PSR[2]; Host.setPSR(2, on ? v | 0x80000000 : v & 0x7fffffff); return on; }
         public boolean isSubtitlingOn() { return Host.PSR[2] < 0; }
         public boolean isSubtitlingAvailable() { return true; }
+        public boolean isPipSubtitleMode() { return false; }
+        public boolean setPipSubtitleMode(boolean on) { return false; }
+        // Nothing is told: the viewer chooses subtitles in the player, not the disc.
+        public void addSubtitleListener(org.dvb.media.SubtitleListener l) {}
+        public void removeSubtitleListener(org.dvb.media.SubtitleListener l) {}
     }
     /** Sound level: the viewer has the volume; a disc's own level is remembered and not applied. */
     private abstract static class Gain extends Plain implements GainControl {
@@ -292,5 +301,63 @@ public class BDPlayer implements Player, Playback.Listener, PlaybackControl, Pla
         public void stop() {}
         public void pause() {}
         public void resume() {}
+    }
+
+    private final class Playing extends Plain implements PlaybackControl {
+        public void addPlaybackControlListener(PlaybackListener l) { BDPlayer.this.addPlaybackControlListener(l); }
+        public void removePlaybackControlListener(PlaybackListener l) { BDPlayer.this.removePlaybackControlListener(l); }
+        public void skipToMark(int m) { BDPlayer.this.skipToMark(m); }
+        public boolean skipToNextMark(int type) { return BDPlayer.this.skipToNextMark(type); }
+        public boolean skipToPreviousMark(int type) { return BDPlayer.this.skipToPreviousMark(type); }
+        public void skipToPlayItem(int i) { BDPlayer.this.skipToPlayItem(i); }
+    }
+
+    private final class Lists extends Plain implements PlayListChangeControl {
+        public void selectPlayList(org.bluray.net.BDLocator l) throws InvalidPlayListException { BDPlayer.this.selectPlayList(l); }
+        public org.bluray.net.BDLocator getCurrentPlayList() { return BDPlayer.this.getCurrentPlayList(); }
+        public void addPlayListChangeListener(PlayListChangeListener l) { BDPlayer.this.addPlayListChangeListener(l); }
+        public void removePlayListChangeListener(PlayListChangeListener l) { BDPlayer.this.removePlayListChangeListener(l); }
+    }
+
+    private final class Angles extends Plain implements AngleControl {
+        public int getCurrentAngle() { return BDPlayer.this.getCurrentAngle(); }
+        public void selectDefaultAngle() { BDPlayer.this.selectDefaultAngle(); }
+        public void selectAngle(int a) throws InvalidAngleException { BDPlayer.this.selectAngle(a); }
+        public void addAngleChangeListener(AngleChangeListener l) { BDPlayer.this.addAngleChangeListener(l); }
+        public void removeAngleChangeListener(AngleChangeListener l) { BDPlayer.this.removeAngleChangeListener(l); }
+    }
+
+    private final class Video extends Plain implements BackgroundVideoPresentationControl {
+        public java.awt.Dimension getInputVideoSize() { return BDPlayer.this.getInputVideoSize(); }
+        public java.awt.Dimension getVideoSize() { return BDPlayer.this.getVideoSize(); }
+        public org.havi.ui.HScreenRectangle getActiveVideoArea() { return BDPlayer.this.getActiveVideoArea(); }
+        public org.havi.ui.HScreenRectangle getActiveVideoAreaOnScreen() { return BDPlayer.this.getActiveVideoAreaOnScreen(); }
+        public org.havi.ui.HScreenRectangle getTotalVideoArea() { return BDPlayer.this.getTotalVideoArea(); }
+        public org.havi.ui.HScreenRectangle getTotalVideoAreaOnScreen() { return BDPlayer.this.getTotalVideoAreaOnScreen(); }
+        public boolean supportsClipping() { return BDPlayer.this.supportsClipping(); }
+        public java.awt.Rectangle setClipRegion(java.awt.Rectangle r) { return BDPlayer.this.setClipRegion(r); }
+        public java.awt.Rectangle getClipRegion() { return BDPlayer.this.getClipRegion(); }
+        public float[] supportsArbitraryHorizontalScaling() { return BDPlayer.this.supportsArbitraryHorizontalScaling(); }
+        public float[] supportsArbitraryVerticalScaling() { return BDPlayer.this.supportsArbitraryVerticalScaling(); }
+        public float[] getHorizontalScalingFactors() { return BDPlayer.this.getHorizontalScalingFactors(); }
+        public float[] getVerticalScalingFactors() { return BDPlayer.this.getVerticalScalingFactors(); }
+        public byte getPositioningCapability() { return BDPlayer.this.getPositioningCapability(); }
+        public boolean setVideoTransformation(org.dvb.media.VideoTransformation t) { return BDPlayer.this.setVideoTransformation(t); }
+        public org.dvb.media.VideoTransformation getVideoTransformation() { return BDPlayer.this.getVideoTransformation(); }
+        public org.dvb.media.VideoTransformation getClosestMatch(org.dvb.media.VideoTransformation t) { return BDPlayer.this.getClosestMatch(t); }
+    }
+
+    private final class Size extends Plain implements javax.tv.media.AWTVideoSizeControl {
+        public javax.tv.media.AWTVideoSize getSize() { return BDPlayer.this.getSize(); }
+        public javax.tv.media.AWTVideoSize getDefaultSize() { return BDPlayer.this.getDefaultSize(); }
+        public java.awt.Dimension getSourceVideoSize() { return BDPlayer.this.getSourceVideoSize(); }
+        public boolean setSize(javax.tv.media.AWTVideoSize s) { return BDPlayer.this.setSize(s); }
+        public javax.tv.media.AWTVideoSize checkSize(javax.tv.media.AWTVideoSize s) { return BDPlayer.this.checkSize(s); }
+    }
+
+    private final class Masks extends Plain implements UOMaskTableControl {
+        public boolean[] getMaskedUOTable() { return BDPlayer.this.getMaskedUOTable(); }
+        public void addUOMaskTableEventListener(UOMaskTableListener l) { BDPlayer.this.addUOMaskTableEventListener(l); }
+        public void removeUOMaskTableEventListener(UOMaskTableListener l) { BDPlayer.this.removeUOMaskTableEventListener(l); }
     }
 }

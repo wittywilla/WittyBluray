@@ -36,7 +36,7 @@ public class AppsDatabase {
     public void addListener(AppsDatabaseEventListener l) { if (l != null && !listeners.contains(l)) listeners.add(l); }
     public void removeListener(AppsDatabaseEventListener l) { listeners.remove(l); }
 
-    private static final class Attrs implements AppAttributes {
+    private static final class Attrs implements org.bluray.application.AppAttributes {
         final Apps.App a;
         Attrs(Apps.App x) { a = x; }
         public int getType() { return BD_J_application; }

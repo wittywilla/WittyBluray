@@ -2,7 +2,7 @@
 // Copyright (C) 2026 WittyWilla and contributors
 package org.dvb.application;
 public interface AppProxy {
-    int NOT_LOADED = 1, PAUSED = 2, STARTED = 3, DESTROYED = 4;
+    int STARTED = 0, DESTROYED = 1, NOT_LOADED = 2, PAUSED = 3;
     int getState();
     void start();
     void start(String[] args);

@@ -37,6 +37,9 @@ final class ClassPatch {
         // These JDK methods take a type renamed here, so as named by a disc they would not link.
         CALLS.put("*.printStackTrace(Lwitty/shim/PrintStream;)V", "printStackTrace(Ljava/lang/Object;Lwitty/shim/PrintStream;)V");
         CALLS.put("*.printStackTrace(Lwitty/shim/PrintWriter;)V", "printStackTrace(Ljava/lang/Object;Lwitty/shim/PrintWriter;)V");
+        // AWT moves no focus for a component without a window behind it; see Patch.requestFocus.
+        CALLS.put("java/awt/Component.requestFocus()V", "requestFocus(Ljava/awt/Component;)V");
+        CALLS.put("java/awt/Container.requestFocus()V", "requestFocus(Ljava/awt/Component;)V");
         for (String owner : new String[] {"java/util/Properties", "java/awt/Component", "java/awt/Container"}) {
             CALLS.put(owner + ".list(Lwitty/shim/PrintStream;)V", "list(Ljava/lang/Object;Lwitty/shim/PrintStream;)V");
             CALLS.put(owner + ".list(Lwitty/shim/PrintWriter;)V", "list(Ljava/lang/Object;Lwitty/shim/PrintWriter;)V");

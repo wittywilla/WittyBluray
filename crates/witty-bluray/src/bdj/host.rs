@@ -373,9 +373,13 @@ pub fn sync_lines(r: &Registers) -> Vec<String> {
     out
 }
 
-/// The lines that end what is running and start a title's applications.
+/// An application's binding in a disc object when it ends with its title.
+const TITLE_BOUND: i32 = 3;
+
+/// The lines that move to a title's applications. What is running ends, but for an application that isn't bound to its
+/// title (`keep`) and is listed again: it goes on, as it does on a player.
 pub fn title_lines(title: i64, o: &BDJObject) -> Vec<String> {
-    let mut out = vec!["stopapps".to_string(), format!("title {title}")];
+    let mut out = vec!["retitle".to_string(), format!("title {title}")];
     out.extend(o.cache.iter().filter(|c| safe(&c.name)).map(|c| format!("cache {}", c.name)));
     for a in o.apps.iter().filter(|a| safe(&a.base_dir)) {
         let mut line = format!("app {} {} {} {} {} {}", a.org, a.id, a.control, a.priority, a.base_dir, query_escape(&a.initial_class));
@@ -384,6 +388,9 @@ pub fn title_lines(title: i64, o: &BDJObject) -> Vec<String> {
             line.push_str(&query_escape(p));
         }
         out.push(line);
+        if a.binding != TITLE_BOUND {
+            out.push(format!("keep {} {}", a.org, a.id));
+        }
     }
     out.push("start".to_string());
     out

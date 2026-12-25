@@ -186,7 +186,7 @@ pub(crate) fn write_runtime(dir: &Path) -> Result<PathBuf> {
 pub(crate) fn jvm_args(jar: &Path) -> Vec<String> {
     [
         "-XX:+IgnoreUnrecognizedVMOptions",
-        "-Xmx192m",
+        "-Xmx512m",
         "-Xss512k",
         "-XX:+UseSerialGC",
         "-XX:+ExitOnOutOfMemoryError",

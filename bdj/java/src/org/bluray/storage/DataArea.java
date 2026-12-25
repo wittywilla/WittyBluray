@@ -6,7 +6,7 @@ import witty.bdj.Host;
 import witty.shim.File;
 
 /** A disc's storage: every area shares the one allowance the file classes enforce. */
-public class DataArea {
+public class DataArea implements DataAreaInfo {
     private static final long ALLOWANCE = 64L << 20;
     public String getRoot() { return Host.persistRoot; }
     public long getTotalSpace() { return ALLOWANCE; }

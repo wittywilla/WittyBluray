@@ -56,6 +56,10 @@ public abstract class HComponent extends Component implements HMatteLayer, org.d
     }
 
     /** Hands the focus over; components hear about it on the event queue, as with any other event. */
+    /** For a component that is none of HAVi's (those move the focus in their own requestFocus) and is in a tree. */
+    public static void focusPlain(Component c) {
+        if (c.getParent() != null && !(c instanceof HScene) && !(c instanceof HComponent) && !(c instanceof HContainer)) focus(c);
+    }
     static void focus(final Component to) {
         final Component from = Keys.getFocus();
         if (from == to) return;

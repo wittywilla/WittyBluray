@@ -46,7 +46,8 @@ public class HScene extends Container implements HComponentOrdering, Plane.Layer
         Plane.add(this);
         sink = new Keys.Sink() {
             public boolean key(int code, int id, long when) {
-                if (gone() || !isVisible() || !active) return false;
+                // Focus inside a scene makes it the one in use, whether or not it was also set active.
+                if (gone() || !isVisible() || !(active || holdsFocus())) return false;
                 if (id == KeyEvent.KEY_PRESSED && shortcutsOn) {
                     HActionable a = shortcuts.get(code);
                     if (a != null) {
@@ -62,6 +63,10 @@ public class HScene extends Container implements HComponentOrdering, Plane.Layer
         HSceneFactory.remember(this);
     }
 
+    private boolean holdsFocus() {
+        for (Component c = Keys.getFocus(); c != null; c = c.getParent()) if (c == this) return true;
+        return false;
+    }
     final Apps.App owner() { return owner; }
     /** Disposed, or its application has ended or been started over: not on the screen again, whatever the application does now. */
     final boolean gone() { return disposed || (owner != null && (owner.ended() || owner.group != ownerGroup)); }
