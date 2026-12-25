@@ -149,7 +149,7 @@ async fn drawn(h: &WittyHost, who: &Person, sid: &str) -> bool {
 /// can't run Java itself.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_java_status_is_asked_of_the_bdj_process() {
-    let h = start(json!({"bdj": true})).await;
+    let h = start(json!({"bdj": "on"})).await;
     assert_eq!(h.processes()["bdj"].state(), State::Stopped);
     let st = json_of(&h, &admin(), "GET", "/bdj/status", None).await;
     assert_eq!(st["enabled"], true, "{st}");
@@ -171,7 +171,7 @@ async fn the_java_status_is_asked_of_the_bdj_process() {
 /// Java menus aren't allowed, in words, and the disc plays without them.
 #[tokio::test(flavor = "multi_thread")]
 async fn without_the_programs_permission_java_menus_are_said_not_to_be_allowed() {
-    let h = start_with(json!({"bdj": true}), |mut o| {
+    let h = start_with(json!({"bdj": "on"}), |mut o| {
         o.refuse = vec!["programs".into()];
         o
     })
@@ -206,7 +206,7 @@ async fn the_module_follows_whether_anyone_is_playing() {
 async fn the_main_process_goes_on_when_bdj_dies() {
     let Some(j) = java() else { return };
     let package = tempfile::tempdir().unwrap();
-    let h = start_program(packaged(package.path(), &j), json!({"bdj": true}), |o| o).await;
+    let h = start_program(packaged(package.path(), &j), json!({"bdj": "on"}), |o| o).await;
     let who = admin();
     let (sid, p) = open(&h, &who).await;
     assert!(p["bdj"].is_object(), "Java runs: {p}");
