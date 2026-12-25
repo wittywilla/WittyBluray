@@ -107,6 +107,14 @@ pub(crate) fn session_ok(s: &str) -> bool {
     !s.is_empty() && s.len() <= 128 && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) && s != "." && s != ".."
 }
 
+/// A name for one start of a session's Java, or `None` when the session's own is unusable. A session may start Java
+/// again while the folder of the one before is still being cleared: each start has its own.
+pub(crate) fn one_start(session: &str) -> Option<String> {
+    static STARTS: AtomicU64 = AtomicU64::new(0);
+    let name = format!("{session}.{}", STARTS.fetch_add(1, Ordering::Relaxed));
+    (!session.is_empty() && session_ok(&name)).then_some(name)
+}
+
 fn sessions(data_dir: &Path) -> PathBuf {
     data_dir.join("bdj").join("sessions")
 }
@@ -360,9 +368,7 @@ impl Remote {
 
 impl JavaLauncher for RemoteJava {
     fn start(&self, disc: &Arc<Disc>, session: &str, sink: Arc<dyn JavaSink>) -> Result<Arc<dyn JavaHost>, String> {
-        if !session_ok(session) {
-            return Err("the session's name is unusable".to_string());
-        }
+        let session = &one_start(session).ok_or("the session's name is unusable")?;
         if self.data_dir.as_os_str().is_empty() {
             return Err("no folder to write to was given, so a disc's Java programs can't run".to_string());
         }

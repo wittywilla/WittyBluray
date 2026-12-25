@@ -12,7 +12,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use super::keep;
-use super::link::session_ok;
+use super::link::one_start;
 use super::{Event, Host, Java, Limits, Options};
 use crate::open::Disc;
 use crate::session::{JavaHost, JavaLauncher, JavaSink};
@@ -102,9 +102,7 @@ impl LocalJava {
 
 impl JavaLauncher for LocalJava {
     fn start(&self, disc: &Arc<Disc>, session: &str, sink: Arc<dyn JavaSink>) -> Result<Arc<dyn JavaHost>, String> {
-        if !session_ok(session) {
-            return Err("the session's name is unusable".to_string());
-        }
+        let session = one_start(session).ok_or("the session's name is unusable")?;
         if self.data_dir.as_os_str().is_empty() {
             return Err("no folder to write to was given, so a disc's Java programs can't run".to_string());
         }

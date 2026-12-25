@@ -293,3 +293,14 @@ fn a_reason_over_the_link_is_plain_words() {
     let e = RemoteJava::new(data.path(), Arc::new(Liar(vec![say], Arc::default()))).probe().unwrap_err();
     assert!(e.starts_with("a href=xno/a") && e.len() <= 200 && !e.contains('\n'), "{e}");
 }
+
+#[test]
+fn each_start_of_a_sessions_java_has_its_own_folder() {
+    use crate::bdj::link::{one_start, session_ok};
+    let (a, b) = (one_start("s1").unwrap(), one_start("s1").unwrap());
+    assert!(a != b && session_ok(&a) && session_ok(&b));
+    for bad in ["", "..", "a/b", "a\\b", &"x".repeat(200)] {
+        assert!(one_start(bad).is_none_or(|n| !n.contains(['/', '\\']) && n != ".." && n != "."), "{bad}");
+    }
+    assert!(one_start("").is_none() && one_start("a/b").is_none());
+}
