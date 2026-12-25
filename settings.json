@@ -6,16 +6,12 @@
     "bdj": {
       "type": "string",
       "title": "Java menus (BD-J)",
-      "description": "Run the Java programs some Blu-rays use for their menus. The Java they need comes with the module. Off: those discs play from their playlists.",
+      "description": "Run the Java programs some Blu-rays use for their menus. The Java they need comes with the module. Automatic runs them only where this server can shut them in completely. Off, or where it can't: the movie plays without them.",
       "default": "auto",
       "oneOf": [
         {
           "const": "auto",
-          "title": "On where this server can keep them in a safe place"
-        },
-        {
-          "const": "on",
-          "title": "On"
+          "title": "Automatic"
         },
         {
           "const": "off",

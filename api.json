@@ -2130,7 +2130,7 @@
           },
           "offHere": {
             "type": "string",
-            "description": "Why Java menus are off on this server unless someone turns them on, in a sentence. Absent where they are on by themselves."
+            "description": "Why Java menus can't run on this server, in a sentence. Absent where they can."
           }
         }
       },

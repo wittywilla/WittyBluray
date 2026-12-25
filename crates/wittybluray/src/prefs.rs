@@ -103,7 +103,6 @@ impl Stored {
             audio_language: language(person.audio_language, self.audio_language),
             subtitle_language: language(person.subtitle_language, self.subtitle_language),
             bdj: match self.bdj.as_str() {
-                "on" => true,
                 "off" => false,
                 _ => witty_bluray::bdj::here().on,
             },

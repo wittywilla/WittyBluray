@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! Whether a disc's Java menus are on by default on this computer. The owner's or the person's own setting goes
-//! before it.
+//! Whether a disc's Java may run on this computer at all: only inside the system's own box, whole and proven
+//! here. No setting, person or program goes before it; a setting can only turn Java menus off.
 
 use std::sync::OnceLock;
 
@@ -22,13 +22,16 @@ const PROVEN: bool = false;
 /// The default for a disc's Java menus here, and why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Here {
-    /// On unless someone turned them off, or off unless someone turned them on.
+    /// May run, unless someone turned them off. When false, Java never starts.
     pub on: bool,
     /// What decided it.
     pub why: Why,
 }
 
-/// Why Java menus are on or off by default.
+/// What a person is told where Java can't run.
+pub const CANT_RUN: &str = "This disc's own menus can't run safely on this computer. The movie plays without them.";
+
+/// Why Java menus may or may not run.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Why {
@@ -46,6 +49,12 @@ pub enum Why {
 pub fn here() -> Here {
     static IS: OnceLock<Here> = OnceLock::new();
     *IS.get_or_init(|| decide(PROVEN && !confine::hosted(), outer_box))
+}
+
+/// Asked where Java is started. The crate's own tests also try the box on a system still to be proven, which is
+/// how one gets proven; they need it whole all the same.
+pub(super) fn may_start() -> bool {
+    decide((PROVEN || cfg!(test)) && !confine::hosted(), outer_box).on
 }
 
 fn decide(proven: bool, outer: impl FnOnce() -> OuterBox) -> Here {
@@ -78,5 +87,6 @@ mod tests {
         assert_eq!(decide(false, || unreachable!("nothing is tried")), Here { on: false, why: Why::NotProvenHere });
         assert_eq!(here(), here());
         assert!(!here().on || outer_box().whole());
+        assert!(!may_start() || outer_box().whole(), "no box, no Java");
     }
 }

@@ -269,6 +269,11 @@ fn bdj_runs_the_java_titles_with_a_real_java() {
     let out = TempDir::new();
     let png = out.path().join("last.png").display().to_string();
     let (code, said, err) = go("bdj", &[&path(&dir), "4", &png, "enter"]);
+    // Where Java may not run, asking by hand is refused too, and says so.
+    if !witty_bluray::bdj::here().on {
+        assert!(code != 0 && said.contains(witty_bluray::bdj::CANT_RUN), "{code} {said}{err}");
+        return;
+    }
     assert_eq!((code, err.as_str()), (0, ""), "{said}");
     assert!(said.contains("running object 00000 with "), "{said}");
     assert!(said.contains("  pressing enter\n"), "{said}");

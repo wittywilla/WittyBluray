@@ -660,7 +660,8 @@ fn settings_are_read_in_range() {
     );
     assert_eq!((p.region, p.age, p.country.as_str()), (2, 0, "DE"));
     assert_eq!((p.menu_language.as_str(), p.audio_language.as_str(), p.subtitle_language.as_str()), ("", "fr", "ger"));
-    assert!(p.bdj && p.low_power);
+    // No setting turns Java on where it can't run.
+    assert!(p.bdj == witty_bluray::bdj::here().on && p.low_power);
     assert_eq!(Prefs::from_values(&vals(&[("country", json!("Germany"))]), &none).country, "");
     assert_eq!(Prefs::from_values(&vals(&[("age", json!(18))]), &none).age, 18);
     // A person's own choice beats the module's value; without one, the module's is used.
@@ -676,7 +677,7 @@ fn a_saved_java_path_is_ignored() {
     let none = BTreeMap::new();
     for old in [json!("/opt/java"), json!(""), json!(null), json!(7), json!({"a": 1})] {
         let p = Prefs::from_values(&vals(&[("javaPath", old), ("bdj", json!("on")), ("region", json!("B"))]), &none);
-        assert_eq!(p, Prefs { bdj: true, region: 2, ..Default::default() });
+        assert_eq!(p, Prefs { bdj: witty_bluray::bdj::here().on, region: 2, ..Default::default() });
     }
 }
 
@@ -1756,19 +1757,19 @@ fn settings_file_has_the_blu_ray_settings_and_defaults() {
     let names: Vec<&String> = p.as_object().unwrap().keys().collect();
     assert!(!names.iter().any(|n| n.to_lowercase().contains("path")), "{names:?}");
     let menus: Vec<&str> = p["bdj"]["oneOf"].as_array().unwrap().iter().filter_map(|o| o["const"].as_str()).collect();
-    assert_eq!(menus, ["auto", "on", "off"]);
+    assert_eq!(menus, ["auto", "off"]);
     // With nothing set, the session has region A (register 1), and Java where this computer has it on by itself.
     let none = BTreeMap::new();
     let s = Prefs::from_values(&none, &none).session();
     let here = witty_bluray::bdj::here();
     assert_eq!((s.bluray_region, s.bluray_age, s.bdj), (1, 0, here.on));
-    // The owner's own choice goes before it, either way.
-    for (said, on) in [("on", true), ("off", false), ("auto", here.on)] {
+    // The owner can turn them off, never on where they can't run.
+    for (said, on) in [("on", here.on), ("off", false), ("auto", here.on)] {
         assert_eq!(Prefs::from_values(&vals(&[("bdj", json!(said))]), &none).bdj, on, "{said}");
     }
     assert_eq!(routes::off_here(here).is_empty(), here.on);
     let without = witty_bluray::bdj::Why::NoSecondWall;
-    assert!(routes::off_here(witty_bluray::bdj::Here { on: false, why: without }).contains("away from everything"));
+    assert!(routes::off_here(witty_bluray::bdj::Here { on: false, why: without }).contains("can't run safely"));
 }
 
 // A disc read on from the host takes few requests, and holds half a megabyte at most.

@@ -46,6 +46,10 @@ pub(crate) struct Started {
 /// Starts Java in its box, in its temporary folder. `memory` is what the system holds it to where it can (Windows);
 /// elsewhere the watch does (`limits`).
 pub(crate) fn start(java: &Path, args: &[String], places: &Places, memory: Option<u64>) -> io::Result<Started> {
+    // The one place Java is started: without the whole box round it, it isn't, whatever asked.
+    if !super::here::may_start() {
+        return Err(io::Error::other(super::CANT_RUN));
+    }
     #[cfg(windows)]
     if let Some(sandbox) = confine::sys::sandbox(java, places, memory)? {
         let ((in_read, stdin), (stdout, out_write), (stderr, err_write)) = (io::pipe()?, io::pipe()?, io::pipe()?);
