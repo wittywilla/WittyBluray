@@ -6,6 +6,7 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 ## Unreleased
 
 - **A disc's own menus run only where they can be shut in completely.** The setting is now Automatic or Off.
+- **Fixed:** menus that ask about copy protection load again. The player answers that it has none.
 
 - **Each title of a disc says what it is** to other parts of the program: its name, what kind it is, whether it is a bonus feature, and its sound and subtitle languages (`disc.playback.bluray` 1.3.0).
 - **Fixed:** scenes of a disc whose movie is its first playlist have pictures.

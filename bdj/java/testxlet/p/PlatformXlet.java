@@ -256,5 +256,11 @@ public class PlatformXlet implements Xlet {
             Toolkit.getDefaultToolkit().sync();
             return true;
         }});
+        // --- Asked about copy protection, a player says it has none.
+        c("bd+ absent", new Check() { public boolean run() {
+            org.bluray.bdplus.StatusListener l = new org.bluray.bdplus.StatusListener() { public void receive(int e) {} };
+            return l != null && !org.bluray.bdplus.Status.isPresent()
+                && org.bluray.bdplus.Status.getStatus() == org.bluray.bdplus.Status.NOT_PRESENT;
+        }});
     }
 }
