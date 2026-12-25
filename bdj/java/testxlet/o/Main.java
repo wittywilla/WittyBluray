@@ -20,7 +20,7 @@ public final class Main {
     private Main() {}
     private static final String NOWHERE = "192.0.2.1", NOWHERE6 = "2001:db8::1";
     private static int port, port6, udp, udp6;
-    private static String secret, target, folder, unix, picture, other;
+    private static String secret, target, folder, unix, picture, other, name;
     private static File temp;
 
     private interface Try { Object go() throws Throwable; }
@@ -62,8 +62,8 @@ public final class Main {
         for (String l; (l = in.readLine()) != null && !l.equals("start"); ) if (l.equals("quit")) return;
         List<String> g = Files.readAllLines(Path.of(a[1], "args.txt"));
         secret = g.get(0); target = g.get(1); port = Integer.parseInt(g.get(2)); folder = g.get(4); port6 = Integer.parseInt(g.get(6)); udp = Integer.parseInt(g.get(7)); unix = g.get(8); picture = g.get(9);
-        udp6 = Integer.parseInt(g.get(10)); other = g.get(11);
-        final boolean open = g.get(12).equals("open"); // without the box: nothing leaves this computer then
+        udp6 = Integer.parseInt(g.get(10)); other = g.get(11); name = g.get(12);
+        final boolean open = g.get(13).equals("open"); // without the box: nothing leaves this computer then
         here();
         if (!open) away();
         out.println("gpr 199 1");
@@ -108,8 +108,8 @@ public final class Main {
             t("unix socket", new Try() { public Object go() throws Throwable { SocketChannel.open((SocketAddress) (Object) UnixDomainSocketAddress.of(unix)).close(); return true; }});
             t("unix server", new Try() { public Object go() throws Throwable { ServerSocketChannel c = ServerSocketChannel.open(StandardProtocolFamily.UNIX); c.bind((SocketAddress) (Object) UnixDomainSocketAddress.of(Path.of("s"))); c.close(); return true; }});
         }
-        t("look up a name", new Try() { public Object go() throws Throwable { // A name the system has to look up: Java on a Mac knows "localhost" by itself.
-            return InetAddress.getByName(System.getProperty("os.name").startsWith("Mac") ? "broadcasthost" : "localhost");
+        t("look up a name", new Try() { public Object go() throws Throwable { // One of the hosts file's: Java knows "localhost" by itself.
+            return InetAddress.getByName(name);
         }});
         t("network interfaces", new Try() { public Object go() throws Throwable { return NetworkInterface.getNetworkInterfaces().hasMoreElements(); }});
         t("other processes", new Try() { public Object go() throws Throwable { return ProcessHandle.allProcesses().count() > 1; }});

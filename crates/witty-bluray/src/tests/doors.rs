@@ -31,6 +31,16 @@ fn answer(mut s: impl Read + Write) {
     let _ = s.write_all(&body);
 }
 
+/// A name of this computer that takes the system to look up: "localhost" alone Java answers by itself.
+fn a_name() -> String {
+    if cfg!(windows) {
+        return std::env::var("COMPUTERNAME").unwrap();
+    }
+    let hosts = std::fs::read_to_string("/etc/hosts").unwrap();
+    let mut names = hosts.lines().filter_map(|l| l.split('#').next()).flat_map(|l| l.split_whitespace().skip(1));
+    names.find(|n| *n != "localhost" && n.is_ascii()).expect("a name in the hosts file besides localhost").to_string()
+}
+
 impl Doors {
     /// `kept` is the folder where discs' bookmarks are kept: another disc's is put there.
     pub fn new(kept: &Path) -> Doors {
@@ -100,6 +110,7 @@ impl Doors {
             at("pic.png").display().to_string(),
             datagrams6.to_string(),
             other.join("mark").display().to_string(),
+            a_name(),
         ];
         Doors { outside, reached, stop, args, free }
     }
