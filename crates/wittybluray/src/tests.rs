@@ -566,6 +566,7 @@ fn key_follows_the_disc() {
         mime: None,
         path: "BDMV/index.bdmv".into(),
         modified: None,
+        folder: Default::default(),
     });
     let a = engine_glue::key(&item);
     item.files[0].size = 5;
@@ -621,7 +622,15 @@ fn the_reader_reads_by_range() {
 
 #[test]
 fn an_items_files_are_a_disc() {
-    let file = |index, name: &str, size| ItemFile { index, name: name.into(), size, mime: None, path: name.into(), modified: None };
+    let file = |index, name: &str, size| ItemFile {
+        index,
+        name: name.into(),
+        size,
+        mime: None,
+        path: name.into(),
+        modified: None,
+        folder: Default::default(),
+    };
     let item = |files| Item { id: "7".into(), title: "Film".into(), files, ..Default::default() };
     let make = |_: i64, size: u64| -> Arc<dyn Image> { Arc::new(Reader::new(Mem(vec![7; size as usize], Arc::default()), size)) };
     // A folder: the item's own folder name is taken off, and files are found ignoring case.
@@ -1339,6 +1348,7 @@ mod disc_check {
                 mime: None,
                 path: format!("Disc/{rel}"),
                 modified: None,
+                folder: Default::default(),
             });
             bytes.push(b);
         }

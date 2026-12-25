@@ -5,6 +5,8 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 
 ## Unreleased
 
+- **Each title of a disc says what it is** to other parts of the program: its name, what kind it is, whether it is a bonus feature, and its sound and subtitle languages (`disc.playback.bluray` 1.3.0).
+- **Fixed:** scenes of a disc whose movie is its first playlist have pictures.
 - **Every bonus feature is on the page.** The list is no longer cut at 16, never holds decoys, menus, copies or a few seconds of video, and shows the disc's own names.
 
 ## 0.10.0
