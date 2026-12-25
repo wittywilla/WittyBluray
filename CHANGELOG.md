@@ -5,6 +5,9 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 
 ## Unreleased
 
+- Fixed: scene pictures are no longer black. Each is taken a few seconds into its chapter, a frame of one colour is
+  never kept, and pictures stored before are made again.
+
 - **Fixed:** scene cards show their pictures again.
 - **Fixed:** more of the menus that discs write in Java now open, take the remote, play the film and come back. A menu that lives across the disc's titles keeps running, as it does on a player.
 - **A disc's own menus run only where they can be shut in completely.** The setting is now Automatic or Off.

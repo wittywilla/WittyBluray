@@ -630,11 +630,51 @@ pub fn still_body(item: &str, media: &witty_disc_session::Media, at: f64, file: 
     body
 }
 
+fn no_picture() -> Problem {
+    Problem::new(404, "WB0506", "No picture of this chapter", "every frame tried was of one colour")
+}
+
+/// The seconds a chapter's picture is tried at, the first that shows something being kept: a little after the chapter
+/// begins, then further on, never past the end of what plays.
+pub fn still_times(at: f64, duration: f64) -> Vec<f64> {
+    let last = if duration > 1.0 { duration - 0.5 } else { f64::MAX };
+    let mut times: Vec<f64> = [4.0, 12.0, 30.0].iter().map(|later| (at + later).min(last).max(0.0)).collect();
+    times.dedup();
+    times
+}
+
+/// Whether nearly every dot of this JPEG is the same colour: black, white or a fade between scenes. What can't be read
+/// is taken as a picture.
+pub fn one_colour(jpeg: &[u8]) -> bool {
+    let options = zune_jpeg::zune_core::options::DecoderOptions::default().set_max_width(4096).set_max_height(4096);
+    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(zune_jpeg::zune_core::bytestream::ZCursor::new(jpeg), options);
+    let Ok(dots) = decoder.decode() else { return false };
+    let parts = decoder.output_colorspace().map_or(3, |c| c.num_components());
+    same_nearly(&dots, parts)
+}
+
+/// Whether at most one dot in a hundred is far from the average colour.
+pub fn same_nearly(dots: &[u8], parts: usize) -> bool {
+    if parts == 0 || dots.len() < parts {
+        return false;
+    }
+    let count = dots.len() / parts;
+    let mut mean = vec![0u64; parts];
+    for dot in dots.chunks_exact(parts) {
+        for (m, v) in mean.iter_mut().zip(dot) {
+            *m += u64::from(*v);
+        }
+    }
+    let far =
+        dots.chunks_exact(parts).filter(|dot| dot.iter().zip(&mean).any(|(v, m)| u64::from(*v).abs_diff(m / count as u64) > 16)).count();
+    far <= count / 100
+}
+
 /// Where a picture is kept in the data folder: the same picture is the same file (a media's token names its
 /// playlist, angle and audio, and the second says which chapter), so a chapter's picture is made once.
 pub fn still_name(item: &str, media: &witty_disc_session::Media, at: f64) -> String {
     let clean = |s: &str| s.replace(['/', '\\', ':', '.'], "_");
-    format!("thumbs/{}/{}-{}.jpg", clean(item), clean(&media.token), (at * 1000.0) as i64)
+    format!("thumbs/{}/{}-{}-v2.jpg", clean(item), clean(&media.token), (at * 1000.0) as i64)
 }
 
 /// The body as the SDK's typed request: a field the host's schema doesn't have is caught here, not by
@@ -667,15 +707,30 @@ impl witty_disc_routes::Streamer for HostStream {
             if let Ok(b) = tokio::fs::read(&path).await {
                 return Ok(b);
             }
-            let mut ask = typed(still_body(item, media, at, &name))?;
-            let mut made = cx.host().transcode(&ask).await;
-            if ask.hdr.is_some() && made.as_ref().is_err_and(|p| p.code == "WM4061") {
-                // A host that can't map the range makes the picture as it is.
-                ask.hdr = None;
-                made = cx.host().transcode(&ask).await;
+            // A chapter often begins on black or on a cut, so the picture is taken a little after; a frame of one
+            // colour is not kept, and a few later ones are tried before there is no picture at all.
+            let nothing = path.with_extension("none");
+            if tokio::fs::try_exists(&nothing).await.unwrap_or(false) {
+                return Err(no_picture());
             }
-            made?;
-            tokio::fs::read(&path).await.map_err(|e| Problem::new(502, "WB0504", "The picture wasn't made", e.to_string()))
+            for when in still_times(at, media.duration) {
+                let mut ask = typed(still_body(item, media, when, &name))?;
+                let mut made = cx.host().transcode(&ask).await;
+                if ask.hdr.is_some() && made.as_ref().is_err_and(|p| p.code == "WM4061") {
+                    // A host that can't map the range makes the picture as it is.
+                    ask.hdr = None;
+                    made = cx.host().transcode(&ask).await;
+                }
+                made?;
+                let picture =
+                    tokio::fs::read(&path).await.map_err(|e| Problem::new(502, "WB0504", "The picture wasn't made", e.to_string()))?;
+                if !one_colour(&picture) {
+                    return Ok(picture);
+                }
+                let _ = tokio::fs::remove_file(&path).await;
+            }
+            let _ = tokio::fs::write(&nothing, b"").await;
+            Err(no_picture())
         })
     }
 }

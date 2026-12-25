@@ -4,4 +4,4 @@ release, from https://adoptium.net
 
 OpenJDK: GNU General Public License, version 2, with the Classpath Exception. The licence, the exception and the
 notices of the libraries in it are in legal/.
-IBM Plex Sans, in the Linux runtime only: SIL Open Font License 1.1, in legal/fonts/.
+IBM Plex Sans, in the Linux and macOS runtimes: SIL Open Font License 1.1, in legal/fonts/.
