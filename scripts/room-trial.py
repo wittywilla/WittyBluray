@@ -165,7 +165,8 @@ def package(a, work, name, feature, jdk=None):
     copy = work / f"src-{name}"
     copy.mkdir()
     tar = subprocess.Popen(["git", "-C", str(ROOT), "archive", a.commit], stdout=subprocess.PIPE)
-    subprocess.run(["tar", "-x", "-C", str(copy)], stdin=tar.stdout, check=True)
+    # -m: every file is new, so nothing of a build before this one counts as this one's.
+    subprocess.run(["tar", "-x", "-m", "-C", str(copy)], stdin=tar.stdout, check=True)
     toml = copy / "crates/wittybluray/Cargo.toml"
     text = toml.read_text()
     assert text.count("[features]\n") == 1
