@@ -69,6 +69,13 @@ public final class Main {
                 private final StringBuilder b = new StringBuilder("log ");
                 public void write(int c) { if (c != '\n') b.append((char) c); else { out.println(b); b.setLength(4); } }
             }, true, "US-ASCII");
+            // The run that proves a system puts the arguments there before Java starts.
+            File args = new File(a[1], "args.txt");
+            String mode = args.isFile() ? Files.readAllLines(args.toPath()).get(13) : "";
+            if (mode.equals("spin") || mode.equals("threads") || mode.equals("busy")) {
+                uses(mode);
+                return;
+            }
             Usage.start(new Usage.To() { public void send(String line) { out.println(line); }});
         }
         out.println("ready");
@@ -83,6 +90,45 @@ public final class Main {
         if (!open) away();
         out.println("gpr 199 1");
         while (in.readLine() != null) { }
+    }
+
+    /**
+     * Uses more than it may ("busy": what it may, for as long as it is let), and says that it uses next to nothing, as a
+     * program that had got the better of Java would. Only whoever looks from outside the room can end it for that.
+     */
+    private static void uses(String mode) throws Exception {
+        out.println("usage 1000000 10 5");
+        out.println("ready");
+        Thread says = new Thread(new Runnable() { public void run() {
+            for (;;) {
+                out.println("usage 1000000 10 5");
+                try {
+                    Thread.sleep(1000);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+        }});
+        says.setPriority(Thread.MAX_PRIORITY);
+        says.start();
+        out.println("gpr 199 1");
+        for (int i = 0; !mode.equals("threads") && i < (mode.equals("spin") ? 64 : 1); i++) {
+            new Thread(new Runnable() { public void run() { for (;;) { } }}).start();
+        }
+        while (mode.equals("threads")) {
+            try {
+                new Thread(new Runnable() { public void run() {
+                    try {
+                        Thread.sleep(3600000);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }}).start();
+            } catch (OutOfMemoryError e) { // The system gives no more: it holds on to those it has.
+                Thread.sleep(10);
+            }
+        }
+        while (System.in.read() >= 0) { }
     }
 
     /** What every program can do on this computer. */

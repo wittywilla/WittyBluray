@@ -40,6 +40,8 @@ fn over(e: RoomEnded) -> RoomOver {
         (RoomEndedWhy::Stopped | RoomEndedWhy::Module, _) => (true, "it was stopped".to_owned()),
         (RoomEndedWhy::Memory, _) => (false, "it used too much memory".to_owned()),
         (RoomEndedWhy::Time, _) => (false, "it ran too long".to_owned()),
+        (RoomEndedWhy::Processor, _) => (false, "it kept the processor too busy".to_owned()),
+        (RoomEndedWhy::Threads, _) => (false, "it started too many threads".to_owned()),
         _ => (false, "it crashed".to_owned()),
     };
     RoomOver { ok, text, log: e.log }
@@ -193,13 +195,29 @@ mod tests {
         assert_eq!(s, want);
     }
 
+    /// Only the server can look at what a room uses, so the manifest has it hold a disc's Java to what the engine's own
+    /// watch allows elsewhere. A server that knows no such limits doesn't take this manifest.
+    #[test]
+    fn the_server_holds_its_processor_time_and_threads() {
+        let m = witty_manifest::parse(include_str!("../../../witty.json")).unwrap();
+        let (room, most) = (&m.rooms[ROOM], witty_bluray::bdj::Limits::default());
+        assert!(room.threads.is_some_and(|t| (1..=most.threads).contains(&(t as usize))), "{:?}", room.threads);
+        assert!(room.cpu.is_some_and(|c| c > 0.0 && c <= 1.8), "{:?}", room.cpu);
+        assert!(most.cores <= 1.8);
+    }
+
     #[test]
     fn an_end_is_said_in_words() {
         let e = |why, code| over(RoomEnded { why, code, ..Default::default() });
         assert!(e(RoomEndedWhy::Ended, Some(0)).ok && e(RoomEndedWhy::Stopped, None).ok);
-        for bad in
-            [e(RoomEndedWhy::Ended, Some(3)), e(RoomEndedWhy::Memory, None), e(RoomEndedWhy::Time, None), e(RoomEndedWhy::Crashed, None)]
-        {
+        for bad in [
+            e(RoomEndedWhy::Ended, Some(3)),
+            e(RoomEndedWhy::Memory, None),
+            e(RoomEndedWhy::Time, None),
+            e(RoomEndedWhy::Processor, None),
+            e(RoomEndedWhy::Threads, None),
+            e(RoomEndedWhy::Crashed, None),
+        ] {
             assert!(!bad.ok && !bad.text.is_empty(), "{bad:?}");
         }
     }
