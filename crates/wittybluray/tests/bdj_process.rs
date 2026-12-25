@@ -38,9 +38,9 @@ fn java() -> Option<String> {
     }
 }
 
-/// Whether Java may run on this computer at all; where not, there is nothing of these to try.
+/// Whether the module may have Java started on this computer at all; where not, there is nothing of these to try.
 fn may_run() -> bool {
-    let on = witty_bluray::bdj::here().on;
+    let on = witty_bluray::bdj::here_in_room().on;
     if !on {
         eprintln!("not run: Java never starts on this computer");
     }
@@ -54,20 +54,27 @@ async fn start(settings: Value) -> WittyHost {
 }
 
 async fn start_with(settings: Value, more: impl FnOnce(Options) -> Options) -> WittyHost {
-    start_program(env!("CARGO_BIN_EXE_wittybluray").to_owned(), settings, more).await
+    start_program(&root(), env!("CARGO_BIN_EXE_wittybluray").to_owned(), settings, more).await
 }
 
-/// The module's program in a package of its own with this Java in it, where the module looks for its Java
-/// (`bundled/<platform>/java` beside `bin/<platform>`): no setting names one.
+/// The module as a package of its own in `dir`, with this Java in it, where the module looks for its Java and the host
+/// for the room's program (`bundled/<platform>/java` beside `bin/<platform>`): no setting names one.
 fn packaged(dir: &Path, java: &str) -> String {
+    let manifest = witty_manifest::check(&root(), None).manifest.expect("witty.json");
+    for f in witty_manifest::packed(&root(), &manifest) {
+        let to = dir.join(&f);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::copy(root().join(&f), to).unwrap();
+    }
+    let platform = witty_hostkit::process::platform();
     let exe = Path::new(env!("CARGO_BIN_EXE_wittybluray"));
-    let bin = dir.join("bin/test");
+    let bin = dir.join("bin").join(&platform);
     std::fs::create_dir_all(&bin).unwrap();
     let program = bin.join(exe.file_name().unwrap());
     std::fs::copy(exe, &program).unwrap();
     // `java` may be a link into the runtime's own folder.
     let java = std::fs::canonicalize(java).unwrap();
-    let home = dir.join("bundled/test/java");
+    let home = dir.join("bundled").join(&platform).join("java");
     copy_all(java.parent().and_then(Path::parent).expect("the runtime's folder"), &home);
     // A whole Java is made to look like the package's own (scripts/java-runtime.sh), or it isn't started.
     for f in ["lib/jrt-fs.jar", "lib/security/cacerts", "conf/net.properties"] {
@@ -93,7 +100,7 @@ fn copy_all(from: &Path, to: &Path) {
     }
 }
 
-async fn start_program(exe: String, settings: Value, more: impl FnOnce(Options) -> Options) -> WittyHost {
+async fn start_program(dir: &Path, exe: String, settings: Value, more: impl FnOnce(Options) -> Options) -> WittyHost {
     let c = witty_manifest::check(&root(), None);
     assert!(c.found.is_empty(), "{}", c.found.iter().map(ToString::to_string).collect::<String>());
     let commands = BTreeMap::from([
@@ -103,8 +110,7 @@ async fn start_program(exe: String, settings: Value, more: impl FnOnce(Options) 
     ]);
     let jar = std::fs::read(root().join("bdj/testdata/00000.jar")).expect("the test application");
     let files: Vec<(String, Vec<u8>)> = synth::bdj_disc_files(jar, synth::bdjo("t.TestXlet", &["hello world"])).into_iter().collect();
-    let o =
-        Options::new(&root(), c.manifest.unwrap(), c.routes, commands).item_files("bd-java-1", "films", "bluray-folder", "A disc", files);
+    let o = Options::new(dir, c.manifest.unwrap(), c.routes, commands).item_files("bd-java-1", "films", "bluray-folder", "A disc", files);
     let h = WittyHost::start(more(o)).unwrap();
     let values: BTreeMap<String, Value> = serde_json::from_value(settings).unwrap();
     h.client(None).put_settings(&witty::host::SettingsPut { values }).await.unwrap();
@@ -167,19 +173,17 @@ async fn the_java_status_is_asked_of_the_bdj_process() {
     if !may_run() {
         return;
     }
-    let os = match std::env::consts::OS {
-        "macos" => "macos",
-        "windows" => "windows",
-        _ => "linux",
+    let package = tempfile::tempdir().unwrap();
+    let j = java();
+    let h = match &j {
+        Some(j) => start_program(package.path(), packaged(package.path(), j), json!({"bdj": "auto"}), |o| o).await,
+        None => start(json!({"bdj": "auto"})).await,
     };
-    let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
-    let java = root().join(format!("bundled/{os}-{arch}/java/bin/java{}", std::env::consts::EXE_SUFFIX));
-    let h = start(json!({"bdj": "auto"})).await;
     assert_eq!(h.processes()["bdj"].state(), State::Stopped);
     let st = json_of(&h, &admin(), "GET", "/bdj/status", None).await;
     assert_eq!(st["enabled"], true, "{st}");
     let error = st["error"].as_str().unwrap_or_default();
-    if java.is_file() {
+    if j.is_some() {
         assert!(error.is_empty() && !st["version"].as_str().unwrap_or_default().is_empty(), "{st}");
     } else {
         assert!(!error.is_empty(), "{st}");
@@ -194,15 +198,15 @@ async fn the_java_status_is_asked_of_the_bdj_process() {
     h.stop().await;
 }
 
-/// An administrator who didn't grant `programs` never has `bdj` started: the status and a session say
+/// An administrator who didn't grant `rooms.run` never has `bdj` started: the status and a session say
 /// Java menus aren't allowed, in words, and the disc plays without them.
 #[tokio::test(flavor = "multi_thread")]
-async fn without_the_programs_permission_java_menus_are_said_not_to_be_allowed() {
+async fn without_the_permission_for_rooms_java_menus_are_said_not_to_be_allowed() {
     if !may_run() {
         return;
     }
     let h = start_with(json!({"bdj": "auto"}), |mut o| {
-        o.refuse = vec!["programs".into()];
+        o.refuse = vec!["rooms.run".into()];
         o
     })
     .await;
@@ -239,7 +243,7 @@ async fn the_main_process_goes_on_when_bdj_dies() {
     }
     let Some(j) = java() else { return };
     let package = tempfile::tempdir().unwrap();
-    let h = start_program(packaged(package.path(), &j), json!({"bdj": "auto"}), |o| o).await;
+    let h = start_program(package.path(), packaged(package.path(), &j), json!({"bdj": "auto"}), |o| o).await;
     let who = admin();
     let (sid, p) = open(&h, &who).await;
     assert!(p["bdj"].is_object(), "Java runs: {p}");

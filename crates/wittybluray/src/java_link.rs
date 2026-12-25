@@ -7,16 +7,17 @@
 //!
 //! The main process reaches `bdj` over a socket the host relays between them (the route `bdjLink`):
 //! [`SocketLink`] is that socket as the engine's [`LinkOpener`], for its `RemoteJava`, and [`run_bdj`]
-//! is the `bdj` process, which answers each socket with the engine's `serve_link`. The host starts
+//! is the `bdj` process, which answers each socket with the engine's `serve_link_in_rooms`. The host starts
 //! `bdj` when a socket is opened, keeps it while one is, and stops it when it has been idle a while.
-//! `bdj` alone has the `programs` permission; the main process can't start Java at all.
+//! `bdj` alone has the `rooms.run` permission, and has the server start Java in a room ([`crate::rooms`]); neither process
+//! can start a program itself.
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use witty::{Cx, HostClient, HostSockets, Message, Problem, Socket};
-use witty_bluray::bdj::{LinkMsg, LinkOpener, LinkOut, serve_link};
+use witty_bluray::bdj::{LinkMsg, LinkOpener, LinkOut, serve_link_in_rooms};
 
 /// The route both processes speak over.
 pub const LINK_OPERATION: &str = "bdjLink";
@@ -31,6 +32,7 @@ static HOST: OnceLock<(HostClient, tokio::runtime::Handle)> = OnceLock::new();
 
 /// Keeps the main process's client of the host for [`SocketLink`] and the libbluray link. Called once, as the process starts.
 pub fn remember_host(cx: &Cx) {
+    witty_bluray::bdj::java_runs_in_rooms();
     let _ = HOST.set((cx.host_as_module().clone(), tokio::runtime::Handle::current()));
     let _ = RUNTIME_THREAD.set(std::thread::current().id());
 }
@@ -98,7 +100,7 @@ async fn carry(mut s: Socket, mut out: tokio::sync::mpsc::UnboundedReceiver<Out>
     let _ = inbox.send(LinkMsg::Closed(why));
 }
 
-/// What a link that couldn't be opened says. Without the `programs` permission the host never starts
+/// What a link that couldn't be opened says. Without the `rooms.run` permission the host never starts
 /// `bdj` and refuses the link (403 WM2003): that is an administrator's choice, said as one.
 pub fn refused_or(p: &Problem) -> String {
     if p.status == 403 && p.code == "WM2003" { REFUSED.to_string() } else { format!("the Java process couldn't be reached: {p}") }
@@ -152,31 +154,13 @@ impl LinkOpener for SocketLink {
     }
 }
 
-/// The package's Java runtime, as `witty.json`'s `programs` names it (the host's names have no `.exe`).
-pub const BUNDLED_JAVA: &str = "java/bin/java";
-
-/// The `bdj` process: answers each link with Java on the session's program files.
+/// The `bdj` process: answers each link with Java on the session's program files, in a room of the server's.
 pub async fn run_bdj() -> std::process::ExitCode {
-    witty::Module::new()
-        .start(|cx| async move {
-            // The host says where the package's Java is. When it doesn't, the engine looks in the package itself.
-            match cx.host_as_module().list_tools().await {
-                Ok(t) => {
-                    if let Some(j) = t.tools.into_iter().find(|t| t.name == BUNDLED_JAVA) {
-                        witty_bluray::bdj::set_bundled_java(j.path.into());
-                    }
-                }
-                Err(p) => eprintln!("wittybluray: the host didn't say where the package's Java is: {p}"),
-            }
-            Ok(())
-        })
-        .socket(LINK_OPERATION, answer)
-        .run()
-        .await
+    witty::Module::new().event(witty::events::ROOM_ENDED, crate::rooms::ended).socket(LINK_OPERATION, answer).run().await
 }
 
 /// One link, on `bdj`'s side.
-async fn answer(_: Cx, s: Socket) -> Result<(), Problem> {
+async fn answer(cx: Cx, s: Socket) -> Result<(), Problem> {
     let data = witty::data().unwrap_or_default();
     let query: Vec<(String, String)> = QUERY.iter().filter_map(|k| s.query(k).map(|v| ((*k).to_string(), v.to_string()))).collect();
     let (tx, rx) = unbounded_channel::<Out>();
@@ -184,9 +168,11 @@ async fn answer(_: Cx, s: Socket) -> Result<(), Problem> {
     // Java's side on a thread of its own: starting Java waits for it, and what Java does arrives on
     // the engine's threads.
     let (in_tx, in_rx) = std::sync::mpsc::channel::<LinkMsg>();
+    let rooms = Arc::new(crate::rooms::Rooms { host: cx.host_as_module().clone(), rt: tokio::runtime::Handle::current() });
     std::thread::spawn(move || {
-        // Always the package's own Java: nothing that comes over the link or from a setting names a program.
-        let server = serve_link(&data, None, &query, out);
+        // Always the package's own Java, and always in a room: nothing that comes over the link or from a setting names a
+        // program, and there is no other way to start it.
+        let server = serve_link_in_rooms(&data, rooms, None, &query, out);
         while let Ok(m) = in_rx.recv() {
             let last = matches!(m, LinkMsg::Closed(_));
             server.hear(m);

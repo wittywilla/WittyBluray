@@ -237,7 +237,7 @@ fn application() {
             assert_eq!(s.gpr.get(k).map(String::as_str), Some("1"), "{name}: result {:?}", s.gpr.get(k));
         }
     }
-    let score = std::fs::read(work_dir.join("store/score.txt"));
+    let score = std::fs::read(work_dir.join("own/store/score.txt"));
     assert!(score.as_ref().is_ok_and(|b| b.len() == 3), "stored file: {score:?}");
     assert!(!work_dir.join("vfs/BDMV/evil.txt").exists(), "the application wrote to the disc's files");
     // It drew a red box.
@@ -446,7 +446,7 @@ fn storage_belongs_to_the_disc() {
         let h = Host::start(&d.disc, o).unwrap();
         h.start_title(0xffff, &d.disc.bdj_object("00000").unwrap());
         assert!(wait_for(Duration::from_secs(20), || seen.lock().unwrap().gpr.contains_key("106")), "the disc's program didn't run");
-        assert!(work.join("store/score.txt").exists(), "the disc's file is in its session's folder");
+        assert!(work.join("own/store/score.txt").exists(), "the disc's file is in its session's folder");
         if end_well {
             h.close();
         } else {

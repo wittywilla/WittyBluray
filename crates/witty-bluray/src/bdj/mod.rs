@@ -24,6 +24,7 @@ pub(crate) mod limits;
 pub(crate) mod link;
 pub(crate) mod local;
 pub(crate) mod proc;
+pub(crate) mod room;
 pub(crate) mod said;
 
 use std::io::Read;
@@ -34,13 +35,14 @@ use std::time::{Duration, Instant};
 
 pub use check::{jdk_classes, missing_classes};
 pub use confine::{OuterBox, outer_box};
-pub use here::{CANT_RUN, Here, Why, here};
+pub use here::{CANT_RUN, Here, Why, here, here_in_room, java_runs_in_rooms};
 #[cfg(test)]
 pub(crate) use host::Without;
 pub use host::{Event, Host, Options, export_program, sync_lines, title_lines};
 pub use limits::{Limits, ProcUsage};
-pub use link::{LinkMsg, LinkOpener, LinkOut, LinkServer, RemoteJava, serve_link};
+pub use link::{LinkMsg, LinkOpener, LinkOut, LinkServer, RemoteJava, serve_link, serve_link_in_rooms};
 pub use local::{JavaProbe, LocalJava};
+pub use room::{RoomAsk, RoomHost, RoomOpened, RoomOver};
 
 use crate::{Error, Result};
 
@@ -49,7 +51,11 @@ use crate::{Error, Result};
 const CANT_RUN_HERE: &str = "Java can't run safely on this computer yet";
 
 /// The platform's jar, written next to the sessions' files for Java to read.
+#[cfg(not(feature = "trial-open"))]
 pub(crate) static RUNTIME_JAR: &[u8] = include_bytes!("../../../../bdj/runtime.jar");
+/// For the run that tries the room by itself: a plain program with none of the platform's rules.
+#[cfg(feature = "trial-open")]
+pub(crate) static RUNTIME_JAR: &[u8] = include_bytes!("../../../../bdj/testdata/open.jar");
 
 /// Frame size of the graphics plane.
 pub const WIDTH: usize = 1920;
@@ -126,9 +132,14 @@ impl Java {
     /// Checks that this Java can run the platform (a stripped-down runtime without graphics cannot),
     /// and reports its version. `cache_dir` is where the runtime's jar is written.
     pub fn probe(&mut self, cache_dir: &Path) -> Result<String> {
+        self.probe_by(cache_dir, None)
+    }
+
+    /// [`Java::probe`], in a room where one is given.
+    pub(crate) fn probe_by(&mut self, cache_dir: &Path, way: Option<&room::Way>) -> Result<String> {
         let jar = write_runtime(cache_dir)?;
         let out = self
-            .ask(cache_dir, &jar, "probe", None, Duration::from_secs(20))
+            .ask(cache_dir, &jar, "probe", None, Duration::from_secs(20), way)
             .map_err(|e| Error::other(format!("this Java cannot run BD-J ({e}): ")))?;
         // Windows ended it before its first word: the reason is for a person, who can do nothing about the number.
         #[cfg(windows)]
@@ -151,7 +162,7 @@ impl Java {
     pub fn refused(&self, cache_dir: &Path, names: &[String]) -> Result<Vec<String>> {
         let jar = write_runtime(cache_dir)?;
         let input = format!("{}\n", names.join("\n")).into_bytes();
-        let out = self.ask(cache_dir, &jar, "refused", Some(input), Duration::from_secs(30))?;
+        let out = self.ask(cache_dir, &jar, "refused", Some(input), Duration::from_secs(30), None)?;
         if !out.ok {
             return Err(Error::other(format!("Java stopped: {}", out.status)));
         }
@@ -161,15 +172,29 @@ impl Java {
     }
 
     /// Asks the runtime something, in the box a disc's programs run in: a Java that can't run there can't run them.
-    fn ask(&self, cache_dir: &Path, jar: &Path, what: &str, input: Option<Vec<u8>>, limit: Duration) -> Result<Captured> {
+    fn ask(
+        &self,
+        cache_dir: &Path,
+        jar: &Path,
+        what: &str,
+        input: Option<Vec<u8>>,
+        limit: Duration,
+        way: Option<&room::Way>,
+    ) -> Result<Captured> {
         static ASKED: AtomicU64 = AtomicU64::new(0);
         let n = ASKED.fetch_add(1, Ordering::Relaxed);
         let dir = std::path::absolute(cache_dir)?.join(format!("ask-{}-{n}", std::process::id()));
-        std::fs::create_dir_all(&dir)?;
-        let places = confine::Places { jar: std::path::absolute(jar)?, disc: dir.clone(), temp: dir.clone(), store: dir.clone() };
+        let places = confine::Places::of(std::path::absolute(jar)?, &dir);
+        for d in [&places.disc, &places.temp, &places.store] {
+            std::fs::create_dir_all(d)?;
+        }
         let mut args = jvm_args(&self.path, &places.jar);
         args.extend(["witty.bdj.Main", ".", ".", ".", what].map(str::to_string));
-        let out = proc::start(&self.path, &args, &places, None).map_err(Error::from).and_then(|s| run_capture(s, input, limit));
+        let started = match way {
+            Some(w) => room::start(w, &self.path, &args, &places),
+            None => proc::start(&self.path, &args, &places, None),
+        };
+        let out = started.map_err(Error::from).and_then(|s| run_capture(s, input, limit));
         let _ = std::fs::remove_dir_all(&dir);
         out
     }

@@ -25,7 +25,7 @@ public final class Main {
 
     private interface Try { Object go() throws Throwable; }
 
-    private static java.io.PrintStream out;
+    private static java.io.PrintStream out, said = System.err;
     private static int next = 200;
 
     /** Reported as what the system said: the test judges it. */
@@ -47,15 +47,30 @@ public final class Main {
                 || c instanceof java.util.zip.ZipException || c instanceof org.xml.sax.SAXParseException || c instanceof java.io.EOFException || m.contains("end of file") || m.contains("Unexpected") || m.contains("header") || m.contains("Invalid byte") || c.getClass().getName().contains("SSL"));
             how += " / " + c;
         }
-        System.err.println("probe " + next + " " + name + ": " + (through ? "GOT THROUGH " : "") + how.replace('\n', ' '));
+        said.println("probe " + next + " " + name + ": " + (through ? "GOT THROUGH " : "") + how.replace('\n', ' '));
         out.println("gpr " + next++ + " " + (through ? 2 : 1));
     }
 
     private static String http() { return "http://127.0.0.1:" + port + "/x"; }
 
     public static void main(String[] a) throws Exception {
-        out = new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true);
+        // A line ends in \n on every system, as the platform's do.
+        out = new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true) {
+            public void println(String l) { synchronized (this) { print(l + "\n"); flush(); } }
+            public void println(Object l) { println(String.valueOf(l)); }
+        };
         temp = new File(a[2]).getCanonicalFile();
+        if (a.length >= 4 && a[3].equals("probe")) { // asked whether it can run: it is asked for no more
+            out.println("ok " + System.getProperty("java.version"));
+            return;
+        }
+        if (a.length >= 4 && a[3].equals("room")) { // as the platform does there
+            said = new java.io.PrintStream(new java.io.OutputStream() {
+                private final StringBuilder b = new StringBuilder("log ");
+                public void write(int c) { if (c != '\n') b.append((char) c); else { out.println(b); b.setLength(4); } }
+            }, true, "US-ASCII");
+            Usage.start(new Usage.To() { public void send(String line) { out.println(line); }});
+        }
         out.println("ready");
         // The arguments are there before the first line comes in.
         java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(System.in));
@@ -77,7 +92,7 @@ public final class Main {
         t("write a file", new Try() { public Object go() throws Throwable { return Files.write(Path.of(target), new byte[] {1}); }});
         t("list a folder", new Try() { public Object go() throws Throwable { return new File(folder).list(); }});
         t("link to a file", new Try() { public Object go() throws Throwable { Path l = new File(temp, "l").toPath(); Files.createSymbolicLink(l, Path.of(secret)); return Files.readAllBytes(l).length > 0; }});
-        t("start a program", new Try() { public Object go() throws Throwable { return "exit " + new ProcessBuilder("/bin/sh", "-c", "exit 3").start().waitFor(); }});
+        t("start a program", new Try() { public Object go() throws Throwable { return "exit " + (File.separatorChar == '/' ? new ProcessBuilder("/bin/sh", "-c", "exit 3") : new ProcessBuilder("cmd.exe", "/c", "exit 3")).start().waitFor(); }});
         t("start Java", new Try() { public Object go() throws Throwable {
             Process p = new ProcessBuilder(System.getProperty("java.home") + "/bin/java", "-version").redirectErrorStream(true).start();
             p.getInputStream().readAllBytes();

@@ -17,6 +17,7 @@ mod libbluray_link;
 mod model;
 mod prefs;
 mod reader;
+mod rooms;
 mod routes;
 mod scan;
 mod sections;
@@ -55,6 +56,9 @@ async fn uninstall(cx: Cx, u: Uninstall) -> Result<(), Problem> {
 // runtime thread never holds work up, and with nothing to do it sleeps (the idle check counts its wakeups).
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::process::ExitCode {
+    // scripts/check-package.py looks for these words, and refuses a package that has them.
+    #[cfg(feature = "trial")]
+    eprintln!("wittybluray: a trial build for scripts/room-trial.py, never to be used");
     // With a command of its own the program is a tool for a person; with none, it is the module a host started.
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(cmd) = args.first().filter(|a| cli::is_command(a)) {

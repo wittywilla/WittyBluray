@@ -10,10 +10,10 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, channel, s
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use super::confine::Places;
+use super::confine::{OWN, Places};
 use super::limits::{self, Limits, Watch};
 use super::{HEIGHT, Java, WIDTH, jvm_args, proc, write_runtime};
-use super::{keep, said};
+use super::{keep, room, said};
 use crate::bdjo::{BDJObject, safe_name};
 use crate::open::Disc;
 use crate::vm::Registers;
@@ -56,6 +56,8 @@ pub struct Options {
     /// Hears how the process ended, once it has. `stopped` means `close` asked it to go; otherwise
     /// it ended by itself, or sent something it shouldn't.
     pub on_exit: Option<OnExit>,
+    /// Has the server start Java in a room, in place of this program.
+    pub(crate) way: Option<room::Way>,
     /// One of the two walls taken away, for the tests that try the other by itself. No other build has this.
     #[cfg(test)]
     pub(crate) without: Without,
@@ -86,6 +88,7 @@ impl Options {
             log: None,
             limits: None,
             on_exit: None,
+            way: None,
             #[cfg(test)]
             without: Without::Nothing,
         }
@@ -104,6 +107,8 @@ struct Shared {
     #[cfg(windows)]
     never_ran: bool,
     done: bool,
+    /// What Java in a room last said it uses, and when.
+    uses: Option<(Instant, limits::ProcUsage)>,
 }
 
 enum Msg {
@@ -188,7 +193,8 @@ impl Host {
         if matches!(o.without, Without::Rules | Without::Both) {
             std::fs::copy(crate::tests::testdata("open.jar"), &jar)?;
         }
-        let (vfs, tmp, store) = (o.work_dir.join("vfs"), o.work_dir.join("tmp"), o.work_dir.join("store"));
+        let places = Places::of(jar, &o.work_dir);
+        let (vfs, tmp, store) = (places.disc.clone(), places.temp.clone(), places.store.clone());
         if !vfs.join("BDMV").is_dir() {
             return Err(Error::other("the disc's program files aren't there"));
         }
@@ -199,18 +205,35 @@ impl Host {
         {
             l(&format!("the disc's bookmarks weren't read: {e}"));
         }
-        let mut args = jvm_args(&o.java.path, &jar);
+        // The run that proves a system tells its disc where everything is: that run's files, links as they are.
+        #[cfg(all(feature = "trial", unix))]
+        for e in std::fs::read_dir(o.cache_dir.join("trial")).into_iter().flatten().flatten() {
+            match std::fs::read_link(e.path()) {
+                Ok(to) => std::os::unix::fs::symlink(to, store.join(e.file_name()))?,
+                Err(_) => std::fs::copy(e.path(), store.join(e.file_name())).map(drop)?,
+            }
+        }
+        let mut args = jvm_args(&o.java.path, &places.jar);
+        // No font of the computer's is in a room. On macOS the platform puts the runtime's own in their place.
+        if cfg!(target_os = "macos") && o.way.is_some() {
+            args.insert(1, "--add-exports=java.desktop/sun.font=ALL-UNNAMED".into());
+        }
         args.push(format!("-Djava.io.tmpdir={}", tmp.display()));
         args.extend(["witty.bdj.Main".to_string(), vfs.display().to_string(), store.display().to_string(), tmp.display().to_string()]);
+        if o.way.is_some() {
+            args.push(room::IN_ROOM.to_string());
+        }
         let limits = o.limits.unwrap_or_default();
         // A little above what the watch allows, so that the watch, which says why, is first.
         let most = (limits.memory > 0).then(|| limits.memory + limits.memory / 4);
-        let places = Places { jar, disc: vfs, temp: tmp, store };
         #[cfg(test)]
         let start = if matches!(o.without, Without::Box | Without::Both) { proc::start_without_box } else { proc::start };
         #[cfg(not(test))]
         let start = proc::start;
-        let proc::Started { process, stdin, stdout, stderr } = start(&o.java.path, &args, &places, most)?;
+        let proc::Started { process, stdin, stdout, stderr } = match &o.way {
+            Some(w) => room::start(w, &o.java.path, &args, &places)?,
+            None => start(&o.java.path, &args, &places, most)?,
+        };
         let pid = process.id();
         let (tx, rx) = sync_channel::<Msg>(8192);
         let (ktx, krx) = channel::<()>();
@@ -271,7 +294,7 @@ impl Host {
         }
     }
 
-    /// The process's id.
+    /// The process's id; 0 in a room.
     pub fn pid(&self) -> u32 {
         self.pid
     }
@@ -392,6 +415,9 @@ impl Host {
 
     /// The processor time and memory the process has now, for the diagnostic.
     pub fn usage(&self) -> Option<limits::ProcUsage> {
+        if self.i.o.way.is_some() {
+            return self.i.lock().uses.map(|(_, u)| u);
+        }
         limits::usage(self.pid)
     }
 }
@@ -483,6 +509,8 @@ fn reap(mut process: proc::Process, krx: Receiver<()>, i: &Arc<Inner>, work_dir:
     };
     drop(process);
     let stopped = i.closed.load(Ordering::SeqCst);
+    // Where it couldn't be seen to go, it may still write.
+    let gone = status.is_ok() || i.o.way.is_none();
     let err = match status {
         Ok(s) if s.ok => None,
         Ok(s) => Some(s.text),
@@ -501,8 +529,9 @@ fn reap(mut process: proc::Process, krx: Receiver<()>, i: &Arc<Inner>, work_dir:
     i.ended.store(true, Ordering::SeqCst);
     // The session is over once the process is; its files go after, before on_exit says so.
     if stopped
+        && gone
         && !i.turned_out.load(Ordering::SeqCst)
-        && let Err(e) = keep::keep(&work_dir.join("store"), kept)
+        && let Err(e) = keep::keep(&work_dir.join(OWN).join("store"), kept)
     {
         i.logf(&format!("the disc's bookmarks weren't kept: {e}"));
     }
@@ -608,6 +637,8 @@ fn read_loop(i: &Arc<Inner>, r: impl Read) {
     let mut window = Instant::now();
     let mut lines = 0usize;
     let mut ready = false;
+    let roomed = i.o.way.is_some();
+    let (mut second, mut printed) = (Instant::now(), 0usize);
     loop {
         let line = match read_line(&mut br, &mut buf) {
             Ok(Some(l)) => l,
@@ -627,17 +658,40 @@ fn read_loop(i: &Arc<Inner>, r: impl Read) {
         }
         let w: Vec<&str> = line.split(' ').collect();
         // Its first word is that it's ready, said once; a log line may come before.
-        if w[0] != "log" && (w[0] == "ready") == ready {
+        let early = w[0] == "log" || (roomed && w[0] == "usage");
+        if !early && (w[0] == "ready") == ready {
             i.logf("the runtime said something out of turn: it was ended");
             return;
         }
         match w[0] {
+            // Java in a room says what it uses, before its first word: this program can't look.
+            "usage" if roomed => {
+                let Some(u) = room::said_usage(&w[1..]) else {
+                    i.logf("the runtime sent something that is no message: it was ended");
+                    return;
+                };
+                i.lock().uses = Some((Instant::now(), u));
+            }
             "ready" if w.len() == 1 => {
+                if roomed && room::SAYS_USAGE && i.lock().uses.is_none() {
+                    i.logf("the runtime didn't say what it uses: it was ended");
+                    return;
+                }
                 ready = true;
                 i.lock().ready = true;
                 i.notify();
             }
             "log" => {
+                // In a room this is all it prints on; the platform holds a disc's printing back to the same pace.
+                if roomed {
+                    if second.elapsed() >= Duration::from_secs(1) {
+                        (second, printed) = (Instant::now(), 0);
+                    }
+                    printed += 1;
+                    if printed > LOG_LINES_PER_SECOND * 2 {
+                        continue;
+                    }
+                }
                 let said: String = line.strip_prefix("log ").unwrap_or("").chars().take(LOG_LINE_MAX).collect();
                 i.logf(&said);
             }
@@ -694,7 +748,7 @@ fn read_loop(i: &Arc<Inner>, r: impl Read) {
     }
 }
 
-/// Ends the process when it passes a limit.
+/// Ends the process when it passes a limit, or, in a room, no longer says what it uses.
 fn watch(i: &Arc<Inner>, pid: u32, l: Limits, stop: Receiver<()>) {
     if l.every.is_zero() {
         return;
@@ -706,10 +760,16 @@ fn watch(i: &Arc<Inner>, pid: u32, l: Limits, stop: Receiver<()>) {
             Err(RecvTimeoutError::Timeout) => {}
             _ => return,
         }
-        let Some(u) = limits::usage(pid) else { continue };
+        let u = match &i.o.way {
+            None => limits::usage(pid),
+            Some(_) => i.lock().uses.map(|(_, u)| u),
+        };
+        let silent = i.o.way.is_some() && room::SAYS_USAGE && i.lock().uses.is_none_or(|(at, _)| at.elapsed() > room::USAGE_WITHIN);
         // Its own file classes keep to less than this; what it wrote is counted from here too.
-        let full = l.disk > 0 && keep::over(&["store", "tmp"].map(|d| i.o.work_dir.join(d)), l.disk);
-        let why = w.check(&l, Instant::now(), u).or_else(|| full.then(|| "it filled its storage".to_string()));
+        let full = l.disk > 0 && keep::over(&[i.o.work_dir.join(OWN)], l.disk);
+        let why = u.and_then(|u| w.check(&l, Instant::now(), u));
+        let why = why.or_else(|| full.then(|| "it filled its storage".to_string()));
+        let why = why.or_else(|| silent.then(|| "it no longer says what it uses".to_string()));
         if let Some(why) = why {
             i.turned_out.store(true, Ordering::SeqCst);
             i.logf(&format!("ending the disc's Java process: {why}"));
@@ -729,10 +789,15 @@ mod tests {
 
     /// What is heard of a process that says this: its events, its log, and the pictures shown.
     fn heard(said: &[u8]) -> (Vec<Event>, Vec<String>, i64) {
+        heard_by(said, None)
+    }
+
+    fn heard_by(said: &[u8], way: Option<room::Way>) -> (Vec<Event>, Vec<String>, i64) {
         let (events, logs) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(Vec::new())));
         let nowhere = PathBuf::new;
         let java = Java { path: nowhere(), version: String::new() };
         let mut o = Options::new(java, nowhere(), nowhere(), nowhere());
+        o.way = way;
         let (e, l) = (events.clone(), logs.clone());
         o.on_event = Some(Box::new(move |x| e.lock().unwrap().push(x)));
         o.log = Some(Box::new(move |x| l.lock().unwrap().push(x.to_string())));
@@ -789,5 +854,40 @@ mod tests {
         long.extend(b"\nstop\n");
         assert!(heard(&long).0.is_empty());
         assert!(heard(b"ready\n\xff\xfe\nstop\n").0.is_empty());
+    }
+
+    /// What it uses is said in a room and nowhere else, and comes before its first word where the platform can say it.
+    #[test]
+    fn what_a_room_uses_is_said_first() {
+        #[derive(Debug)]
+        struct None_;
+        impl super::super::RoomHost for None_ {
+            fn support(&self) -> std::result::Result<(), String> {
+                Err("no rooms".into())
+            }
+            fn open(&self, _: &super::super::RoomAsk) -> std::io::Result<super::super::RoomOpened> {
+                Err(std::io::Error::other("no rooms"))
+            }
+            fn over(&self, _: &str) -> Option<super::super::RoomOver> {
+                None
+            }
+            fn stop(&self, _: &str) -> std::io::Result<bool> {
+                Ok(false)
+            }
+        }
+        let way = || Some(room::Way { host: Arc::new(None_), data: PathBuf::new() });
+        assert_eq!(heard_by(b"usage 1000 10 5\nready\nstop\nusage 1000 20 5\nstop\n", way()).0.len(), 2);
+        assert_eq!(heard_by(b"ready\nstop\n", way()).0.len(), usize::from(!room::SAYS_USAGE));
+        for bad in ["usage", "usage 1 2", "usage 1 2 x", "usage -1 2 3", "usage 0 0 0"] {
+            let (e, l, _) = heard_by(format!("usage 1000 10 5\nready\n{bad}\nstop\n").as_bytes(), way());
+            assert!(e.is_empty() && l.len() == 1, "{bad}: {e:?} {l:?}");
+        }
+        assert!(heard(b"ready\nusage 1000 10 5\nstop\n").0.is_empty());
+        // Printing in a flood costs only the printing.
+        let mut flood = b"usage 1000 10 5\nready\n".to_vec();
+        flood.extend(b"log x\n".repeat(400));
+        flood.extend(b"stop\n");
+        let (e, l, _) = heard_by(&flood, way());
+        assert!(e.len() == 1 && l.len() < 400, "{}", l.len());
     }
 }

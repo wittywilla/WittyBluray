@@ -30,7 +30,7 @@ fn run(j: Java, without: Without) -> (Tried, Doors) {
     let obj = td.disc.bdj_object("00000").unwrap();
     let (mut o, seen, _cache, _work) = recording(j, kept.path().to_path_buf(), None);
     o.without = without;
-    let store = o.work_dir.join("store");
+    let store = o.work_dir.join("own/store");
     let h = Host::start(&td.disc, o).unwrap();
     doors.tell(&store, without != Without::Both);
     h.start_title(0xffff, &obj);

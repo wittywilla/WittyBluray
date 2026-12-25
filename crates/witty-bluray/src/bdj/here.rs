@@ -5,6 +5,7 @@
 //! here. No setting, person or program goes before it; a setting can only turn Java menus off.
 
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::confine::{self, OuterBox, outer_box};
 
@@ -18,6 +19,12 @@ const PROVEN: bool = true;
 const PROVEN: bool = false;
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 const PROVEN: bool = false;
+
+/// The same for Java in a room of the server's (`room`): whether the hostile disc was held on this system, through a
+/// real server, in the room and by each wall alone (scripts/room-trial.py). The processor time and threads it uses have to
+/// be known here too, which only Linux tells.
+const PROVEN_IN_ROOM: bool = cfg!(target_os = "linux");
+const _: () = assert!(!PROVEN_IN_ROOM || super::room::SAYS_USAGE);
 
 /// The default for a disc's Java menus here, and why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +54,9 @@ pub enum Why {
 
 /// The default for this computer. Quick, and no Java starts: the system's box is tried once, and the answer kept.
 pub fn here() -> Here {
+    if ROOMS.load(Ordering::SeqCst) {
+        return here_in_room();
+    }
     static IS: OnceLock<Here> = OnceLock::new();
     *IS.get_or_init(|| decide(PROVEN && !confine::hosted(), outer_box))
 }
@@ -55,6 +65,26 @@ pub fn here() -> Here {
 /// how one gets proven; they need it whole all the same.
 pub(super) fn may_start() -> bool {
     decide((PROVEN || cfg!(test)) && !confine::hosted(), outer_box).on
+}
+
+/// Whether this program has its server start Java.
+static ROOMS: AtomicBool = AtomicBool::new(false);
+
+/// Says that this program never starts Java itself and has its server start it in a room: [`here`] then answers for that.
+pub fn java_runs_in_rooms() {
+    ROOMS.store(true, Ordering::SeqCst);
+}
+
+/// [`here`] for a program that has its server start Java, as the module does. Whether this computer can close a room is
+/// the server's to say, and is asked at each start: this says only whether it is asked at all.
+pub fn here_in_room() -> Here {
+    let on = may_start_in_room();
+    Here { on, why: if on { Why::Proven } else { Why::NotProvenHere } }
+}
+
+/// Asked where a room is asked for. A build for the run that proves a system (the feature `trial`) tries it before.
+pub(super) fn may_start_in_room() -> bool {
+    PROVEN_IN_ROOM || cfg!(feature = "trial")
 }
 
 fn decide(proven: bool, outer: impl FnOnce() -> OuterBox) -> Here {
