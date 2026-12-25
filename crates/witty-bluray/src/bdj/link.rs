@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Event, Host, Java, JavaProbe, Limits, LocalJava, Options, export_program, storage_key, sync_lines, title_lines};
+use super::{Event, Host, JavaProbe, Limits, LocalJava, Options, export_program, storage_key, sync_lines, title_lines};
 use crate::open::Disc;
 use crate::session::{JavaHost, JavaLauncher, JavaSink};
 use crate::vm::Registers;
@@ -409,10 +409,17 @@ pub struct LinkServer {
 }
 
 /// Answers a link from a session's process (see the module's documentation above). `data_dir` is the
-/// folder both processes share; `java` is the program to run, or a folder holding `bin`, and empty is the one that
-/// comes with this program; `limits` holds Java to [`Limits::default`] when `None`. A link opened
+/// folder both processes share; the Java is the one that comes with this program; `limits` holds Java to [`Limits::default`] when `None`. A link opened
 /// only to try Java is answered and closed here.
-pub fn serve_link(data_dir: &Path, java: &str, limits: Option<Limits>, query: &[(String, String)], out: Arc<dyn LinkOut>) -> LinkServer {
+pub fn serve_link(data_dir: &Path, limits: Option<Limits>, query: &[(String, String)], out: Arc<dyn LinkOut>) -> LinkServer {
+    let mut l = LocalJava::at(data_dir);
+    l.limits = limits;
+    serve(l, query, out)
+}
+
+/// [`serve_link`] with the Java and folder a test names.
+pub(crate) fn serve(l: LocalJava, query: &[(String, String)], out: Arc<dyn LinkOut>) -> LinkServer {
+    let data_dir = l.data_dir.as_path();
     let q = |k: &str| query.iter().find(|(n, _)| n == k).map_or("", |(_, v)| v.as_str());
     let fail = |error: String| {
         out.text(json(&Back::Failed { error }));
@@ -423,7 +430,6 @@ pub fn serve_link(data_dir: &Path, java: &str, limits: Option<Limits>, query: &[
         return fail("the Java process has no folder to write to".to_string());
     }
     if q("probe") == "1" {
-        let l = LocalJava { java: java.to_string(), data_dir: data_dir.to_path_buf(), limits: None };
         return match l.probe() {
             Ok(p) => {
                 out.text(json(&Back::Probe(p)));
@@ -437,13 +443,13 @@ pub fn serve_link(data_dir: &Path, java: &str, limits: Option<Limits>, query: &[
     if !session_ok(session) || !key_ok(key) {
         return fail("the link names no usable session".to_string());
     }
-    let java = match Java::find(java) {
+    let java = match l.java() {
         Ok(j) => j,
         Err(e) => return fail(e.to_string()),
     };
     let root = data_dir.join("bdj");
     let mut o = Options::new(java, root.clone(), sessions(data_dir).join(session), root.join("discs").join(key));
-    o.limits = limits;
+    o.limits = l.limits;
     let to = out.clone();
     o.on_event = Some(Box::new(move |e: Event| to.text(json(&Back::Event { kind: e.kind, args: e.args }))));
     let to = out.clone();

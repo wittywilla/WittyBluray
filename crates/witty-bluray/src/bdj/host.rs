@@ -159,7 +159,7 @@ impl Host {
         for p in [&tmp, &o.persist_dir] {
             std::fs::create_dir_all(p)?;
         }
-        let mut args = jvm_args(&jar);
+        let mut args = jvm_args(&o.java.path, &jar);
         args.push(format!("-Djava.io.tmpdir={}", tmp.display()));
         args.extend([
             "witty.bdj.Main".to_string(),

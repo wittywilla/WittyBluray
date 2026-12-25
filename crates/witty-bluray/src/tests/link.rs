@@ -13,7 +13,8 @@ use std::time::Duration;
 use witty_disc_session::{Action, Prefs, Session, Start};
 
 use super::bdj::{bdjo, disc_with, java_for_test, wait_for};
-use crate::bdj::{LinkMsg, LinkOpener, LinkOut, RemoteJava, serve_link};
+use crate::bdj::link::serve;
+use crate::bdj::{LinkMsg, LinkOpener, LinkOut, LocalJava, RemoteJava};
 use crate::session::open_session_with;
 use crate::synth::TempDir;
 
@@ -93,7 +94,7 @@ impl LinkOpener for Pair {
         self.sides.lock().unwrap().push((to.clone(), tx.clone()));
         let (data, java) = (self.data.clone(), self.java.clone());
         std::thread::spawn(move || {
-            let server = serve_link(&data, &java, None, &query, to);
+            let server = serve(LocalJava::at(&data).with_java(&java), &query, to);
             while let Ok(m) = rx.recv() {
                 if m == LinkMsg::Text("die".into()) {
                     return; // dropping it ends Java at once
@@ -141,7 +142,7 @@ fn a_link_cannot_name_the_java_to_run() {
     let data = TempDir::new();
     let q = |k: &str, v: &str| (k.to_string(), v.to_string());
     let out = Arc::new(Heard(Mutex::new(Vec::new())));
-    let link = serve_link(data.path(), "/its/own/java", None, &[q("probe", "1"), q("java", "/somebody/elses/java")], out.clone());
+    let link = serve(LocalJava::at(data.path()).with_java("/its/own/java"), &[q("probe", "1"), q("java", "/somebody/elses/java")], out.clone());
     assert!(link.done());
     let said = out.0.lock().unwrap().join(" ");
     assert!(said.contains("/its/own/java") && !said.contains("somebody"), "{said}");

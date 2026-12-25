@@ -34,8 +34,9 @@ pub struct JavaProbe {
 /// is given to write to.
 #[derive(Debug, Clone)]
 pub struct LocalJava {
-    /// The Java to run; empty is the one that comes with the program ([`super::bundled_java`]).
-    pub java: String,
+    /// The Java a test names. In what is shipped it is always [`Java::bundled`].
+    #[cfg(any(test, feature = "synth"))]
+    named: Option<String>,
     /// The folder this may write to.
     pub data_dir: PathBuf,
     /// What one process may use; `None` is [`Limits::default`].
@@ -46,15 +47,34 @@ impl LocalJava {
     /// The Java that comes with the program, with its files under `data_dir`. Working folders left by a run that did
     /// not end well are cleared.
     pub fn new(data_dir: impl Into<PathBuf>) -> Self {
-        let l = LocalJava { java: String::new(), data_dir: data_dir.into(), limits: None };
+        let l = Self::at(data_dir);
         let _ = std::fs::remove_dir_all(l.root().join("sessions"));
         l
     }
 
-    /// Uses this Java (a program, or a folder holding `bin`).
+    /// [`LocalJava::new`] with other sessions of this folder left as they are.
+    pub(crate) fn at(data_dir: impl Into<PathBuf>) -> Self {
+        LocalJava {
+            #[cfg(any(test, feature = "synth"))]
+            named: None,
+            data_dir: data_dir.into(),
+            limits: None,
+        }
+    }
+
+    /// Uses this Java (a program, or a folder holding `bin`). Only in test builds.
+    #[cfg(any(test, feature = "synth"))]
     pub fn with_java(mut self, path: &str) -> Self {
-        self.java = path.to_string();
+        self.named = Some(path.to_string());
         self
+    }
+
+    pub(crate) fn java(&self) -> crate::Result<Java> {
+        #[cfg(any(test, feature = "synth"))]
+        if let Some(j) = &self.named {
+            return Java::for_test(j);
+        }
+        Java::bundled()
     }
 
     fn root(&self) -> PathBuf {
@@ -63,14 +83,14 @@ impl LocalJava {
 
     /// Says which Java would be used, without running it.
     pub fn find(&self) -> crate::Result<JavaProbe> {
-        let j = Java::find(&self.java)?;
+        let j = self.java()?;
         Ok(JavaProbe { path: j.path.display().to_string(), ..JavaProbe::default() })
     }
 
     /// Runs the Java found to see that it can run a disc's programs. A Java that cannot is an answer,
     /// not an error.
     pub fn probe(&self) -> crate::Result<JavaProbe> {
-        let mut j = Java::find(&self.java)?;
+        let mut j = self.java()?;
         let path = j.path.display().to_string();
         Ok(match j.probe(&self.root()) {
             Ok(version) => JavaProbe { version, path, cant_run: String::new() },
@@ -87,7 +107,7 @@ impl JavaLauncher for LocalJava {
         if self.data_dir.as_os_str().is_empty() {
             return Err("no folder to write to was given, so a disc's Java programs can't run".to_string());
         }
-        let java = Java::find(&self.java).map_err(|e| e.to_string())?;
+        let java = self.java().map_err(|e| e.to_string())?;
         let root = self.root();
         let mut o = Options::new(java, root.clone(), root.join("sessions").join(session), root.join("discs").join(storage_key(disc)));
         o.limits = self.limits;

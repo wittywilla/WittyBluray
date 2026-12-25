@@ -3,9 +3,9 @@
 
 //! Runs a disc's BD-J applications. They are Java programs, so they need a Java runtime: a small one
 //! comes in the package (`scripts/java-runtime.sh`; see [`bundled_java`]), under OpenJDK's own licence, and
-//! is started as a separate program. Another Java (8 or newer) runs only when the program using this engine
-//! names it: the player and the command line can, the server's module never does. What is ours is the small platform (`runtime.jar`) that disc applications link against, drawing
-//! into an off-screen picture and talking to this side over a pipe.
+//! is started as a separate program. No other Java is ever started, whatever is installed. What is ours is the small
+//! platform (`runtime.jar`) that disc applications link against, drawing into an off-screen picture and talking to
+//! this side over a pipe.
 //!
 //! A disc is untrusted input, and here it is also code. The runtime loads a disc's classes through a
 //! default-deny list, with no network, processes, native code or reflection and file access only to
@@ -69,7 +69,7 @@ fn exe_name() -> &'static str {
 static BUNDLED: OnceLock<PathBuf> = OnceLock::new();
 
 /// Says where the Java runtime that comes with this program is (its `java`), for a program that isn't where a
-/// module's package has it. The first one said is kept.
+/// module's package has it. The first one said is kept, and only one `scripts/java-runtime.sh` made is used.
 pub fn set_bundled_java(program: PathBuf) {
     let _ = BUNDLED.set(program);
 }
@@ -77,7 +77,7 @@ pub fn set_bundled_java(program: PathBuf) {
 /// The Java runtime that comes with this program: the one it was told of, else the one in the module's
 /// package it runs from. `None` when neither is there, as in a build without one.
 pub fn bundled_java() -> Option<PathBuf> {
-    let told = BUNDLED.get().filter(|p| p.is_file()).cloned();
+    let told = BUNDLED.get().filter(|p| p.is_file() && is_ours(p)).cloned();
     told.or_else(|| packaged_java(&std::env::current_exe().ok()?))
 }
 
@@ -90,34 +90,33 @@ pub(crate) fn packaged_java(program: &Path) -> Option<PathBuf> {
         return None;
     }
     let java = bin.parent()?.join("bundled").join(platform.file_name()?).join("java").join("bin").join(exe_name());
-    java.is_file().then_some(java)
+    (java.is_file() && is_ours(&java)).then_some(java)
+}
+
+/// Whether a Java is one `scripts/java-runtime.sh` made, without the parts a menu never needs: it says so beside
+/// itself, and what every installed Java has isn't there.
+fn is_ours(java: &Path) -> bool {
+    let Some(home) = java.parent().and_then(Path::parent) else { return false };
+    let never = ["lib/jrt-fs.jar", "lib/security/cacerts", "conf/net.properties"];
+    home.join("runtime.txt").is_file() && !never.iter().any(|f| home.join(f).exists())
 }
 
 impl Java {
-    /// The Java to run: the one the caller names (`explicit`: a program, or a folder holding `bin`), else the
-    /// one that comes with this program ([`bundled_java`]). Nothing else on the machine is looked for or used.
-    /// The result is checked by [`Java::probe`].
-    pub fn find(explicit: &str) -> Result<Java> {
-        Self::choose(explicit, bundled_java())
+    /// The Java to run: the one that comes with this program ([`bundled_java`]), and no other. Nothing else on the
+    /// machine is looked for or used, and nobody can name one. The result is checked by [`Java::probe`].
+    pub fn bundled() -> Result<Java> {
+        let missing = "no Java found: the one that comes with this program is missing from this copy";
+        Ok(Java { path: bundled_java().ok_or_else(|| Error::other(missing))?, version: String::new() })
     }
 
-    /// [`Java::find`], with the runtime that comes with the program.
-    pub(crate) fn choose(explicit: &str, bundled: Option<PathBuf>) -> Result<Java> {
-        if explicit.is_empty() {
-            return match bundled {
-                Some(path) => Ok(Java { path, version: String::new() }),
-                None => Err(Error::other("no Java found: the one that comes with this program is missing from this copy")),
-            };
-        }
-        let mut path = PathBuf::from(explicit);
+    /// The Java a test names: a program, or a folder holding `bin`. Only in test builds.
+    #[cfg(any(test, feature = "synth"))]
+    pub fn for_test(named: &str) -> Result<Java> {
+        let mut path = PathBuf::from(named);
         if path.is_dir() {
             path = path.join("bin").join(exe_name());
         }
-        // A Java that was named and isn't there is said, never quietly swapped for another.
-        if path.is_file() {
-            return Ok(Java { path, version: String::new() });
-        }
-        Err(Error::other(format!("no Java found at {explicit}")))
+        if path.is_file() { Ok(Java { path, version: String::new() }) } else { Err(Error::other(format!("no Java found at {named}"))) }
     }
 
     /// Checks that this Java can run the platform (a stripped-down runtime without graphics cannot),
@@ -162,7 +161,7 @@ impl Java {
         let dir = std::path::absolute(cache_dir)?.join(format!("ask-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir)?;
         let places = confine::Places { jar: std::path::absolute(jar)?, disc: dir.clone(), temp: dir.clone(), store: dir.clone() };
-        let mut args = jvm_args(&places.jar);
+        let mut args = jvm_args(&self.path, &places.jar);
         args.extend(["witty.bdj.Main", ".", ".", ".", what].map(str::to_string));
         let out = proc::start(&self.path, &args, &places, None).map_err(Error::from).and_then(|s| run_capture(s, input, limit));
         let _ = std::fs::remove_dir_all(&dir);
@@ -183,7 +182,10 @@ pub(crate) fn write_runtime(dir: &Path) -> Result<PathBuf> {
 
 /// The runtime's options: the full JIT (menus respond as fast as the machine can), the serial collector (one
 /// disc's menus are one user's), memory limits a disc's menus fit in, and an exit, not a hang, past them.
-pub(crate) fn jvm_args(jar: &Path) -> Vec<String> {
+pub(crate) fn jvm_args(java: &Path, jar: &Path) -> Vec<String> {
+    // Its own fonts, where it has them: the system's aren't looked for.
+    let fonts = java.parent().and_then(Path::parent).map(|h| h.join("lib/fontconfig.properties")).filter(|f| f.is_file());
+    let fonts = fonts.map(|f| format!("-Dsun.awt.fontconfig={}", f.display()));
     [
         "-XX:+IgnoreUnrecognizedVMOptions",
         "-Xmx192m",
@@ -196,14 +198,24 @@ pub(crate) fn jvm_args(jar: &Path) -> Vec<String> {
         "-XX:CompressedClassSpaceSize=64m",
         "-XX:ReservedCodeCacheSize=32m",
         "-XX:-UsePerfData",
+        // Nobody attaches to it, and it loads no agent.
+        "-XX:+DisableAttachMechanism",
+        "-XX:-EnableDynamicAgentLoading",
+        // Who the viewer is, and where: it isn't told.
+        "-Duser.name=viewer",
+        "-Duser.home=/",
+        "-Duser.timezone=UTC",
+        "-Duser.language=en",
+        "-Duser.country=US",
         "-Djava.awt.headless=true",
         "-Dfile.encoding=UTF-8",
         "-Djavax.xml.accessExternalDTD=",
         "-Djavax.xml.accessExternalSchema=",
-        "-cp",
     ]
     .iter()
     .map(|s| s.to_string())
+    .chain(fonts)
+    .chain(["-cp".to_string()])
     .chain(std::iter::once(jar.to_string_lossy().into_owned()))
     .collect()
 }

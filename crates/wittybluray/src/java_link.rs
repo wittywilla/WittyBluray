@@ -186,7 +186,7 @@ async fn answer(_: Cx, s: Socket) -> Result<(), Problem> {
     let (in_tx, in_rx) = std::sync::mpsc::channel::<LinkMsg>();
     std::thread::spawn(move || {
         // Always the package's own Java: nothing that comes over the link or from a setting names a program.
-        let server = serve_link(&data, "", None, &query, out);
+        let server = serve_link(&data, None, &query, out);
         while let Ok(m) = in_rx.recv() {
             let last = matches!(m, LinkMsg::Closed(_));
             server.hear(m);

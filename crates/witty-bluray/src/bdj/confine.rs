@@ -8,7 +8,7 @@
 //! starts no program; and can't stop, read or debug another. [`outer_box`] says which of that this system has.
 //!
 //! - **Linux:** Landlock for files and programs, seccomp for sockets, other processes and the kernel's more exposed
-//!   calls, and, where unprivileged user namespaces are allowed, a network and an IPC namespace of its own as well.
+//!   calls, and, where unprivileged user namespaces are allowed, a network, an IPC and a name space of its own as well.
 //! - **macOS:** the system's own sandbox, with the profile `box.sb`.
 //! - **Windows:** an AppContainer without capabilities and a job that holds one process (`witty-sandbox`).
 //!
@@ -174,38 +174,25 @@ pub(crate) mod linux {
 
     static ALLOWED: OnceLock<bool> = OnceLock::new();
 
-    const FLAGS: libc::c_int = libc::CLONE_NEWUSER | libc::CLONE_NEWNET | libc::CLONE_NEWIPC;
+    const FLAGS: libc::c_int = libc::CLONE_NEWUSER | libc::CLONE_NEWNET | libc::CLONE_NEWIPC | libc::CLONE_NEWUTS;
 
     const NEWEST: ABI = ABI::V10;
     const READ: BitFlags<AccessFs> = make_bitflags!(AccessFs::{ ReadFile | ReadDir });
     const RUN: BitFlags<AccessFs> = make_bitflags!(AccessFs::{ ReadFile | Execute });
     const USE: BitFlags<AccessFs> = make_bitflags!(AccessFs::{ ReadFile | WriteFile });
 
-    /// What Java reads of the system: its libraries, fonts, time zones, who it runs as, and what the machine has.
-    /// Not `/etc` as a whole, where the server's own settings may be. `/proc` shows which programs run and how they
-    /// were started; their memory and environment are closed to a process under Landlock or in its own user namespace.
-    const SYSTEM: [&str; 21] = [
+    /// What Java reads of the system: its libraries, and how much memory and how many processors the machine has. Not
+    /// who runs it, what the machine is called, which programs run or where its settings are; its fonts and time zones
+    /// come with it.
+    const SYSTEM: [&str; 8] = [
         "/lib",
         "/lib64",
         "/usr/lib",
         "/usr/lib64",
-        "/usr/local/lib",
-        "/usr/share/fonts",
-        "/usr/share/fontconfig",
-        "/usr/share/locale",
-        "/usr/share/zoneinfo",
-        "/usr/local/share/fonts",
-        "/nix/store",
-        "/etc/fonts",
         "/etc/ld.so.cache",
-        "/etc/localtime",
-        "/etc/nsswitch.conf",
-        "/etc/passwd",
-        "/etc/os-release",
-        "/var/cache/fontconfig",
-        "/proc",
-        "/sys/fs/cgroup",
-        "/sys/devices/system",
+        "/proc/cpuinfo",
+        "/proc/meminfo",
+        "/proc/stat",
     ];
     const PLAIN: [&str; 4] = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom"];
 
@@ -259,7 +246,15 @@ pub(crate) mod linux {
         }
         put(&m.setgroups, b"deny")?;
         put(&m.uid_map, &m.uid_line)?;
-        put(&m.gid_map, &m.gid_line)
+        put(&m.gid_map, &m.gid_line)?;
+        // The machine's name isn't told either.
+        const NAMES: [&[u8]; 2] = [b"localhost", b"(none)"];
+        // SAFETY: system calls on constants, with their lengths.
+        let named = unsafe {
+            libc::syscall(libc::SYS_sethostname, NAMES[0].as_ptr(), NAMES[0].len()) == 0
+                && libc::syscall(libc::SYS_setdomainname, NAMES[1].as_ptr(), NAMES[1].len()) == 0
+        };
+        if named { Ok(()) } else { Err(std::io::Error::last_os_error()) }
     }
 
     /// Whether namespaces can be had. Something small is started in them once, since the settings that decide it
@@ -334,7 +329,6 @@ pub(crate) mod linux {
         let home = java_home(java);
         // A distribution's Java has links to its settings in /etc.
         let settings = ["conf", "conf/security", "lib", "lib/security", "lib/jvm.cfg"].map(|p| real(&home.join(p)));
-        let fonts = ["FONTCONFIG_PATH", "FONTCONFIG_FILE"].into_iter().filter_map(std::env::var_os).map(PathBuf::from);
         // A path that isn't there is left out: there is nothing to reach.
         Ruleset::default()
             .set_compatibility(if whole { CompatLevel::HardRequirement } else { CompatLevel::BestEffort })
@@ -347,7 +341,6 @@ pub(crate) mod linux {
             .add_rules(path_beneath_rules(SYSTEM, READ))?
             .add_rules(path_beneath_rules(PLAIN, USE))?
             .add_rules(path_beneath_rules(settings.iter().chain([&home, &places.jar, &places.disc]), READ))?
-            .add_rules(path_beneath_rules(fonts, READ))?
             .add_rules(path_beneath_rules([&places.temp, &places.store], write))?
             .add_rules(path_beneath_rules(loaders(), RUN))?
             .add_rules(path_beneath_rules([real(java)], RUN))
