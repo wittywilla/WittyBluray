@@ -208,8 +208,11 @@ class Trial:
         self.admin.post("/me/confirm", {"password": PASSWORD}, expect=(200, 204))
         m = self.admin.call("POST", "/modules/install?accept=publisher", wmod.read_bytes(), expect=(200, 201),
                             headers={"Content-Type": "application/octet-stream"}).json
-        self.admin.put("/modules/wittybluray", {"enabled": True, "grants": [x["capability"] for x in m["asks"]],
-                                                "version": m["version"]})
+        self.grants, self.version = [x["capability"] for x in m["asks"]], m["version"]
+        self.turn(True)
+
+    def turn(self, on):
+        self.admin.put("/modules/wittybluray", {"enabled": on, "grants": self.grants, "version": self.version})
 
     def data(self):
         """The module's data folder, once it is there."""
@@ -295,6 +298,30 @@ def calls(trial, disc, name):
         raise SystemExit(f"{name}: not as it should be:\n" + "\n".join(wrong or lines[-20:]))
 
 
+def leaves(trial, disc):
+    """Java goes when the module is turned off, and when the server stops, with nobody closing the disc first."""
+    jar = trial.data() / "bdj/wittybluray-bdj.jar"
+
+    def gone(what):
+        end = time.monotonic() + 15
+        while held(jar):
+            if time.monotonic() > end:
+                raise SystemExit(f"Java is left after {what}")
+            time.sleep(0.2)
+        print(f"menus: Java is gone after {what}")
+
+    for what in ("the module was turned off", "the server stopped"):
+        sid, _ = trial.open(what, disc)
+        assert sid and held(jar), f"Java doesn't run before {what}"
+        if "module" in what:
+            trial.turn(False)
+            gone(what)
+            trial.turn(True)
+        else:
+            trial.server.stop()
+            gone(what)
+
+
 def attempts(trial, doors, disc, least, name):
     """Opens the disc and lists what it tried; answers how many got out."""
     doors.tell(trial.data() / "bdj/trial", True)
@@ -356,6 +383,7 @@ def main():
                                        ("room-jdk", "trial-open", jdk, PLAIN)]:
         if a.only and name not in a.only:
             continue
+        sys.stdout.flush()
         wmod = work / f"{name}.wmod"
         if not (a.reuse and wmod.exists()):
             wmod = package(a, work, name, feature, java)
@@ -365,6 +393,7 @@ def main():
             bad += attempts(t, doors, disc.parent, least, name)
             if name == "both":
                 calls(t, menus.parent, "menus")
+                leaves(t, menus.parent)
         finally:
             t.server.stop()
     if bad:
