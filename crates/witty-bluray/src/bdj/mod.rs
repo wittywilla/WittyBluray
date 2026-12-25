@@ -17,6 +17,7 @@
 
 pub(crate) mod check;
 pub(crate) mod confine;
+mod handed;
 mod here;
 pub(crate) mod host;
 pub(crate) mod keep;
@@ -35,6 +36,11 @@ use std::time::{Duration, Instant};
 
 pub use check::{jdk_classes, missing_classes};
 pub use confine::{OuterBox, outer_box};
+#[cfg(all(unix, test))]
+pub(crate) use handed::start_with;
+pub use handed::{Over, Pipes, Starter};
+#[cfg(unix)]
+pub use handed::{Started, start_for};
 pub use here::{CANT_RUN, Here, Why, here, here_in_room, java_runs_in_rooms};
 #[cfg(test)]
 pub(crate) use host::Without;

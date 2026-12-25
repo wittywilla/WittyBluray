@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use super::bdj::{bdjo, disc_with, java_for_test, recording, wait_for};
 use super::doors::Doors;
-use crate::bdj::{Host, Java, Without};
+use crate::bdj::{Host, Java, Options, Without};
 use crate::synth::TempDir;
 
 /// The registers the hostile disc reports through (see java/testxlet/a and o).
@@ -23,13 +23,15 @@ const ATTACKS: usize = 133;
 type Tried = Vec<(String, bool)>;
 
 /// Runs the hostile disc, or the plain program in the platform's place, until it has tried everything.
-fn run(j: Java, without: Without) -> (Tried, Doors) {
+fn run(j: Java, without: Without, handed: bool) -> (Tried, Doors) {
     let kept = TempDir::new();
     let doors = Doors::new(kept.path());
     let td = disc_with("attack.jar", bdjo("a.AttackXlet", &["probes"])).expect("attack.jar: run bdj/java/build.sh");
     let obj = td.disc.bdj_object("00000").unwrap();
-    let (mut o, seen, _cache, _work) = recording(j, kept.path().to_path_buf(), None);
+    let (mut o, seen, _cache, _work) = recording(j.clone(), kept.path().to_path_buf(), None);
     o.without = without;
+    // Kept until the run ends.
+    let _data = handed.then(|| start_by_another(&mut o, j, without));
     let store = o.work_dir.join("own/store");
     let h = Host::start(&td.disc, o).unwrap();
     doors.tell(&store, without != Without::Both);
@@ -69,13 +71,95 @@ fn run(j: Java, without: Without) -> (Tried, Doors) {
     (tried, doors)
 }
 
+/// Java started by another program, as the player does it on macOS, is tried there beside the plain way.
+fn ways() -> &'static [bool] {
+    if cfg!(target_os = "macos") { &[false, true] } else { &[false] }
+}
+
+/// Has a starter outside the host start Java and hand over its pipes, with the same walls taken away. The folders are
+/// laid out as the player's: the disc's program under `bdj/sessions`, the platform where only the starter writes.
+#[cfg(unix)]
+fn start_by_another(o: &mut Options, java: Java, without: Without) -> TempDir {
+    start_by_another_under(o, java, without, None)
+}
+
+/// The same with the limits the starter holds Java to.
+#[cfg(unix)]
+pub(super) fn start_by_another_under(o: &mut Options, java: Java, without: Without, limits: Option<crate::bdj::Limits>) -> TempDir {
+    let data = TempDir::new();
+    o.work_dir = data.path().join("bdj/sessions/one");
+    let starter = TestStarter {
+        limits,
+        data: data.path().to_path_buf(),
+        runtime: data.path().join("runtime"),
+        java,
+        without,
+        running: Default::default(),
+    };
+    o.starter = Some(std::sync::Arc::new(starter));
+    data
+}
+
+#[cfg(not(unix))]
+fn start_by_another(_: &mut Options, _: Java, _: Without) -> TempDir {
+    TempDir::new()
+}
+
+#[cfg(unix)]
+#[derive(Debug)]
+pub(super) struct TestStarter {
+    limits: Option<crate::bdj::Limits>,
+    data: std::path::PathBuf,
+    runtime: std::path::PathBuf,
+    java: Java,
+    without: Without,
+    running: std::sync::Mutex<Option<crate::bdj::Started>>,
+}
+
+#[cfg(unix)]
+impl crate::bdj::Starter for TestStarter {
+    fn start(&self, session: &str) -> std::io::Result<crate::bdj::Pipes> {
+        let (without, java) = (self.without, &self.java);
+        let (started, pipes) = crate::bdj::start_with(java, &self.data, &self.runtime, session, self.limits, |program, args, places| {
+            if matches!(without, Without::Rules | Without::Both) {
+                std::fs::copy(crate::tests::testdata("open.jar"), &places.jar)?;
+            }
+            if matches!(without, Without::Box | Without::Both) {
+                let mut plain = std::process::Command::new(program);
+                crate::bdj::proc::ready(&mut plain, args, places);
+                return Ok(plain);
+            }
+            crate::bdj::proc::command(program, args, places)
+        })?;
+        *self.running.lock().unwrap() = Some(started);
+        Ok(pipes)
+    }
+    fn stop(&self, _: &str) {
+        if let Some(s) = self.running.lock().unwrap().as_ref() {
+            s.stop();
+        }
+    }
+    fn over(&self, _: &str) -> Option<crate::bdj::Over> {
+        self.running.lock().unwrap().as_ref().and_then(crate::bdj::Started::over)
+    }
+}
+
 fn out(tried: &Tried) -> Vec<&str> {
     tried.iter().filter(|(_, through)| *through).map(|(l, _)| l.as_str()).collect()
 }
 
 /// The hostile disc's own attempts, all of them made and none through.
 fn rules_hold(j: Java, without: Without) {
-    let (tried, doors) = run(j, without);
+    for &handed in ways() {
+        rules_hold_by(j.clone(), without, handed);
+    }
+}
+
+fn rules_hold_by(j: Java, without: Without, handed: bool) {
+    if handed {
+        eprintln!("Java started by another program:");
+    }
+    let (tried, doors) = run(j, without, handed);
     eprintln!("{} probes, {} got out", tried.len(), out(&tried).len());
     assert!(tried.len() >= ATTACKS, "only {} of the probes ran: run bdj/java/build.sh with a JDK", tried.len());
     assert!(out(&tried).is_empty(), "got out:\n{}", out(&tried).join("\n"));
@@ -141,20 +225,27 @@ fn the_box_holds_alone() {
     }
     for (j, whole) in javas() {
         // The package's Java lacks the parts most attempts need, box or no box; a whole one makes them all.
-        let (free, doors) = run(j.clone(), Without::Both);
+        let (free, doors) = run(j.clone(), Without::Both, false);
         let stuck: Vec<&str> = free.iter().filter(|(_, through)| !through).map(|(l, _)| l.as_str()).collect();
         let name = if whole { "a whole JDK" } else { "the named Java" };
         eprintln!("no walls, {name}: {} of {} attempts get through, {:?}", free.len() - stuck.len(), free.len(), doors.reached());
         assert!(!whole || stuck.is_empty(), "these fail without the box too:\n{}", stuck.join("\n"));
         let kinds = if cfg!(unix) { 5 } else { 4 };
         assert!(!whole || doors.reached().len() == kinds, "{:?}", doors.reached());
-        let (tried, doors) = run(j, Without::Rules);
-        eprintln!("the box alone, {name}: {} attempts, {} got out", tried.len(), out(&tried).len());
-        for (l, _) in &tried {
-            eprintln!("  {l}");
+        for &handed in ways() {
+            let (tried, doors) = run(j.clone(), Without::Rules, handed);
+            eprintln!(
+                "the box alone, {name}{}: {} attempts, {} got out",
+                if handed { ", started by another" } else { "" },
+                tried.len(),
+                out(&tried).len()
+            );
+            for (l, _) in &tried {
+                eprintln!("  {l}");
+            }
+            assert!(tried.len() > free.len(), "only {} attempts", tried.len());
+            assert!(out(&tried).is_empty(), "got out:\n{}", out(&tried).join("\n"));
+            doors.assert_untouched();
         }
-        assert!(tried.len() > free.len(), "only {} attempts", tried.len());
-        assert!(out(&tried).is_empty(), "got out:\n{}", out(&tried).join("\n"));
-        doors.assert_untouched();
     }
 }

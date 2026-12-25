@@ -5,6 +5,9 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 
 ## Unreleased
 
+- Where the program that reads a disc can't start Java itself (a player's boxed disc reader on macOS), another can
+  start it, in the same box, and hand over its pipes without reading them.
+
 - Fixed: scene pictures are no longer black. Each is taken a few seconds into its chapter, a frame of one colour is
   never kept, and pictures stored before are made again.
 
