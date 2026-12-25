@@ -6,9 +6,11 @@
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::time::Duration;
 
 use super::confine::{self, Places};
+use super::handed::Starter;
 
 /// Java's process, however it was started. Dropping it ends it.
 pub(crate) enum Process {
@@ -23,6 +25,8 @@ pub(crate) enum Process {
     },
     /// Started by the server, in a room (see `room`).
     Room(super::room::InRoom),
+    /// Started by a program outside this one's box (see `handed`).
+    Handed(Arc<dyn Starter>, String),
 }
 
 /// How a process ended.
@@ -90,7 +94,19 @@ pub(crate) fn start_without_box(java: &Path, args: &[String], places: &Places, _
     spawn(&mut Command::new(java), args, places)
 }
 
-fn spawn(cmd: &mut Command, args: &[String], places: &Places) -> io::Result<Started> {
+/// The command that starts Java in its box, piped, for a starter that hands the pipes on (see `handed`).
+#[cfg(unix)]
+pub(crate) fn command(java: &Path, args: &[String], places: &Places) -> io::Result<Command> {
+    if !super::here::may_start() {
+        return Err(io::Error::other(super::CANT_RUN));
+    }
+    let mut cmd = confine::sys::command(java, places)?;
+    ready(&mut cmd, args, places);
+    Ok(cmd)
+}
+
+/// Arguments, folder, environment and pipes: all a command for Java has besides its box.
+pub(crate) fn ready(cmd: &mut Command, args: &[String], places: &Places) {
     cmd.args(args).current_dir(&places.temp).env_clear().envs(minimal_env(&places.temp));
     #[cfg(unix)]
     {
@@ -99,6 +115,10 @@ fn spawn(cmd: &mut Command, args: &[String], places: &Places) -> io::Result<Star
     }
     hide(cmd);
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+}
+
+fn spawn(cmd: &mut Command, args: &[String], places: &Places) -> io::Result<Started> {
+    ready(cmd, args, places);
     // A program started while another's pipes can be inherited would get them too.
     #[cfg(windows)]
     let alone = witty_sandbox::starting();
@@ -120,7 +140,7 @@ impl Process {
             Process::Plain(c) => c.id(),
             #[cfg(windows)]
             Process::Boxed { program, .. } => program.pid(),
-            Process::Room(_) => 0,
+            Process::Room(_) | Process::Handed(..) => 0,
         }
     }
 
@@ -133,6 +153,7 @@ impl Process {
                 Ok(program.wait(Some(Duration::ZERO))?.map(|c| Ended { ok: c == 0, text: format!("exit code: {c}") }))
             }
             Process::Room(r) => r.try_wait(),
+            Process::Handed(s, session) => Ok(s.over(session).map(|o| Ended { ok: o.ok, text: o.text })),
         }
     }
 
@@ -149,6 +170,16 @@ impl Process {
                 code.map(|c| Ended { ok: c == 0, text: format!("exit code: {c}") }).ok_or_else(|| io::Error::other("it did not end"))
             }
             Process::Room(r) => r.end(),
+            Process::Handed(s, session) => {
+                let until = std::time::Instant::now() + Duration::from_secs(10);
+                while std::time::Instant::now() < until {
+                    if let Some(o) = s.over(session) {
+                        return Ok(Ended { ok: o.ok, text: o.text });
+                    }
+                    std::thread::sleep(LOOK);
+                }
+                Err(io::Error::other("it did not end"))
+            }
         }
     }
 
@@ -169,6 +200,7 @@ impl Process {
                 let _ = program.kill();
             }
             Process::Room(_) => {} // `end` asks for it
+            Process::Handed(s, session) => s.stop(session),
         }
     }
 }

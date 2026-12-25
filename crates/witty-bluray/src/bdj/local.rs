@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use super::handed::Starter;
 use super::keep;
 use super::link::one_start;
 use super::room::{RoomHost, Way};
@@ -45,6 +46,8 @@ pub struct LocalJava {
     pub limits: Option<Limits>,
     /// Has the server start Java in a room; `None` is a process of this program's own, in its own box.
     rooms: Option<Arc<dyn RoomHost>>,
+    /// Where this program may not start Java itself: who does.
+    pub starter: Option<Arc<dyn Starter>>,
 }
 
 impl LocalJava {
@@ -64,6 +67,7 @@ impl LocalJava {
             data_dir: data_dir.into(),
             limits: None,
             rooms: None,
+            starter: None,
         }
     }
 
@@ -132,6 +136,7 @@ impl JavaLauncher for LocalJava {
         let mut o = Options::new(java, root.clone(), root.join("sessions").join(session), root.join("kept"));
         o.limits = self.limits;
         o.way = self.way();
+        o.starter = self.starter.clone();
         let s = sink.clone();
         o.on_event = Some(Box::new(move |e: Event| s.event(e)));
         let s = sink.clone();

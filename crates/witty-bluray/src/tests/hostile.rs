@@ -146,3 +146,26 @@ fn hostile_init() {
     h.host.close();
     wait_end(&h.host, Duration::from_secs(10));
 }
+
+/// Where Java is started by another program, the starter holds it to the limits: it looks from outside, and the one
+/// that hears the disc only sees Java go.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_starters_java_is_held_to_its_limits() {
+    let cases = [
+        ("native", Limits { memory: 500 << 20, every: Duration::from_millis(100), ..Limits::none() }),
+        ("threads", Limits { threads: 300, every: Duration::from_millis(50), ..Limits::none() }),
+        ("spin", Limits { cores: 1.0, window: Duration::from_secs(3), every: Duration::from_millis(500), ..Limits::none() }),
+    ];
+    for (mode, limits) in cases {
+        let Some(j) = java_for_test() else { return };
+        let Some(td) = disc_with("attack.jar", bdjo("a.AttackXlet", &[mode])) else { return };
+        let obj = td.disc.bdj_object("00000").unwrap();
+        let persist = TempDir::new();
+        let (mut o, _seen, _cache, _work) = recording(j.clone(), persist.path().to_path_buf(), None);
+        let _data = super::attack::start_by_another_under(&mut o, j, crate::bdj::Without::Nothing, Some(limits));
+        let host = Host::start(&td.disc, o).unwrap();
+        host.start_title(0xffff, &obj);
+        wait_end(&host, Duration::from_secs(90));
+    }
+}
