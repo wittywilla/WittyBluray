@@ -18,6 +18,9 @@ public final class DiscLoader extends ClassLoader {
 
     DiscLoader(ClassLoader parent) { super(parent); }
 
+    /** What disc code is handed in this loader's place (witty.shim). */
+    public Object view;
+
     void addJar(File f) throws IOException {
         if (f.isDirectory()) dirs.add(f); else jars.add(new ZipFile(f));
     }

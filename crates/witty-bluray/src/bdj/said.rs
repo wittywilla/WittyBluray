@@ -75,7 +75,7 @@ pub(crate) fn version(s: &str) -> Option<&str> {
 /// a person or a file of this computer.
 pub(crate) fn may_go_in(line: &str) -> bool {
     let kind = line.split(' ').next().unwrap_or_default();
-    let known = ["psr", "gpr", "title", "app", "cache", "start", "stopapps", "key", "pointer", "time", "ended", "plinfo", "playfailed"];
+    let known = ["psr", "gpr", "title", "app", "cache", "start", "stopapps", "retitle", "keep", "key", "pointer", "time", "ended", "plinfo", "playfailed"];
     known.contains(&kind) && line.len() <= 1 << 20 && !line.contains(['\r', '\n'])
 }
 

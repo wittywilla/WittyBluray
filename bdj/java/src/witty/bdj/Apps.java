@@ -4,7 +4,6 @@ package witty.bdj;
 
 import java.io.File;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -28,20 +27,34 @@ public final class Apps {
         /** Over for good: its own threads can still set the state back while they run on. */
         public boolean ended() { return stopped || state == 4; }
         public ThreadGroup group;
+        DiscLoader loader;
+        /** Not bound to its title: listed again, it goes on. */
+        boolean keep;
     }
 
     public static final List<App> table = new ArrayList<App>();
-    public static DiscLoader loader;
-    private static final Map<String, Boolean> jarsAdded = new HashMap<String, Boolean>();
+    /** For what belongs to no application. */
+    private static DiscLoader none;
+    private static final List<String> cached = new ArrayList<String>();
+    /** What the title before had, until the new one's list is whole. */
+    private static final List<App> before = new ArrayList<App>();
     public static int title = 0xffff;
 
     static void init() {
-        loader = new DiscLoader(Apps.class.getClassLoader());
+        none = new DiscLoader(Apps.class.getClassLoader());
         Host.listen(new Host.Listener() {
             public void onMessage(String[] w) {
                 if (w[0].equals("app")) add(w);
-                else if (w[0].equals("cache")) addJar(w[1]);
-                else if (w[0].equals("start")) startAll();
+                else if (w[0].equals("cache")) {
+                    synchronized (table) { cached.add(w[1]); }
+                    addJar(none, w[1]);
+                }
+                else if (w[0].equals("keep")) keep((int) Long.parseLong(w[1]), Integer.parseInt(w[2]));
+                else if (w[0].equals("retitle")) retitle();
+                else if (w[0].equals("start")) {
+                    settle();
+                    startAll();
+                }
                 else if (w[0].equals("stopapps")) stopAll();
                 else if (w[0].equals("title")) title = Integer.parseInt(w[1]);
             }
@@ -62,7 +75,6 @@ public final class Apps {
         synchronized (table) {
             table.add(a);
         }
-        addJar(a.base);
     }
 
     static String unescape(String s) {
@@ -73,13 +85,38 @@ public final class Apps {
         }
     }
 
-    private static void addJar(String base) {
-        if (base == null || base.length() == 0 || jarsAdded.containsKey(base)) return;
-        jarsAdded.put(base, Boolean.TRUE);
+    /**
+     * The classes of one application: its own JAR and then what the title keeps at hand. Each application has its own,
+     * as on a player: two that carry a class of the same name each get theirs.
+     */
+    private static DiscLoader loaderOf(App a) {
+        synchronized (table) {
+            if (a.loader == null) {
+                a.loader = new DiscLoader(Apps.class.getClassLoader());
+                addJar(a.loader, a.base);
+                for (String c : cached) addJar(a.loader, c);
+            }
+            return a.loader;
+        }
+    }
+
+    /** The loader of the application this thread works for. */
+    public static DiscLoader loader() {
+        App a = owner();
+        return a == null ? none : loaderOf(a);
+    }
+
+    /** The loader of the application a context was given to; the calling thread's where there is no telling. */
+    static DiscLoader loaderFor(javax.tv.xlet.XletContext c) {
+        return c instanceof XletHost.Ctx ? loaderOf(((XletHost.Ctx) c).app) : loader();
+    }
+
+    private static void addJar(DiscLoader to, String base) {
+        if (base == null || base.length() == 0) return;
         File f = new File(new File(Host.vfsRoot, "BDMV/JAR"), base + ".jar");
         if (!f.isFile()) f = new File(new File(Host.vfsRoot, "BDMV/JAR"), base);
         try {
-            if (f.exists()) loader.addJar(f);
+            if (f.exists()) to.addJar(f);
             else Host.log("missing JAR " + base);
         } catch (Exception e) {
             Host.log("JAR " + base + ": " + e);
@@ -105,7 +142,7 @@ public final class Apps {
         Thread t = new Thread(a.group, new Runnable() {
             public void run() {
                 try {
-                    Class<?> c = loader.loadClass(a.clazz);
+                    Class<?> c = loaderOf(a).loadClass(a.clazz);
                     Object x = c.newInstance();
                     a.xlet = x;
                     if (a.ended()) return;
@@ -139,11 +176,54 @@ public final class Apps {
     }
 
     /** Ends the applications of a title. */
+    private static void keep(int org, int id) {
+        synchronized (table) {
+            for (App a : table) if (a.org == org && a.id == id) a.keep = true;
+        }
+    }
+
+    private static void retitle() {
+        synchronized (table) {
+            before.addAll(table);
+            table.clear();
+            cached.clear();
+        }
+    }
+
+    /** The new title's list is whole: what goes on takes its old place in it, and the rest of the old ends. */
+    private static void settle() {
+        List<App> over;
+        List<App> on = new ArrayList<App>();
+        synchronized (table) {
+            for (int i = 0; i < table.size(); i++) {
+                App now = table.get(i);
+                if (!now.keep) continue;
+                for (App old : before) {
+                    if (!old.keep || old.ended() || old.state == 0 || old.org != now.org || old.id != now.id
+                            || !old.base.equals(now.base) || !old.clazz.equals(now.clazz)) continue;
+                    old.control = now.control;
+                    old.priority = now.priority;
+                    table.set(i, old);
+                    before.remove(old);
+                    on.add(old);
+                    break;
+                }
+            }
+            over = new ArrayList<App>(before);
+            before.clear();
+        }
+        for (App a : over) stop(a);
+        for (App a : on) if (a.state == 3) Host.send("appstarted " + a.id);
+    }
+
     public static void stopAll() {
         List<App> list;
         synchronized (table) {
             list = new ArrayList<App>(table);
+            list.addAll(before);
+            before.clear();
             table.clear();
+            cached.clear();
         }
         for (App a : list) stop(a);
     }

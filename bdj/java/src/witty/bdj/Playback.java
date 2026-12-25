@@ -26,7 +26,7 @@ public final class Playback {
     private static volatile long timeAt;
     private static volatile boolean running;
     private static volatile double rate = 1;
-    private static int nextMark;
+    private static int nextMark, nextItem;
     /** Seconds; no playlist is as long. */
     private static final double LONGEST = 10000000;
 
@@ -40,10 +40,12 @@ public final class Playback {
                     fire("ended", w);
                 } else if (w[0].equals("plinfo")) {
                     playlist = Integer.parseInt(w[1]);
+                    at(6, playlist);
                     duration = Double.parseDouble(w[2]);
                     marks = list(w.length > 3 ? w[3] : "");
                     items = list(w.length > 4 ? w[4] : "");
                     nextMark = 0;
+                    nextItem = 0;
                     fire("plinfo", w);
                 } else if (w[0].equals("playfailed")) {
                     running = false;
@@ -61,7 +63,13 @@ public final class Playback {
                     }
                     if (!running) continue;
                     double now = now();
+                    while (nextItem < items.length && items[nextItem] <= now) {
+                        at(7, nextItem);
+                        fire("item", new String[] {"item", String.valueOf(nextItem)});
+                        nextItem++;
+                    }
                     while (nextMark < marks.length && marks[nextMark] <= now) {
+                        at(5, nextMark + 1);
                         fire("mark", new String[] {"mark", String.valueOf(nextMark)});
                         nextMark++;
                     }
@@ -70,6 +78,11 @@ public final class Playback {
         }, "bdj-marks");
         t.setDaemon(true);
         t.start();
+    }
+
+    /** The player's own registers about what plays: the server's player follows them, and only reads them here. */
+    private static void at(int psr, int v) {
+        if (v >= 0) Host.PSR[psr] = v;
     }
 
     private static double[] list(String csv) {
@@ -96,6 +109,9 @@ public final class Playback {
         int m = 0;
         while (m < marks.length && marks[m] <= t) m++;
         if (m < nextMark || m > nextMark + 1) nextMark = m;
+        int i = 0;
+        while (i < items.length && items[i] <= t) i++;
+        if (i < nextItem || i > nextItem + 1) nextItem = Math.max(0, i - 1);
     }
 
     public static void addListener(Listener l) { listeners.add(l); }
@@ -110,6 +126,8 @@ public final class Playback {
     public static void play(int pl, int item, int mark, double at) {
         running = true;
         setClock(at);
+        at(6, pl);
+        at(7, Math.max(0, item));
         Host.send("play " + pl + " " + item + " " + mark + " " + Host.within(at, 0, LONGEST));
     }
     public static void stop() { running = false; Host.send("stop"); }

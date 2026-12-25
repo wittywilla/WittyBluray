@@ -372,6 +372,29 @@ public class PlatformXlet implements Xlet {
             return true;
         }});
         // --- Asked about copy protection, a player says it has none.
+        // --- What a menu needs of the player.
+        c("one control for each interface", new Check() { public boolean run() throws Throwable {
+            javax.media.Player p = javax.media.Manager.createPlayer(new javax.media.MediaLocator("bd://PLAYLIST:00000"));
+            Object[] all = p.getControls();
+            Class<?>[] sorts = {org.bluray.media.PlaybackControl.class, org.bluray.media.PlayListChangeControl.class, org.bluray.media.AngleControl.class, org.bluray.media.UOMaskTableControl.class};
+            for (int i = 0; i < all.length; i++) {
+                int n = 0;
+                for (int k = 0; k < sorts.length; k++) if (sorts[k].isInstance(all[i])) n++;
+                if (n > 1) return false;
+            }
+            for (int k = 0; k < sorts.length; k++) if (p.getControl(sorts[k].getName()) == null) return false;
+            return true;
+        }});
+        c("sound tracks and subtitles", new Check() { public boolean run() throws Throwable {
+            javax.media.Player p = javax.media.Manager.createPlayer(new javax.media.MediaLocator("bd://PLAYLIST:00000"));
+            org.bluray.media.AudioControl second = (org.bluray.media.SecondaryAudioControl) p.getControl("org.bluray.media.SecondaryAudioControl");
+            org.bluray.media.SubtitlingControl sub = (org.bluray.media.SubtitlingControl) p.getControl("org.bluray.media.SubtitlingControl");
+            return second.getCurrentStreamNumber() >= 0 && !sub.isPipSubtitleMode() && !sub.setPipSubtitleMode(true);
+        }});
+        c("application states as numbered", new Check() { public boolean run() {
+            return org.dvb.application.AppProxy.STARTED == 0 && org.dvb.application.AppProxy.DESTROYED == 1
+                && org.dvb.application.AppProxy.NOT_LOADED == 2 && org.dvb.application.AppProxy.PAUSED == 3;
+        }});
         c("bd+ absent", new Check() { public boolean run() {
             org.bluray.bdplus.StatusListener l = new org.bluray.bdplus.StatusListener() { public void receive(int e) {} };
             return l != null && !org.bluray.bdplus.Status.isPresent()

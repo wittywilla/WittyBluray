@@ -14,8 +14,8 @@ import witty.bdj.DiscLoader;
 public class Loader {
     final DiscLoader real;
     Loader(DiscLoader l) { real = l; }
-    protected Loader() { this(Apps.loader); }
-    protected Loader(Loader parent) { this(Apps.loader); }
+    protected Loader() { this(Apps.loader()); }
+    protected Loader(Loader parent) { this(Apps.loader()); }
     public Class<?> loadClass(String name) throws ClassNotFoundException { return real.loadClass(name); }
     public InputStream getResourceAsStream(String name) { return real.getResourceAsStream(name); }
     public URL getResource(String name) { return real.read(name) == null ? null : new URL(real, name); }
