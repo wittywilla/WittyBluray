@@ -112,7 +112,7 @@
       "atOnce": 3,
       "memoryMb": 840,
       "seconds": 43200,
-      "cpu": 1.8,
+      "cpu": 2,
       "threads": 512,
       "jit": true,
       "why": "Runs a disc's Java menus while it is open. It reads that disc's program, writes one folder that goes with the session, and has no network."

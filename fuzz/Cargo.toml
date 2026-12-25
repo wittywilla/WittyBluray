@@ -18,7 +18,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 witty-bluray = { path = "../crates/witty-bluray", features = ["synth"] }
 # The revision the workspace uses (its Cargo.toml).
-witty-isofs = { git = "https://github.com/wittywilla/WittyDisc", rev = "c7fa00efa47518910eba222c19d703b7361c656c" }
+witty-isofs = { git = "https://github.com/wittywilla/WittyDisc", rev = "67cd9ae4712a2e15171258f0589feb1fc1d103f4" }
 
 [workspace]
 

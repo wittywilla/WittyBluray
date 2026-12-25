@@ -195,15 +195,15 @@ mod tests {
         assert_eq!(s, want);
     }
 
-    /// Only the server can look at what a room uses, so the manifest has it hold a disc's Java to what the engine's own
-    /// watch allows elsewhere. A server that knows no such limits doesn't take this manifest.
+    /// Only the server can look at what a room uses, so the manifest has it hold a disc's Java to two cores and to the
+    /// threads the engine's own watch allows elsewhere. A server that knows no such limits doesn't take this manifest.
     #[test]
     fn the_server_holds_its_processor_time_and_threads() {
         let m = witty_manifest::parse(include_str!("../../../witty.json")).unwrap();
         let (room, most) = (&m.rooms[ROOM], witty_bluray::bdj::Limits::default());
         assert!(room.threads.is_some_and(|t| (1..=most.threads).contains(&(t as usize))), "{:?}", room.threads);
-        assert!(room.cpu.is_some_and(|c| c > 0.0 && c <= 1.8), "{:?}", room.cpu);
-        assert!(most.cores <= 1.8);
+        assert!(room.cpu.is_some_and(|c| c > 0.0 && c <= 2.0), "{:?}", room.cpu);
+        assert!(most.cores <= 2.0);
     }
 
     #[test]

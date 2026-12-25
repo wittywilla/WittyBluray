@@ -592,7 +592,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-fs"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=c7fa00efa47518910eba222c19d703b7361c656c#c7fa00efa47518910eba222c19d703b7361c656c"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=67cd9ae4712a2e15171258f0589feb1fc1d103f4#67cd9ae4712a2e15171258f0589feb1fc1d103f4"
 dependencies = [
  "witty-isofs",
 ]
@@ -600,7 +600,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-session"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=c7fa00efa47518910eba222c19d703b7361c656c#c7fa00efa47518910eba222c19d703b7361c656c"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=67cd9ae4712a2e15171258f0589feb1fc1d103f4#67cd9ae4712a2e15171258f0589feb1fc1d103f4"
 dependencies = [
  "serde",
  "thiserror",
@@ -610,7 +610,7 @@ dependencies = [
 [[package]]
 name = "witty-isofs"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=c7fa00efa47518910eba222c19d703b7361c656c#c7fa00efa47518910eba222c19d703b7361c656c"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=67cd9ae4712a2e15171258f0589feb1fc1d103f4#67cd9ae4712a2e15171258f0589feb1fc1d103f4"
 dependencies = [
  "serde",
  "thiserror",
@@ -619,7 +619,7 @@ dependencies = [
 [[package]]
 name = "witty-sandbox"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=3e8a87a40cd59d87a5f13c63b490c576fb28b372#3e8a87a40cd59d87a5f13c63b490c576fb28b372"
+source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=f695ef46740f680a12629edc64d221cfd561eb1f#f695ef46740f680a12629edc64d221cfd561eb1f"
 dependencies = [
  "landlock",
  "libc",
