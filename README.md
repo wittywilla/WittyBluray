@@ -9,3 +9,11 @@ AACS-encrypted discs are refused with a plain message, and BD+ is not run. Nothi
 ## Licence
 
 GNU Affero General Public License v3.0 or later. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+<!-- witty -->
+## Releases
+
+A `v<version>` tag that matches `witty.json` builds the packages, signs them and publishes a release
+(`.github/workflows/release.yml`). The *withdraw* workflow on the *Actions* tab takes a version
+back, and *build* there makes testing or nightly packages to try, unsigned and unpublished.
+<!-- /witty -->
