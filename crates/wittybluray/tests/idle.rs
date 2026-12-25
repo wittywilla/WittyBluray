@@ -48,7 +48,7 @@ async fn the_main_process_does_not_wake_with_nothing_to_do() {
     let h = WittyHost::start(Options::new(&root(), c.manifest.unwrap(), c.routes, commands)).unwrap();
     let admin = people().into_iter().find(|p| p.admin).unwrap();
     // With Java menus off the status starts no Java, so they are on here.
-    let values = BTreeMap::from([("bdj".to_owned(), serde_json::json!(true))]);
+    let values = BTreeMap::from([("bdj".to_owned(), serde_json::json!("on"))]);
     h.client(None).put_settings(&witty::host::SettingsPut { values }).await.unwrap();
     // One call starts the main process, has it do some work and opens the Java link.
     let r = Request::builder().uri("/bdj/status").body(Body::empty()).unwrap();
