@@ -261,7 +261,7 @@ class Trial:
 
 def held(jar):
     """What the Java with this platform holds now, in bytes, as the system counts it."""
-    for line in subprocess.run(["ps", "-axww", "-o", "rss=,command="], capture_output=True, text=True).stdout.splitlines():
+    for line in subprocess.run(["ps", "-axww", "-o", "rss=,command="], capture_output=True, text=True, errors="replace").stdout.splitlines():
         kb, _, command = line.strip().partition(" ")
         if str(jar) in command and "/java/bin/java " in command:
             return int(kb) * 1024
