@@ -110,8 +110,7 @@ async fn start_program(dir: &Path, exe: String, settings: Value, more: impl FnOn
     ]);
     let jar = std::fs::read(root().join("bdj/testdata/00000.jar")).expect("the test application");
     let files: Vec<(String, Vec<u8>)> = synth::bdj_disc_files(jar, synth::bdjo("t.TestXlet", &["hello world"])).into_iter().collect();
-    let o =
-        Options::new(dir, c.manifest.unwrap(), c.routes, commands).item_files("bd-java-1", "films", "bluray-folder", "A disc", files);
+    let o = Options::new(dir, c.manifest.unwrap(), c.routes, commands).item_files("bd-java-1", "films", "bluray-folder", "A disc", files);
     let h = WittyHost::start(more(o)).unwrap();
     let values: BTreeMap<String, Value> = serde_json::from_value(settings).unwrap();
     h.client(None).put_settings(&witty::host::SettingsPut { values }).await.unwrap();

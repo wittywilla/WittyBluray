@@ -7,7 +7,7 @@
 
 Everything its witty.json names is inside (every view with its index.html, the screens, the icon, the
 options and contract files, the program of each process for its system, the notices). The package holds
-no decryption library (nothing named like dvdcss, aacs, bdplus or keydb), and every
+no program of a trial build and no decryption library (nothing named like dvdcss, aacs, bdplus or keydb), and every
 program and library in it loads only what the system has or what is in the package, so nobody has to
 install a library. The files are read, never run, so any system can check any platform's package.
 """
@@ -21,6 +21,8 @@ import sys
 import tempfile
 import zipfile
 
+# What a build for scripts/room-trial.py says of itself. It runs a disc's Java where that isn't proven yet.
+TRIAL = b"a trial build for scripts/room-trial.py"
 REFUSED = re.compile(r"dvdcss|aacs|bdplus|keydb|libmmbd", re.I)
 
 # A module's own Linux program (bin/) is static and loads nothing. Helpers and bundled programs are
@@ -174,8 +176,11 @@ def main():
                 continue
             programs += 1
             path = os.path.join(work, str(programs))
+            held = z.read(n)
+            if TRIAL in held:
+                wrong.append(f"{n} is a trial build, which is never given to anybody")
             with open(path, "wb") as out:
-                out.write(z.read(n))
+                out.write(held)
             for lib in libraries(objdump, path):
                 if missing(os_name, n, lib, inside[platform_of(n)]):
                     wrong.append(f"{n} needs {lib}, which is not in the package")

@@ -128,9 +128,7 @@ impl InRoom {
             } else if self.missing.is_some_and(|m| m.elapsed() >= Duration::from_secs(1)) {
                 // It is gone, and how was never heard.
                 self.finish(RoomOver { ok: false, text: "it is gone".into(), log: String::new() });
-            } else if self.quiet.load(Ordering::SeqCst)
-                && self.quiet_since.get_or_insert_with(Instant::now).elapsed() >= LEAVES_WITHIN
-            {
+            } else if self.quiet.load(Ordering::SeqCst) && self.quiet_since.get_or_insert_with(Instant::now).elapsed() >= LEAVES_WITHIN {
                 self.ask()?;
             }
         }
@@ -263,7 +261,15 @@ mod tests {
     fn what_it_uses_is_three_numbers() {
         let u = said_usage(&["1048576", "1500", "20"]).unwrap();
         assert_eq!((u.memory, u.cpu, u.threads), (1 << 20, Duration::from_millis(1500), 20));
-        for bad in [&["1", "2"][..], &["1", "2", "3", "4"], &["-1", "2", "3"], &["1", "x", "3"], &["0", "2", "3"], &["1", "2", "0"], &["1", "", "3"]] {
+        for bad in [
+            &["1", "2"][..],
+            &["1", "2", "3", "4"],
+            &["-1", "2", "3"],
+            &["1", "x", "3"],
+            &["0", "2", "3"],
+            &["1", "2", "0"],
+            &["1", "", "3"],
+        ] {
             assert!(said_usage(bad).is_none(), "{bad:?}");
         }
     }

@@ -164,7 +164,7 @@ def package(a, work, name, feature, jdk=None):
     """The module's package from a copy of this checkout, with one build switch on that no shipped build has."""
     copy = work / f"src-{name}"
     copy.mkdir()
-    tar = subprocess.Popen(["git", "-C", str(ROOT), "archive", "HEAD"], stdout=subprocess.PIPE)
+    tar = subprocess.Popen(["git", "-C", str(ROOT), "archive", a.commit], stdout=subprocess.PIPE)
     subprocess.run(["tar", "-x", "-C", str(copy)], stdin=tar.stdout, check=True)
     toml = copy / "crates/wittybluray/Cargo.toml"
     text = toml.read_text()
@@ -300,8 +300,10 @@ def main():
     work.mkdir(parents=True, exist_ok=a.reuse)
     jdk = pathlib.Path(a.jdk).resolve()
     a.server, a.witty = pathlib.Path(a.server).resolve(), pathlib.Path(a.witty).resolve()
-    commit = run(["git", "-C", ROOT, "rev-parse", "HEAD"]).strip()
-    print(f"WittyBluray {commit}, server checkout {run(['git', '-C', a.server_repo, 'rev-parse', 'HEAD']).strip()}, "
+    a.commit = commit = run(["git", "-C", ROOT, "rev-parse", "HEAD"]).strip()
+    if run(["git", "-C", ROOT, "status", "--porcelain", "-uno"]).strip():
+        raise SystemExit("the checkout has changes that aren't committed, and the packages are made from its commit")
+    print(f"WittyBluray {commit}, {run([a.server, '--version']).strip()}, "
           f"{platform.platform()} {platform.machine()}", flush=True)
     stamp = f"{int(time.time())}"
     env = dict(os.environ)

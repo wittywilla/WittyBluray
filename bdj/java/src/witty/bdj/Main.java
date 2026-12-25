@@ -46,6 +46,7 @@ public final class Main {
             Usage.start(new Usage.To() { public void send(String line) { Host.send(line); }});
         }
         NoNetwork.install();
+        Chance.install();
         Host.vfsRoot = new File(args[0]).getCanonicalPath();
         Host.persistRoot = new File(args[1]).getCanonicalPath();
         Host.tempRoot = new File(args[2]).getCanonicalPath();

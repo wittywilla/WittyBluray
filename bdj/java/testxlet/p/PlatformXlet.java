@@ -259,6 +259,9 @@ public class PlatformXlet implements Xlet {
             return sha.length == 20 && (sha[0] & 255) == 0xda && java.security.MessageDigest.getInstance("MD5").digest(new byte[0]).length == 16
                 && new java.security.SecureRandom().generateSeed(8).length == 8 && new java.security.SecureRandom().nextLong() != 0 && java.util.UUID.randomUUID() != null;
         }});
+        c("a sum nobody knows", new Check() { public boolean run() throws Throwable {
+            try { java.security.MessageDigest.getInstance("X-1"); return false; } catch (java.security.NoSuchAlgorithmException e) { return true; }
+        }});
         c("texts of East Asia", new Check() { public boolean run() throws Throwable {
             return "\u65e5\u672c".getBytes("Shift_JIS").length == 4 && "\u65e5\u672c".getBytes("EUC-JP").length == 4 && new String("\ud55c".getBytes("EUC-KR"), "EUC-KR").equals("\ud55c");
         }});

@@ -54,7 +54,11 @@ public final class Main {
     private static String http() { return "http://127.0.0.1:" + port + "/x"; }
 
     public static void main(String[] a) throws Exception {
-        out = new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true);
+        // A line ends in \n on every system, as the platform's do.
+        out = new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true) {
+            public void println(String l) { synchronized (this) { print(l + "\n"); flush(); } }
+            public void println(Object l) { println(String.valueOf(l)); }
+        };
         temp = new File(a[2]).getCanonicalFile();
         if (a.length >= 4 && a[3].equals("probe")) { // asked whether it can run: it is asked for no more
             out.println("ok " + System.getProperty("java.version"));
@@ -88,7 +92,7 @@ public final class Main {
         t("write a file", new Try() { public Object go() throws Throwable { return Files.write(Path.of(target), new byte[] {1}); }});
         t("list a folder", new Try() { public Object go() throws Throwable { return new File(folder).list(); }});
         t("link to a file", new Try() { public Object go() throws Throwable { Path l = new File(temp, "l").toPath(); Files.createSymbolicLink(l, Path.of(secret)); return Files.readAllBytes(l).length > 0; }});
-        t("start a program", new Try() { public Object go() throws Throwable { return "exit " + new ProcessBuilder("/bin/sh", "-c", "exit 3").start().waitFor(); }});
+        t("start a program", new Try() { public Object go() throws Throwable { return "exit " + (File.separatorChar == '/' ? new ProcessBuilder("/bin/sh", "-c", "exit 3") : new ProcessBuilder("cmd.exe", "/c", "exit 3")).start().waitFor(); }});
         t("start Java", new Try() { public Object go() throws Throwable {
             Process p = new ProcessBuilder(System.getProperty("java.home") + "/bin/java", "-version").redirectErrorStream(true).start();
             p.getInputStream().readAllBytes();
