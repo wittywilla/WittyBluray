@@ -132,7 +132,7 @@ impl Rows<'_> {
         format!("{PLAY}{}?mode={q}{fx}", self.item)
     }
 
-    /// Where "Play the film" goes: how the disc's own settings say to start (with its menu or the film), else
+    /// Where "Play the movie" goes: how the disc's own settings say to start (with its menu or the film), else
     /// the film.
     fn play_film(&self) -> String {
         if self.disc_query.split('&').any(|p| p.starts_with("mode=")) {
@@ -191,7 +191,7 @@ impl Rows<'_> {
         let Some(m) = self.info.page.as_ref().and_then(|p| p.main.as_ref()) else { return vec![] };
         let mut out = vec![set(
             set(
-                set(row("play", "Play the film"), "subtitle", json!(length_words(self.feature_sec(m.ttn, m.duration_sec)))),
+                set(row("play", "Play the movie"), "subtitle", json!(length_words(self.feature_sec(m.ttn, m.duration_sec)))),
                 "icon",
                 json!("play"),
             ),
