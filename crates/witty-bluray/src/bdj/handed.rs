@@ -11,8 +11,6 @@
 
 use std::fs::File;
 use std::io;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 /// The ends of a started Java's pipes, for the program that hears it.
 #[derive(Debug)]
@@ -52,6 +50,8 @@ pub use unix::{Started, start_for};
 #[cfg(unix)]
 mod unix {
     use std::os::fd::OwnedFd;
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
     use std::process::{Child, Command};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Mutex, MutexGuard, PoisonError};
