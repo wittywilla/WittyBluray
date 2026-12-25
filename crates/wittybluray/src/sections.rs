@@ -216,7 +216,7 @@ impl Rows<'_> {
                 let name = if c.label.trim().is_empty() { format!("Scene {}", c.n) } else { c.label.trim().to_owned() };
                 let r = set(row(format!("scene-{}", c.n), name), "subtitle", json!(clock(c.start)));
                 let r = set(r, "route", json!(self.play(&format!("title&ttn={}&chapter={}", m.ttn, c.n))));
-                set(r, "images", json!({"backdrop": format!("/api/modules/wittybluray/discs/{}/thumb/{}/{}", self.item, m.ttn, c.n)}))
+                set(r, "images", json!({"backdrop": witty_disc_routes::playback::picture_address("wittybluray", &self.item, i64::from(m.ttn), i64::from(c.n))}))
             })
             .collect()
     }

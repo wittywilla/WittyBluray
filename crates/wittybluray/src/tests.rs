@@ -830,7 +830,7 @@ fn sources_rows() {
     assert_eq!(f[0]["subtitle"], "1 hr 30 min");
     assert_eq!(f[1]["subtitle"], "2 chapters");
     let s = rows_of(&info, &none, None, a_viewer(), "wittybluray.scenes");
-    assert!(s.len() == 2 && s[1]["images"]["backdrop"] == "/api/modules/wittybluray/discs/7/thumb/2/2", "scenes: {s:?}");
+    assert!(s.len() == 2 && s[1]["images"]["backdrop"] == "/api/v2/modules/wittybluray/discs/7/thumb/2/2", "scenes: {s:?}");
     assert_eq!(s[0]["title"], "Scene 1");
     assert_eq!(s[1]["route"], "/play/disc/wittybluray/7?mode=title&ttn=2&chapter=2");
     let why = rows_of(&info, &none, None, an_admin(), "wittybluray.why");
