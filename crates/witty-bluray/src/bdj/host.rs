@@ -214,6 +214,10 @@ impl Host {
             }
         }
         let mut args = jvm_args(&o.java.path, &places.jar);
+        // No font of the computer's is in a room. On macOS the platform puts the runtime's own in their place.
+        if cfg!(target_os = "macos") && o.way.is_some() {
+            args.insert(1, "--add-exports=java.desktop/sun.font=ALL-UNNAMED".into());
+        }
         args.push(format!("-Djava.io.tmpdir={}", tmp.display()));
         args.extend(["witty.bdj.Main".to_string(), vfs.display().to_string(), store.display().to_string(), tmp.display().to_string()]);
         if o.way.is_some() {

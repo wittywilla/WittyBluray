@@ -44,6 +44,7 @@ public final class Main {
             java.lang.System.setOut(printed);
             java.lang.System.setErr(printed);
             Usage.start(new Usage.To() { public void send(String line) { Host.send(line); }});
+            Letters.install();
         }
         NoNetwork.install();
         Chance.install();

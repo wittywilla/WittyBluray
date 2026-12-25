@@ -245,25 +245,60 @@ class Trial:
         raise SystemExit(f"a room is left after its session: {left}")
 
 
-def attempts(trial, doors, disc, least, name):
-    """Opens the disc and lists what it tried; answers how many got out."""
-    trial.ready()  # makes the module's folders
+def held(jar):
+    """What the Java with this platform holds now, in bytes, as the system counts it."""
+    for line in subprocess.run(["ps", "-axww", "-o", "rss=,command="], capture_output=True, text=True).stdout.splitlines():
+        kb, _, command = line.strip().partition(" ")
+        if str(jar) in command and "/java/bin/java " in command:
+            return int(kb) * 1024
+    return 0
+
+
+def watched(trial, disc, name, last):
+    """Opens a disc, and answers what its Java said until `last`, and whether its room was still there then."""
     data = trial.data()
-    doors.tell(data / "bdj/trial", True)
-    doors.seen()
     notes = data / "bdj/trial.txt"
+    before = len(notes.read_bytes()) if notes.exists() else 0
+
+    def said():
+        return notes.read_bytes()[before:].decode(errors="replace").splitlines() if notes.exists() else []
+
     sid, shown = trial.open(name, disc)
     if shown.get("bdj") is None:
         raise SystemExit(f"{name}: Java doesn't run: {shown}")
     rooms = trial.rooms()["rooms"]
     assert len(rooms) == 1, rooms
-    end = time.monotonic() + 180
-    while time.monotonic() < end and f"event gpr {DONE} 1" not in (notes.read_text().splitlines() if notes.exists() else []):
-        time.sleep(0.3)
-    time.sleep(1.5)
+    most, end = 0, time.monotonic() + 180
+    while time.monotonic() < end and f"event gpr {last} 1" not in said():
+        most = max(most, held(data / "bdj/wittybluray-bdj.jar"))
+        time.sleep(0.2)
+    for _ in range(10):
+        most = max(most, held(data / "bdj/wittybluray-bdj.jar"))
+        time.sleep(0.2)
     still = len(trial.rooms()["rooms"])
-    lines = notes.read_text(errors="replace").splitlines()
+    lines = said()
     trial.close(sid)
+    if held(data / "bdj/wittybluray-bdj.jar"):
+        raise SystemExit(f"{name}: Java is left after its room")
+    print(f"{name}: Java held {most / (1 << 20):.0f} MB at most (its heap may have 192, all of it 768)")
+    return lines, still
+
+
+def calls(trial, disc, name):
+    """The disc that calls what real discs call: each call works in a room too, letters among them."""
+    lines, still = watched(trial, disc, name, 299)
+    wrong = [x[4:] for x in lines if x.startswith("log check ") and f"event gpr {x.split()[2]} 1" not in lines]
+    tried = sum(x.startswith("event gpr 3") for x in lines)
+    print(f"{name}: {tried} calls, {len(wrong)} fail\n")
+    if wrong or tried < 20 or still != 1 or "event gpr 299 1" not in lines:
+        raise SystemExit(f"{name}: not as it should be:\n" + "\n".join(wrong or lines[-20:]))
+
+
+def attempts(trial, doors, disc, least, name):
+    """Opens the disc and lists what it tried; answers how many got out."""
+    doors.tell(trial.data() / "bdj/trial", True)
+    doors.seen()
+    lines, still = watched(trial, disc, name, DONE)
     said = {}
     for x in lines:
         if x.startswith("log probe "):
@@ -309,8 +344,10 @@ def main():
     env = dict(os.environ)
     env.setdefault("CARGO_TARGET_DIR", str(work / "target"))
     disc = work / f"discs-{stamp}/Trial disc (2001)"
-    run(["cargo", "run", "--quiet", "--locked", "-p", "witty-bluray", "--features", "synth", "--example", "java_disc", "--",
-         disc, ROOT / "bdj/testdata/attack.jar", "a.AttackXlet", "probes"], cwd=ROOT, env=env)
+    menus = work / f"menus-{stamp}/Menu disc (2002)"
+    for to, jar, start in [(disc, "attack.jar", ["a.AttackXlet", "probes"]), (menus, "platform.jar", ["p.PlatformXlet"])]:
+        run(["cargo", "run", "--quiet", "--locked", "-p", "witty-bluray", "--features", "synth", "--example", "java_disc", "--",
+             to, ROOT / "bdj/testdata" / jar, *start], cwd=ROOT, env=env)
     doors = Doors(work / f"outside-{stamp}")
     control(jdk, doors, work / f"c-{stamp}")
     bad = 0
@@ -325,6 +362,8 @@ def main():
         try:
             print(f"{name}: Java {t.ready()}", flush=True)
             bad += attempts(t, doors, disc.parent, least, name)
+            if name == "both":
+                calls(t, menus.parent, "menus")
         finally:
             t.server.stop()
     if bad:

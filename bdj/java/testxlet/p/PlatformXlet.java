@@ -315,6 +315,7 @@ public class PlatformXlet implements Xlet {
             for (int i = 0; i < names.length; i++) {
                 Font f = new Font(names[i], i % 2 == 0 ? Font.PLAIN : Font.BOLD, 40);
                 if (inked(f, "Menu") < 100) throw new Exception(names[i] + " draws nothing");
+                if (inked(f, "ii") == inked(f, "MM")) throw new Exception(names[i] + " draws the same for every letter");
             }
             return true;
         }});
