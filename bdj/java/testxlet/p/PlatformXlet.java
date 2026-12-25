@@ -245,6 +245,15 @@ public class PlatformXlet implements Xlet {
             pl.setMediaTime(new javax.media.Time(0L));
             return true;
         }});
+        c("a document that names a DTD", new Check() { public boolean run() throws Throwable {
+            byte[] b = "<?xml version=\"1.0\"?><!DOCTYPE menu SYSTEM \"menu.dtd\"><menu a=\"1\"><item>x</item></menu>".getBytes("UTF-8");
+            org.w3c.dom.Document d = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(new ByteArrayInputStream(b));
+            final int[] n = new int[1];
+            javax.xml.parsers.SAXParserFactory.newInstance().newSAXParser().parse(new ByteArrayInputStream(b), new org.xml.sax.helpers.DefaultHandler() {
+                public void startElement(String u, String l, String q, org.xml.sax.Attributes a) { n[0]++; }
+            });
+            return n[0] == 2 && "menu".equals(d.getDocumentElement().getTagName()) && "menu.dtd".equals(d.getDoctype().getSystemId());
+        }});
         c("sums and chance", new Check() { public boolean run() throws Throwable {
             byte[] sha = java.security.MessageDigest.getInstance("SHA-1").digest(new byte[0]);
             return sha.length == 20 && (sha[0] & 255) == 0xda && java.security.MessageDigest.getInstance("MD5").digest(new byte[0]).length == 16

@@ -844,16 +844,6 @@
             }
           },
           {
-            "name": "key",
-            "in": "query",
-            "required": false,
-            "description": "The disc's storage, kept between sessions.",
-            "schema": {
-              "type": "string",
-              "maxLength": 256
-            }
-          },
-          {
             "name": "probe",
             "in": "query",
             "required": false,

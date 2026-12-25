@@ -21,7 +21,7 @@ use witty_bluray::bdj::{LinkMsg, LinkOpener, LinkOut, serve_link};
 /// The route both processes speak over.
 pub const LINK_OPERATION: &str = "bdjLink";
 /// The names of the link's query a session's side sends.
-const QUERY: [&str; 3] = ["session", "key", "probe"];
+const QUERY: [&str; 2] = ["session", "probe"];
 /// How long the `bdj` process may take to answer a new socket.
 const OPEN_WITHIN: Duration = Duration::from_secs(30);
 

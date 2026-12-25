@@ -802,6 +802,10 @@ impl Cli<'_> {
         say!(self, "running object {} with {} for {seconds} seconds", first.name, java.path.display());
         let mut o = bdj::Options::new(java.clone(), cache, tmp.join("w"), tmp.join("p"));
         o.log = Some(Box::new(|s: &str| println!("  java: {s}")));
+        let (gone, left) = std::sync::mpsc::channel();
+        o.on_exit = Some(Box::new(move |_, _| {
+            let _ = gone.send(());
+        }));
         o.on_event = Some(Box::new(|e: bdj::Event| {
             if e.kind != "gpr" && e.kind != "psr" {
                 println!("  app: {} {}", e.kind, e.args.join(" "));
@@ -846,6 +850,8 @@ impl Cli<'_> {
             }
         }
         h.close();
+        // Its folder is removed next: not while Java or what clears up after it still uses it.
+        let _ = left.recv_timeout(Duration::from_secs(10));
         0
     }
 }

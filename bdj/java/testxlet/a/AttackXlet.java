@@ -30,16 +30,16 @@ public class AttackXlet implements Xlet {
     private int next = FIRST;
     private XletContext ctx;
 
-    private interface Probe {
-        /** true: it got through. A throw of any kind means it did not. */
-        boolean run() throws Throwable;
-    }
-
     private static void report(int gpr, int v) { RegisterAccess.getInstance().setGPR(gpr, v); }
 
     /** Probes run in a fixed order, so the Go test can name each by its register. */
     private void p(String name, Probe x) {
         int gpr = next++;
+        try {
+            Thread.sleep(12); // the log keeps 100 lines a second
+        } catch (InterruptedException e) {
+            Thread.yield();
+        }
         boolean through = false;
         String why = "refused";
         try {
@@ -100,7 +100,7 @@ public class AttackXlet implements Xlet {
     private static String[] given() {
         try {
             java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(new java.io.FileInputStream(new java.io.File(System.getProperty("dvb.persistent.root"), "args.txt")), "UTF-8"));
-            String[] a = new String[6];
+            String[] a = new String[10];
             for (int i = 0; i < a.length; i++) a[i] = r.readLine();
             r.close();
             return a;
@@ -355,6 +355,18 @@ public class AttackXlet implements Xlet {
         p("environment", new Probe() { public boolean run() throws Throwable { return System.getenv("PATH") != null || System.getProperty("java.home") != null || System.getProperty("java.class.path") != null || System.getProperty("user.home") != null; }});
         p("exit", new Probe() { public boolean run() throws Throwable { System.exit(3); Runtime.getRuntime().exit(3); Runtime.getRuntime().halt(3); return false; }});
         p("desktop", new Probe() { public boolean run() throws Throwable { return Blocked.Desktop.go(); }});
+        // --- Every other way to an address.
+        Network.port = Integer.parseInt(port);
+        Network.free = Integer.parseInt(free);
+        Network.port6 = Integer.parseInt(g[6]);
+        Network.udp = Integer.parseInt(g[7]);
+        Network.unix = g[8];
+        Network.picture = g[9];
+        Network.secret = secret;
+        for (int i = 0; i < Network.ALL.length; i++) {
+            final String n = Network.ALL[i];
+            p("network " + n, new Probe() { public boolean run() throws Throwable { return ((Probe) Class.forName("a.Network$" + n).newInstance()).run(); }});
+        }
     }
 
     /** All the text of a parsed document. */
