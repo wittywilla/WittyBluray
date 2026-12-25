@@ -468,6 +468,8 @@ impl Core {
             format!("This disc's menu is a Java program, and Java could not start ({e}). Playing the main feature.")
         } else if self.prefs.bdj && self.bd.launcher.is_none() {
             "This disc's menu is a Java program, which this player doesn't run yet. Playing the main feature.".to_string()
+        } else if !crate::bdj::here().on {
+            crate::bdj::CANT_RUN.to_string()
         } else if self.prefs.bdj {
             "This disc's menu is a Java program that could not run. Playing the main feature.".to_string()
         } else {

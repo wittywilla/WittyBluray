@@ -32,7 +32,7 @@ use std::time::{Duration, Instant};
 
 pub use check::{jdk_classes, missing_classes};
 pub use confine::{OuterBox, outer_box};
-pub use here::{Here, Why, here};
+pub use here::{CANT_RUN, Here, Why, here};
 pub use host::{Event, Host, Options, export_program, sync_lines, title_lines};
 pub use limits::{Limits, ProcUsage};
 pub use link::{LinkMsg, LinkOpener, LinkOut, LinkServer, RemoteJava, serve_link};

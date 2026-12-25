@@ -256,22 +256,14 @@ pub struct BdjStatus {
     /// Why not, when there is no Java or it can't run them.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub error: String,
-    /// Why they are off here unless someone turns them on, in a sentence.
+    /// Why they can't run on this computer, in a sentence.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub off_here: String,
 }
 
-/// Why Java menus are off by default on this computer, for a person. Empty where they are on.
+/// What a person is told where Java menus can't run on this computer. Empty where they can.
 pub fn off_here(here: witty_bluray::bdj::Here) -> String {
-    use witty_bluray::bdj::Why;
-    if here.on {
-        return String::new();
-    }
-    let why = match here.why {
-        Why::NoSecondWall => "this computer can't keep a disc's programs away from everything else on it",
-        _ => "running a disc's programs safely hasn't been tested on this kind of computer yet",
-    };
-    format!("Java menus are off here unless you turn them on: {why}. Those discs play their film. Turn them on only for discs you trust.")
+    if here.on { String::new() } else { witty_bluray::bdj::CANT_RUN.to_owned() }
 }
 
 /// GET /bdj/status: whether Java menus are on, and whether the module's Java can run them. Where it is on the

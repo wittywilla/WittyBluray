@@ -38,6 +38,15 @@ fn java() -> Option<String> {
     }
 }
 
+/// Whether Java may run on this computer at all; where not, there is nothing of these to try.
+fn may_run() -> bool {
+    let on = witty_bluray::bdj::here().on;
+    if !on {
+        eprintln!("not run: Java never starts on this computer");
+    }
+    on
+}
+
 /// The host, with the module's program as both its processes and `bd-java-1` a disc whose first play is
 /// the test application.
 async fn start(settings: Value) -> WittyHost {
@@ -149,7 +158,10 @@ async fn drawn(h: &WittyHost, who: &Person, sid: &str) -> bool {
 /// can't run Java itself.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_java_status_is_asked_of_the_bdj_process() {
-    let h = start(json!({"bdj": "on"})).await;
+    if !may_run() {
+        return;
+    }
+    let h = start(json!({"bdj": "auto"})).await;
     assert_eq!(h.processes()["bdj"].state(), State::Stopped);
     let st = json_of(&h, &admin(), "GET", "/bdj/status", None).await;
     assert_eq!(st["enabled"], true, "{st}");
@@ -171,7 +183,10 @@ async fn the_java_status_is_asked_of_the_bdj_process() {
 /// Java menus aren't allowed, in words, and the disc plays without them.
 #[tokio::test(flavor = "multi_thread")]
 async fn without_the_programs_permission_java_menus_are_said_not_to_be_allowed() {
-    let h = start_with(json!({"bdj": "on"}), |mut o| {
+    if !may_run() {
+        return;
+    }
+    let h = start_with(json!({"bdj": "auto"}), |mut o| {
         o.refuse = vec!["programs".into()];
         o
     })
@@ -204,9 +219,12 @@ async fn the_module_follows_whether_anyone_is_playing() {
 /// starts `bdj` again.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_main_process_goes_on_when_bdj_dies() {
+    if !may_run() {
+        return;
+    }
     let Some(j) = java() else { return };
     let package = tempfile::tempdir().unwrap();
-    let h = start_program(packaged(package.path(), &j), json!({"bdj": "on"}), |o| o).await;
+    let h = start_program(packaged(package.path(), &j), json!({"bdj": "auto"}), |o| o).await;
     let who = admin();
     let (sid, p) = open(&h, &who).await;
     assert!(p["bdj"].is_object(), "Java runs: {p}");
