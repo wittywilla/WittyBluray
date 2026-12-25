@@ -1,5 +1,4 @@
-# Made by witty new, plus this module's own "gate" job: keep it if witty workflows --force rewrites this file.
-# Run it from the Actions tab to make a
+# Made by witty new, and kept the same by witty workflows. Run it from the Actions tab to make a
 # testing or nightly build: packages for every system, with a date for a version, as artifacts of the
 # run. Nothing is signed or published, and it needs no key. See docs/RELEASING.md in https://github.com/wittywilla/WittyMediaSDK.
 name: build
@@ -19,40 +18,17 @@ on:
 permissions: {}
 
 jobs:
-  # The box round a disc's Java, tried with the Java that ships, on every system packages are made for. No package
-  # is made unless it holds wherever Java may start (scripts/box-gate.sh).
+  # This module's own checks: nothing is made unless they pass.
   gate:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: linux, arch: x64, runner: ubuntu-24.04 }
-          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm }
-          - { os: macos, arch: arm64, runner: macos-26 }
-          - { os: macos, arch: x64, runner: macos-26-intel }
-          - { os: windows, arch: x64, runner: windows-latest }
-          - { os: windows, arch: arm64, runner: windows-11-arm }
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Rust, the version rust-toolchain.toml names
-        run: rustup toolchain install
-      - name: The box holds
-        shell: bash
-        run: |
-          sh scripts/java-runtime.sh ${{ matrix.os }} ${{ matrix.arch }} "$PWD/target/gate-java"
-          JAVA_HOME="$PWD/target/gate-java" sh scripts/box-gate.sh
+    uses: ./.github/workflows/gate.yml
 
   build:
     needs: gate
     permissions:
       contents: read
-    uses: wittywilla/WittyMediaSDK/.github/workflows/module-build.yml@8a25ef5127c31ab51620dca1ccc5d02b42d480af
+    uses: wittywilla/WittyMediaSDK/.github/workflows/module-build.yml@a756d84383f6c7ceb507b49b51db2b767486f007
     with:
       channel: ${{ inputs.channel }}
       build: ${{ fromJSON(inputs.build) }}
