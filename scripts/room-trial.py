@@ -147,7 +147,7 @@ def control(jdk, doors, work):
     tmp.mkdir(parents=True)
     doors.tell(store, False)
     said = subprocess.run([str(jdk / "bin/java"), "-Djava.awt.headless=true", "-cp", str(ROOT / "bdj/testdata/open.jar"),
-                           "witty.bdj.Main", str(work), str(store), str(tmp)], input="start\n", capture_output=True, text=True,
+                           "witty.bdj.Main", str(work), str(store), str(tmp)], input="start\n", capture_output=True, text=True, cwd=str(tmp),
                           timeout=120)
     lines = [x for x in said.stderr.splitlines() if x.startswith("probe ")]
     through = [x for x in lines if "GOT THROUGH" in x]
