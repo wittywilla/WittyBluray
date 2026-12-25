@@ -253,7 +253,7 @@ def attempts(trial, doors, disc, least, name):
     doors.seen()
     notes = data / "bdj/trial.txt"
     sid, shown = trial.open(name, disc)
-    if not shown.get("bdj"):
+    if shown.get("bdj") is None:
         raise SystemExit(f"{name}: Java doesn't run: {shown}")
     rooms = trial.rooms()["rooms"]
     assert len(rooms) == 1, rooms
