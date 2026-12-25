@@ -21,6 +21,8 @@ pub(crate) enum Process {
         /// The disc's storage, taken back from the box at the end.
         store: std::path::PathBuf,
     },
+    /// Started by the server, in a room (see `room`).
+    Room(super::room::InRoom),
 }
 
 /// How a process ended.
@@ -46,7 +48,7 @@ pub(crate) struct Started {
 /// Starts Java in its box, in its temporary folder. `memory` is what the system holds it to where it can (Windows);
 /// elsewhere the watch does (`limits`).
 pub(crate) fn start(java: &Path, args: &[String], places: &Places, memory: Option<u64>) -> io::Result<Started> {
-    // The one place Java is started: without the whole box round it, it isn't, whatever asked.
+    // The one place this program starts Java itself: without the whole box round it, it isn't, whatever asked.
     if !super::here::may_start() {
         return Err(io::Error::other(super::CANT_RUN));
     }
@@ -112,12 +114,13 @@ fn spawn(cmd: &mut Command, args: &[String], places: &Places) -> io::Result<Star
 }
 
 impl Process {
-    /// Its number.
+    /// Its number; 0 for one in a room, whose number nobody is told.
     pub(crate) fn id(&self) -> u32 {
         match self {
             Process::Plain(c) => c.id(),
             #[cfg(windows)]
             Process::Boxed { program, .. } => program.pid(),
+            Process::Room(_) => 0,
         }
     }
 
@@ -129,6 +132,7 @@ impl Process {
             Process::Boxed { program, .. } => {
                 Ok(program.wait(Some(Duration::ZERO))?.map(|c| Ended { ok: c == 0, text: format!("exit code: {c}") }))
             }
+            Process::Room(r) => r.try_wait(),
         }
     }
 
@@ -144,6 +148,7 @@ impl Process {
                 let code = program.wait(Some(Duration::from_secs(10)))?;
                 code.map(|c| Ended { ok: c == 0, text: format!("exit code: {c}") }).ok_or_else(|| io::Error::other("it did not end"))
             }
+            Process::Room(r) => r.end(),
         }
     }
 
@@ -163,6 +168,7 @@ impl Process {
             Process::Boxed { program, .. } => {
                 let _ = program.kill();
             }
+            Process::Room(_) => {} // `end` asks for it
         }
     }
 }

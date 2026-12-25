@@ -14,6 +14,10 @@ synth = []
 # Asks libbluray for a second opinion: the questions, and what is made of its answers. libbluray itself is in
 # wittybluray-libbluray.
 libbluray = []
+# For the run that proves a system (scripts/room-trial.py), never in what is shipped: Java is tried in a room before the
+# system is marked as proven, and `trial-open` puts a plain program in the place of the platform.
+trial = []
+trial-open = ["trial"]
 
 [dependencies]
 witty-isofs.workspace = true
@@ -41,7 +45,7 @@ seccompiler = { version = "0.5", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 # The box round a disc's Java: an AppContainer and a job.
-witty-sandbox = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "8a25ef5127c31ab51620dca1ccc5d02b42d480af" }
+witty-sandbox = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "b6ea990fcbae3375feae43be04b104c17a46ae18" }
 # What a disc's Java holds and uses, read from Windows itself (bdj/limits.rs).
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 

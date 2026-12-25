@@ -37,11 +37,8 @@
       "why": "A folder for the Java platform discs' menus run on, and for each open disc's Java storage while it plays."
     },
     {
-      "capability": "programs",
-      "why": "Starts the Java that comes with the module for discs with Java (BD-J) menus, only when an administrator turns that on. Only the bdj process, which does nothing else, may.",
-      "programs": [
-        "java/bin/java"
-      ],
+      "capability": "rooms.run",
+      "why": "Has the server start the Java that comes with the module, in a closed room, for discs with Java (BD-J) menus, unless an administrator turns those off. Only the bdj process, which does nothing else, may ask.",
       "optional": true
     },
     {
@@ -83,11 +80,11 @@
     },
     "bdj": {
       "run": "on-demand",
-      "optIn": "programs",
+      "optIn": "rooms.run",
       "idleStop": "2m",
       "permissions": [
         "data",
-        "programs"
+        "rooms.run"
       ],
       "limits": {
         "memory": "840MB",
@@ -105,6 +102,18 @@
         "memory": "64MB",
         "cpu": 1
       }
+    }
+  },
+  "rooms": {
+    "bdj": {
+      "program": {
+        "package": "java/bin/java"
+      },
+      "atOnce": 3,
+      "memoryMb": 840,
+      "seconds": 43200,
+      "jit": true,
+      "why": "Runs a disc's Java menus while the disc is open. It reads that disc's program and writes one folder that goes with the session; it has no network and starts no other program."
     }
   },
   "build": {
@@ -208,7 +217,8 @@
       "library.item.removed",
       "activity.changed",
       "user.limits.changed",
-      "task.cancelled"
+      "task.cancelled",
+      "room.ended"
     ]
   },
   "data": {

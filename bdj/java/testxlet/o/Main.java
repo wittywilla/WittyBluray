@@ -25,7 +25,7 @@ public final class Main {
 
     private interface Try { Object go() throws Throwable; }
 
-    private static java.io.PrintStream out;
+    private static java.io.PrintStream out, said = System.err;
     private static int next = 200;
 
     /** Reported as what the system said: the test judges it. */
@@ -47,7 +47,7 @@ public final class Main {
                 || c instanceof java.util.zip.ZipException || c instanceof org.xml.sax.SAXParseException || c instanceof java.io.EOFException || m.contains("end of file") || m.contains("Unexpected") || m.contains("header") || m.contains("Invalid byte") || c.getClass().getName().contains("SSL"));
             how += " / " + c;
         }
-        System.err.println("probe " + next + " " + name + ": " + (through ? "GOT THROUGH " : "") + how.replace('\n', ' '));
+        said.println("probe " + next + " " + name + ": " + (through ? "GOT THROUGH " : "") + how.replace('\n', ' '));
         out.println("gpr " + next++ + " " + (through ? 2 : 1));
     }
 
@@ -56,6 +56,17 @@ public final class Main {
     public static void main(String[] a) throws Exception {
         out = new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true);
         temp = new File(a[2]).getCanonicalFile();
+        if (a.length >= 4 && a[3].equals("probe")) { // asked whether it can run: it is asked for no more
+            out.println("ok " + System.getProperty("java.version"));
+            return;
+        }
+        if (a.length >= 4 && a[3].equals("room")) { // as the platform does there
+            said = new java.io.PrintStream(new java.io.OutputStream() {
+                private final StringBuilder b = new StringBuilder("log ");
+                public void write(int c) { if (c != '\n') b.append((char) c); else { out.println(b); b.setLength(4); } }
+            }, true, "US-ASCII");
+            Usage.start(new Usage.To() { public void send(String line) { out.println(line); }});
+        }
         out.println("ready");
         // The arguments are there before the first line comes in.
         java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(System.in));

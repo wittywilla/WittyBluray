@@ -9,9 +9,9 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Starts the runtime: java -cp runtime.jar witty.bdj.Main vfs-root persist-root temp-root [probe].
+ * Starts the runtime: java -cp runtime.jar witty.bdj.Main vfs-root persist-root temp-root [probe | refused | room].
  * Standard output is the link to the server, so anything else that prints goes
- * to standard error.
+ * to standard error, or in a room of the server's over the link as log messages.
  */
 public final class Main {
     private Main() {}
@@ -38,6 +38,12 @@ public final class Main {
                 if (!Sandbox.RENAME.containsKey(n) && !Sandbox.allowedJdk(n.replace('/', '.'))) Host.send("refused " + n);
             }
             java.lang.System.exit(0);
+        }
+        if (args.length >= 4 && args[3].equals("room")) {
+            PrintStream printed = new PrintStream(new Printed(), true, "UTF-8");
+            java.lang.System.setOut(printed);
+            java.lang.System.setErr(printed);
+            Usage.start(new Usage.To() { public void send(String line) { Host.send(line); }});
         }
         NoNetwork.install();
         Host.vfsRoot = new File(args[0]).getCanonicalPath();

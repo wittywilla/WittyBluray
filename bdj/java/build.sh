@@ -31,6 +31,6 @@ cp testxlet/p/doc.xml testxlet/p/dot.png testxlet/p/red.jpg testxlet/p/blue.gif 
 printf '\000\060' | dd of="$T/platform/p/Old.class" bs=1 seek=6 conv=notrunc 2>/dev/null
 "${B}jar" --create --date=2026-01-01T00:00:00Z --no-manifest --file ../testdata/platform.jar -C "$T/platform" .
 # The program that takes the platform's place in a test, to try the box outside Java by itself.
-"${B}javac" -nowarn --release 17 -Xlint:-options -encoding UTF-8 -d "$T/open" testxlet/o/Main.java
+"${B}javac" -nowarn --release 17 -Xlint:-options -encoding UTF-8 -d "$T/open" testxlet/o/Main.java src/witty/bdj/Usage.java
 "${B}jar" --create --date=2026-01-01T00:00:00Z --no-manifest --file ../testdata/open.jar -C "$T/open" .
 rm -rf "$T"

@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use super::said;
-use super::{Event, Host, JavaProbe, Limits, LocalJava, Options, export_program, sync_lines, title_lines};
+use super::{Event, Host, JavaProbe, Limits, LocalJava, Options, RoomHost, export_program, sync_lines, title_lines};
 use crate::open::Disc;
 use crate::session::{JavaHost, JavaLauncher, JavaSink};
 use crate::vm::Registers;
@@ -510,15 +510,33 @@ pub fn serve_link(data_dir: &Path, limits: Option<Limits>, query: &[(String, Str
     serve(l, query, out)
 }
 
+/// [`serve_link`] for a program that has its server start Java in a room: Java is started so and in no other way.
+pub fn serve_link_in_rooms(
+    data_dir: &Path,
+    rooms: Arc<dyn RoomHost>,
+    limits: Option<Limits>,
+    query: &[(String, String)],
+    out: Arc<dyn LinkOut>,
+) -> LinkServer {
+    let mut l = LocalJava::at(data_dir);
+    l.limits = limits;
+    match l.in_rooms(rooms) {
+        Ok(l) => serve(l, query, out),
+        Err(_) => failed("the Java process has no folder to write to".to_string(), out),
+    }
+}
+
+fn failed(error: String, out: Arc<dyn LinkOut>) -> LinkServer {
+    out.text(json(&Back::Failed { error }));
+    out.close();
+    LinkServer { host: None, out }
+}
+
 /// [`serve_link`] with the Java and folder a test names.
 pub(crate) fn serve(l: LocalJava, query: &[(String, String)], out: Arc<dyn LinkOut>) -> LinkServer {
     let data_dir = l.data_dir.as_path();
     let q = |k: &str| query.iter().find(|(n, _)| n == k).map_or("", |(_, v)| v.as_str());
-    let fail = |error: String| {
-        out.text(json(&Back::Failed { error }));
-        out.close();
-        LinkServer { host: None, out: out.clone() }
-    };
+    let fail = |error: String| failed(error, out.clone());
     if data_dir.as_os_str().is_empty() {
         return fail("the Java process has no folder to write to".to_string());
     }
@@ -543,6 +561,7 @@ pub(crate) fn serve(l: LocalJava, query: &[(String, String)], out: Arc<dyn LinkO
     let root = data_dir.join("bdj");
     let mut o = Options::new(java, root.clone(), sessions(data_dir).join(session), root.join("kept"));
     o.limits = l.limits;
+    o.way = l.way();
     let to = out.clone();
     o.on_event = Some(Box::new(move |e: Event| to.text(json(&Back::Event { kind: e.kind, args: e.args }))));
     let to = out.clone();

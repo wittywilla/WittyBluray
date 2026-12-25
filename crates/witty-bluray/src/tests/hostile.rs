@@ -27,7 +27,7 @@ pub(super) fn hostile(mode: &str, limits: Limits) -> Option<Hostile> {
     let obj = td.disc.bdj_object("00000").unwrap();
     let persist = TempDir::new();
     let (o, seen, cache, work) = recording(j, persist.path().to_path_buf(), Some(limits));
-    let store = o.work_dir.join("store");
+    let store = o.work_dir.join("own/store");
     let host = Host::start(&td.disc, o).unwrap();
     host.start_title(0xffff, &obj);
     Some(Hostile { host, seen, store, _keep: (td, cache, work, persist) })

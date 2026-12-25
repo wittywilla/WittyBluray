@@ -17,6 +17,7 @@ mod libbluray_link;
 mod model;
 mod prefs;
 mod reader;
+mod rooms;
 mod routes;
 mod scan;
 mod sections;

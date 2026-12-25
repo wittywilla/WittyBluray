@@ -12,6 +12,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use super::keep;
+use super::room::{RoomHost, Way};
 use super::link::one_start;
 use super::{Event, Host, Java, Limits, Options};
 use crate::open::Disc;
@@ -42,6 +43,8 @@ pub struct LocalJava {
     pub data_dir: PathBuf,
     /// What one process may use; `None` is [`Limits::default`].
     pub limits: Option<Limits>,
+    /// Has the server start Java in a room; `None` is a process of this program's own, in its own box.
+    rooms: Option<Arc<dyn RoomHost>>,
 }
 
 impl LocalJava {
@@ -60,7 +63,21 @@ impl LocalJava {
             named: None,
             data_dir: data_dir.into(),
             limits: None,
+            rooms: None,
         }
+    }
+
+    /// Has every Java started in a room. There is no other way then: where a room can't be, Java isn't started.
+    pub(crate) fn in_rooms(mut self, rooms: Arc<dyn RoomHost>) -> crate::Result<Self> {
+        // The server names the room's files by their real paths, and the arguments have to be the same.
+        self.data_dir = std::fs::canonicalize(&self.data_dir)?;
+        self.rooms = Some(rooms);
+        Ok(self)
+    }
+
+    /// How rooms are asked for, when they are.
+    pub(crate) fn way(&self) -> Option<Way> {
+        self.rooms.clone().map(|host| Way { host, data: self.data_dir.clone() })
     }
 
     /// Uses this Java (a program, or a folder holding `bin`). Only in test builds.
@@ -75,7 +92,11 @@ impl LocalJava {
         if let Some(j) = &self.named {
             return Java::for_test(j);
         }
-        Java::bundled()
+        let mut java = Java::bundled()?;
+        if self.rooms.is_some() {
+            java.path = std::fs::canonicalize(&java.path)?;
+        }
+        Ok(java)
     }
 
     fn root(&self) -> PathBuf {
@@ -93,7 +114,7 @@ impl LocalJava {
     pub fn probe(&self) -> crate::Result<JavaProbe> {
         let mut j = self.java()?;
         let path = j.path.display().to_string();
-        Ok(match j.probe(&self.root()) {
+        Ok(match j.probe_by(&self.root(), self.way().as_ref()) {
             Ok(version) => JavaProbe { version, path, cant_run: String::new() },
             Err(e) => JavaProbe { version: String::new(), path, cant_run: e.to_string() },
         })
@@ -110,6 +131,7 @@ impl JavaLauncher for LocalJava {
         let root = self.root();
         let mut o = Options::new(java, root.clone(), root.join("sessions").join(session), root.join("kept"));
         o.limits = self.limits;
+        o.way = self.way();
         let s = sink.clone();
         o.on_event = Some(Box::new(move |e: Event| s.event(e)));
         let s = sink.clone();

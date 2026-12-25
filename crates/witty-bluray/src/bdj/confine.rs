@@ -94,6 +94,17 @@ pub(crate) struct Places {
     pub store: PathBuf,
 }
 
+/// The one folder of a session that its Java writes: its storage and its temporary area are in it.
+pub(crate) const OWN: &str = "own";
+
+impl Places {
+    /// The places of a session, or of a question to Java, whose folder is `work`.
+    pub(crate) fn of(jar: PathBuf, work: &Path) -> Places {
+        let own = work.join(OWN);
+        Places { jar, disc: work.join("vfs"), temp: own.join("tmp"), store: own.join("store") }
+    }
+}
+
 /// The folder of a Java, from its program: the one that holds `bin`, when Java's own files are in it. Else just the
 /// program: a Java in `/bin` must not open the whole disk to the box.
 pub(crate) fn java_home(program: &Path) -> PathBuf {

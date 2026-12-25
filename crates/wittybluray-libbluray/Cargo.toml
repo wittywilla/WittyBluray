@@ -11,7 +11,7 @@ publish.workspace = true
 [dependencies]
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt"] }
-witty = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "ec8585ccdffbce67aeac8ae94be0158cf1344530" }
+witty = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "b6ea990fcbae3375feae43be04b104c17a46ae18" }
 witty-bluray = { path = "../witty-bluray", features = ["libbluray"] }
 
 [build-dependencies]
