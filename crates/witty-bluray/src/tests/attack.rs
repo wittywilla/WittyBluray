@@ -17,9 +17,12 @@ use crate::synth::TempDir;
 pub(super) const ATTACK_DONE: &str = "199";
 const ATTACK_FIRST: usize = 200;
 
+/// Never passes without running: with no Java it is listed as not run, and where one is named or asked for
+/// it must work. A release's gate counts only a run that says 76 probes or more.
 #[test]
+#[cfg_attr(not(java_to_try), ignore = "not run: needs Java (set JAVA_HOME and WMS_REQUIRE_JAVA=1)")]
 fn sandbox_holds() {
-    let Some(j) = java_for_test() else { return };
+    let j = java_for_test().expect("the box test needs a Java that can run the platform");
     let outer = crate::bdj::outer_box();
     eprintln!("the outer box: {outer:?}");
     #[cfg(target_os = "linux")]
@@ -53,7 +56,7 @@ fn sandbox_holds() {
     };
     let slash = secret.to_string_lossy().replace('\\', "/");
     let uri = format!("file:///{}", slash.trim_start_matches('/'));
-    let Some(td) = disc_with("attack.jar", bdjo("a.AttackXlet", &["probes"])) else { return };
+    let td = disc_with("attack.jar", bdjo("a.AttackXlet", &["probes"])).expect("attack.jar: run bdj/java/build.sh");
     let obj = td.disc.bdj_object("00000").unwrap();
     let persist = TempDir::new();
     let args = [
@@ -96,6 +99,7 @@ fn sandbox_holds() {
         n += 1;
     }
     eprintln!("{} probes, {} got out", n - ATTACK_FIRST, out.len());
+    assert!(n - ATTACK_FIRST >= 76, "only {} of the probes ran", n - ATTACK_FIRST);
     assert!(out.is_empty(), "got out:\n{}", out.join("\n"));
     assert_eq!(connections.load(Ordering::SeqCst), 0, "the disc reached a local port");
     for ext in ["", ".2", ".3", ".4"] {
