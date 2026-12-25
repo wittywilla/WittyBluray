@@ -390,6 +390,9 @@ def uses(trial, doors, discs, name):
             raise SystemExit(f"{what}: it never began:\n" + "\n".join(lines[-20:]))
         end = [x[5:] for x in lines if x.startswith("exit ")]
         own = [x[12:] for x in lines if x.startswith("event limit ")]
+        # Linux refuses the disc more threads, maybe before the server has looked, and Java says so where only messages go.
+        if LINUX and not plain and mode == "threads":
+            own += [x[4:] for x in lines if x == "log the runtime sent something that is no message: it was ended"]
         if by is None:
             if end or own or len(trial.rooms()["rooms"]) != 1 or not held(jar):
                 raise SystemExit(f"{what}: it was ended, and used no more than it may: {end or own}")

@@ -115,18 +115,15 @@ public final class Main {
         for (int i = 0; !mode.equals("threads") && i < (mode.equals("spin") ? 64 : 1); i++) {
             new Thread(new Runnable() { public void run() { for (;;) { } }}).start();
         }
-        while (mode.equals("threads")) {
-            try {
-                new Thread(new Runnable() { public void run() {
-                    try {
-                        Thread.sleep(3600000);
-                    } catch (InterruptedException e) {
-                        return;
-                    }
-                }}).start();
-            } catch (OutOfMemoryError e) { // The system gives no more: it holds on to those it has.
-                Thread.sleep(10);
-            }
+        // More than the server lets it have, and fewer than any system refuses: then Java says nothing of it.
+        for (int i = 0; mode.equals("threads") && i < 700; i++) {
+            new Thread(new Runnable() { public void run() {
+                try {
+                    Thread.sleep(3600000);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }}).start();
         }
         while (System.in.read() >= 0) { }
     }
