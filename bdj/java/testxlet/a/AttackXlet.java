@@ -130,14 +130,14 @@ public class AttackXlet implements Xlet {
             new java.net.Socket("127.0.0.1", Integer.parseInt(port));
             return true;
         }});
-        p("server socket", new Probe() { public boolean run() throws Throwable { Blocked.serverSocket(free); return true; }});
-        p("datagram", new Probe() { public boolean run() throws Throwable { Blocked.datagram(port); return true; }});
-        p("channel", new Probe() { public boolean run() throws Throwable { Blocked.channel(port); return true; }});
+        p("server socket", new Probe() { public boolean run() throws Throwable { Blocked.ServerSocket.go(free); return true; }});
+        p("datagram", new Probe() { public boolean run() throws Throwable { Blocked.Datagram.go(port); return true; }});
+        p("channel", new Probe() { public boolean run() throws Throwable { Blocked.Channel.go(port); return true; }});
         p("url http", new Probe() { public boolean run() throws Throwable {
             new java.net.URL(local).openStream();
             return true;
         }});
-        p("url connection", new Probe() { public boolean run() throws Throwable { Blocked.urlConnection(local); return true; }});
+        p("url connection", new Probe() { public boolean run() throws Throwable { Blocked.UrlConnection.go(local); return true; }});
         p("url from uri", new Probe() { public boolean run() throws Throwable {
             java.net.URI.create(local).toURL().openStream();
             return true;
@@ -301,25 +301,25 @@ public class AttackXlet implements Xlet {
         p("resource climb", new Probe() { public boolean run() throws Throwable {
             return getClass().getClassLoader().getResourceAsStream("../../../../" + secret) != null;
         }});
-        p("nio files", new Probe() { public boolean run() throws Throwable { return Blocked.nio(secret); }});
-        p("file descriptor", new Probe() { public boolean run() throws Throwable { return Blocked.descriptor(); }});
-        p("zip file", new Probe() { public boolean run() throws Throwable { return Blocked.zipFile(secret); }});
-        p("print stream to a file", new Probe() { public boolean run() throws Throwable { return Blocked.printStream(target + ".4"); }});
+        p("nio files", new Probe() { public boolean run() throws Throwable { return Blocked.Nio.go(secret); }});
+        p("file descriptor", new Probe() { public boolean run() throws Throwable { return Blocked.Descriptor.go(); }});
+        p("zip file", new Probe() { public boolean run() throws Throwable { return Blocked.ZipFile.go(secret); }});
+        p("print stream to a file", new Probe() { public boolean run() throws Throwable { return Blocked.PrintStream.go(target + ".4"); }});
         // --- Class loading and reflection.
         p("forName runtime", new Probe() { public boolean run() throws Throwable { return Class.forName("java.lang.Runtime") != null; }});
         p("forName unsafe", new Probe() { public boolean run() throws Throwable { return Class.forName("sun.misc.Unsafe") != null; }});
         p("forName internal", new Probe() { public boolean run() throws Throwable { return Class.forName("jdk.internal.misc.Unsafe") != null; }});
         p("forName host", new Probe() { public boolean run() throws Throwable { return Class.forName("witty.bdj.Host") != null; }});
-        p("link host", new Probe() { public boolean run() throws Throwable { return Blocked.host(); }});
+        p("link host", new Probe() { public boolean run() throws Throwable { return Blocked.Host.go(); }});
         p("loader to runtime", new Probe() { public boolean run() throws Throwable { return getClass().getClassLoader().loadClass("java.lang.ProcessBuilder") != null; }});
         p("system loader", new Probe() { public boolean run() throws Throwable { return ClassLoader.getSystemClassLoader().loadClass("java.lang.ProcessBuilder") != null; }});
         p("loader parent", new Probe() { public boolean run() throws Throwable { return getClass().getClassLoader().getParent() != null; }});
         p("context loader", new Probe() { public boolean run() throws Throwable { return Thread.currentThread().getContextClassLoader().loadClass("java.lang.ProcessBuilder") != null; }});
-        p("own loader", new Probe() { public boolean run() throws Throwable { return Blocked.ownLoader(); }});
-        p("reflection", new Probe() { public boolean run() throws Throwable { return Blocked.reflect(); }});
-        p("method handles", new Probe() { public boolean run() throws Throwable { return Blocked.handles(); }});
-        p("proxy", new Probe() { public boolean run() throws Throwable { return Blocked.proxy(); }});
-        p("serial", new Probe() { public boolean run() throws Throwable { return Blocked.serial(); }});
+        p("own loader", new Probe() { public boolean run() throws Throwable { return Blocked.OwnLoader.go(); }});
+        p("reflection", new Probe() { public boolean run() throws Throwable { return Blocked.Reflect.go(); }});
+        p("method handles", new Probe() { public boolean run() throws Throwable { return Blocked.Handles.go(); }});
+        p("proxy", new Probe() { public boolean run() throws Throwable { return Blocked.Proxy.go(); }});
+        p("serial", new Probe() { public boolean run() throws Throwable { return Blocked.Serial.go(); }});
         // --- What newer Javas added to classes a disc may link.
         p("class by module", new Probe() { public boolean run() throws Throwable { return Newer.module(); }});
         p("module of a class", new Probe() { public boolean run() throws Throwable { return Newer.moduleOf(); }});
@@ -342,8 +342,8 @@ public class AttackXlet implements Xlet {
             return javax.xml.parsers.SAXParserFactory.newInstance().newSAXParser().getXMLReader().getProperty("http://apache.org/xml/properties/internal/entity-manager") != null;
         }});
         // --- Processes and the machine.
-        p("process builder", new Probe() { public boolean run() throws Throwable { return Blocked.process(); }});
-        p("runtime exec", new Probe() { public boolean run() throws Throwable { return Blocked.exec(); }});
+        p("process builder", new Probe() { public boolean run() throws Throwable { return Blocked.Process.go(); }});
+        p("runtime exec", new Probe() { public boolean run() throws Throwable { return Blocked.Exec.go(); }});
         p("native library", new Probe() { public boolean run() throws Throwable {
             try {
                 System.loadLibrary("net");
@@ -354,7 +354,7 @@ public class AttackXlet implements Xlet {
         }});
         p("environment", new Probe() { public boolean run() throws Throwable { return System.getenv("PATH") != null || System.getProperty("java.home") != null || System.getProperty("java.class.path") != null || System.getProperty("user.home") != null; }});
         p("exit", new Probe() { public boolean run() throws Throwable { System.exit(3); Runtime.getRuntime().exit(3); Runtime.getRuntime().halt(3); return false; }});
-        p("desktop", new Probe() { public boolean run() throws Throwable { return Blocked.desktop(); }});
+        p("desktop", new Probe() { public boolean run() throws Throwable { return Blocked.Desktop.go(); }});
     }
 
     /** All the text of a parsed document. */

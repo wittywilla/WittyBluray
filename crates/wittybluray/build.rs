@@ -13,6 +13,6 @@ fn main() {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
         witty_disc_routes::playback::BLURAY,
     )
-        .expect("write the disc.playback.bluray contract");
+    .expect("write the disc.playback.bluray contract");
     println!("cargo::rerun-if-changed=build.rs");
 }

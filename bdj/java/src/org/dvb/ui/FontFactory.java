@@ -15,17 +15,25 @@ public class FontFactory {
     public FontFactory() throws FontFormatException, IOException {}
     public FontFactory(witty.shim.URL u) throws FontFormatException, IOException {}
 
+    private static java.io.File file(String name) {
+        try {
+            return Host.real(Host.DISC + "/BDMV/AUXDATA/" + name, false);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
     private static synchronized String fileFor(String name) {
         if (index == null) {
             index = new HashMap<String, String>();
-            java.io.File f = new java.io.File(new java.io.File(Host.vfsRoot, "BDMV/AUXDATA"), "dvb.fontindex");
-            if (f.isFile()) {
+            java.io.File f = file("dvb.fontindex");
+            if (f != null && f.isFile()) {
                 try {
                     String s = new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8");
                     java.util.regex.Matcher m = java.util.regex.Pattern.compile("<name>\\s*([^<]+?)\\s*</name>.*?<filename>\\s*([^<]+?)\\s*</filename>", java.util.regex.Pattern.DOTALL).matcher(s);
                     while (m.find()) index.put(m.group(1), m.group(2));
                 } catch (IOException e) {
-                    Host.log("font index: " + e);
+                    Host.log("the font index can't be read");
                 }
             }
         }
@@ -40,12 +48,14 @@ public class FontFactory {
             if (base == null) {
                 String file = fileFor(name);
                 if (file == null) return new Font("SansSerif", style, size);
-                java.io.File f = new java.io.File(new java.io.File(Host.vfsRoot, "BDMV/AUXDATA"), new java.io.File(file).getName());
-                if (!f.isFile()) throw new FontNotAvailableException(name);
+                java.io.File f = file(new java.io.File(file).getName());
+                if (f == null || !f.isFile()) throw new FontNotAvailableException(name);
                 try {
                     base = Font.createFont(Font.TRUETYPE_FONT, f);
                 } catch (java.awt.FontFormatException e) {
                     throw new FontFormatException(name);
+                } catch (IOException e) {
+                    throw new IOException(name);
                 }
                 loaded.put(name, base);
             }

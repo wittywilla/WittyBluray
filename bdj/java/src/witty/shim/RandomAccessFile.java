@@ -17,15 +17,7 @@ public class RandomAccessFile implements DataInput, DataOutput, Closeable {
     private final java.io.RandomAccessFile f;
     public RandomAccessFile(String path, String mode) throws java.io.FileNotFoundException { f = new java.io.RandomAccessFile(check(path, mode), mode); }
     public RandomAccessFile(File file, String mode) throws java.io.FileNotFoundException { this(file.getPath(), mode); }
-    private static java.io.File check(String p, String mode) throws java.io.FileNotFoundException {
-        try {
-            return Roots.resolve(p, mode.indexOf('w') >= 0);
-        } catch (java.io.FileNotFoundException e) {
-            throw e;
-        } catch (IOException e) {
-            throw new java.io.FileNotFoundException(p);
-        }
-    }
+    private static java.io.File check(String p, String mode) throws java.io.FileNotFoundException { return Roots.open(p, mode.indexOf('w') >= 0); }
     private void grow(long n) throws IOException {
         long more = f.getFilePointer() + n - f.length();
         if (more > 0) Roots.charge(more);

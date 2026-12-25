@@ -207,6 +207,61 @@ public class PlatformXlet implements Xlet {
             new java.util.Properties().list(System.out);
             return true;
         }});
+        c("a class file of Java 1.4", new Check() { public boolean run() { return Old.sum(new int[] {1, -2, 3}) == 4; }});
+        c("file names say nothing of this computer", new Check() { public boolean run() throws Throwable {
+            String s = File.separator, top = s.equals("/") ? "/" : "B:\\";
+            if (!persist.equals(top + "store") || !System.getProperty("bluray.vfs.root").equals(top + "disc") || !System.getProperty("java.io.tmpdir").equals(top + "temp")) throw new Exception(persist);
+            if (!new File("a").getAbsolutePath().equals(top + "disc" + s + "a")) throw new Exception(new File("a").getAbsolutePath());
+            File f = new File(persist + "/x/../y/./z");
+            if (!f.getCanonicalPath().equals(persist + s + "y" + s + "z")) throw new Exception(f.getCanonicalPath());
+            if (f.toURI().toString().indexOf("/store/x/") < 0 || f.toURL().toString().indexOf("/store/x/") < 0) throw new Exception(f.toURI() + " " + f.toURL());
+            String[] none = {persist + "/none", persist, "none", persist + "/none/none", "/etc/none", "../../../../none"};
+            for (int i = 0; i < none.length; i++) {
+                try {
+                    new FileInputStream(none[i]).close();
+                    throw new Exception("opened " + none[i]);
+                } catch (java.io.IOException e) {
+                    if (e.getMessage().indexOf(none[i]) != 0) throw e;
+                }
+                if (i == 0 || i == 2) continue;
+                try {
+                    new RandomAccessFile(none[i], "rw").close();
+                    throw new Exception("made " + none[i]);
+                } catch (java.io.IOException e) {
+                    if (e.getMessage().indexOf(none[i]) != 0) throw e;
+                }
+            }
+            return new File(persist).list() != null && !new File(persist).delete() && new File("/").list() == null && new File("BDMV").isDirectory();
+        }});
+        c("a time that is none", new Check() { public boolean run() throws Throwable {
+            // The server takes numbers within bounds only; a slip of a disc's must not end its menu.
+            javax.media.Player pl = javax.media.Manager.createPlayer(new javax.media.MediaLocator("bd://0.PLAYLIST:00001"));
+            pl.setMediaTime(new javax.media.Time(Long.MIN_VALUE));
+            pl.setMediaTime(new javax.media.Time(Double.NaN));
+            pl.setMediaTime(new javax.media.Time(Double.POSITIVE_INFINITY));
+            pl.setRate(Float.NaN);
+            pl.setRate(Float.NEGATIVE_INFINITY);
+            pl.setRate(1);
+            pl.setMediaTime(new javax.media.Time(0L));
+            return true;
+        }});
+        c("sums and chance", new Check() { public boolean run() throws Throwable {
+            byte[] sha = java.security.MessageDigest.getInstance("SHA-1").digest(new byte[0]);
+            return sha.length == 20 && (sha[0] & 255) == 0xda && java.security.MessageDigest.getInstance("MD5").digest(new byte[0]).length == 16
+                && new java.security.SecureRandom().generateSeed(8).length == 8 && new java.security.SecureRandom().nextLong() != 0 && java.util.UUID.randomUUID() != null;
+        }});
+        c("texts of East Asia", new Check() { public boolean run() throws Throwable {
+            return "\u65e5\u672c".getBytes("Shift_JIS").length == 4 && "\u65e5\u672c".getBytes("EUC-JP").length == 4 && new String("\ud55c".getBytes("EUC-KR"), "EUC-KR").equals("\ud55c");
+        }});
+        c("time and place", new Check() { public boolean run() throws Throwable {
+            return new java.text.SimpleDateFormat("yyyy-MM-dd").format(new java.util.Date(0)).startsWith("19") && java.util.Calendar.getInstance() != null && java.util.TimeZone.getTimeZone("Asia/Tokyo").getRawOffset() == 9 * 3600 * 1000;
+        }});
+        c("a timer and a waiting thread", new Check() { public boolean run() throws Throwable {
+            final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+            java.util.Timer t = new java.util.Timer(true);
+            t.schedule(new java.util.TimerTask() { public void run() { l.countDown(); } }, 5);
+            return l.await(5, java.util.concurrent.TimeUnit.SECONDS);
+        }});
         c("regular expressions", new Check() { public boolean run() { return java.util.regex.Pattern.compile("a+").matcher("aa").matches(); }});
         c("media by url", new Check() { public boolean run() throws Throwable {
             return javax.media.Manager.createPlayer(new javax.media.MediaLocator(new java.net.URL("bd://1.PLAYLIST:00001"))) != null
@@ -240,6 +295,57 @@ public class PlatformXlet implements Xlet {
             b.dispose();
             return true;
         }});
+        // --- Pictures and letters, by the parts of Java that draw them.
+        c("jpeg", new Check() { public boolean run() throws Throwable { return near(at("/p/red.jpg", 8, 8), 255, 0, 0); }});
+        c("gif", new Check() { public boolean run() throws Throwable { return near(at("/p/blue.gif", 8, 8), 0, 0, 255); }});
+        c("letters", new Check() { public boolean run() throws Throwable {
+            String[] names = {"SansSerif", "Serif", "Monospaced", "Dialog", "no such font"};
+            for (int i = 0; i < names.length; i++) {
+                Font f = new Font(names[i], i % 2 == 0 ? Font.PLAIN : Font.BOLD, 40);
+                if (inked(f, "Menu") < 100) throw new Exception(names[i] + " draws nothing");
+            }
+            return true;
+        }});
+        c("a font of the disc's", new Check() { public boolean run() throws Throwable {
+            Font f = Font.createFont(Font.TRUETYPE_FONT, getClass().getResourceAsStream("/p/box.ttf")).deriveFont(40f);
+            int n = inked(f, "M"); // its M is a box of 40 by 40
+            if (n < 1400 || n > 1700) throw new Exception(n + " points");
+            return true;
+        }});
+        c("turned and scaled", new Check() { public boolean run() throws Throwable {
+            java.awt.image.BufferedImage from = new java.awt.image.BufferedImage(20, 20, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g = from.createGraphics();
+            g.setPaint(new java.awt.GradientPaint(0, 0, Color.green, 20, 0, Color.green));
+            g.fillRect(0, 0, 20, 20);
+            g.dispose();
+            java.awt.image.BufferedImage to = new java.awt.image.BufferedImage(60, 60, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            g = to.createGraphics();
+            g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.rotate(0.3, 30, 30);
+            g.drawImage(from, 5, 5, 50, 50, null);
+            g.dispose();
+            java.awt.image.BufferedImage soft = new java.awt.image.ConvolveOp(new java.awt.image.Kernel(1, 3, new float[] {0.25f, 0.5f, 0.25f})).filter(to, null);
+            java.awt.image.BufferedImage big = new java.awt.image.AffineTransformOp(java.awt.geom.AffineTransform.getScaleInstance(2, 2), java.awt.image.AffineTransformOp.TYPE_BILINEAR).filter(soft, null);
+            java.awt.image.BufferedImage grey = new java.awt.image.ColorConvertOp(java.awt.color.ColorSpace.getInstance(java.awt.color.ColorSpace.CS_GRAY), null).filter(big, null);
+            return near(big.getRGB(60, 60), 0, 255, 0) && (grey.getRGB(60, 60) & 255) > 50;
+        }});
+        c("applications find each other", new Check() { public boolean run() throws Throwable {
+            java.rmi.Remote me = new java.rmi.Remote() {};
+            org.dvb.io.ixc.IxcRegistry.bind(ctx, "me", me);
+            try {
+                org.dvb.io.ixc.IxcRegistry.bind(ctx, "me", me);
+                return false;
+            } catch (java.rmi.AlreadyBoundException e) {
+                // As it should be.
+            }
+            try {
+                org.dvb.io.ixc.IxcRegistry.lookup(ctx, "/1/1/nobody");
+                return false;
+            } catch (java.rmi.NotBoundException e) {
+                java.io.IOException x = new java.rmi.RemoteException("a", e);
+                return x.getCause() == e && org.dvb.io.ixc.IxcRegistry.lookup(ctx, "me") == me;
+            }
+        }});
         // --- Drawing straight to the screen, as most animated menus do.
         c("direct drawing", new Check() { public boolean run() {
             HScene s = HSceneFactory.getInstance().getDefaultHScene();
@@ -262,5 +368,32 @@ public class PlatformXlet implements Xlet {
             return l != null && !org.bluray.bdplus.Status.isPresent()
                 && org.bluray.bdplus.Status.getStatus() == org.bluray.bdplus.Status.NOT_PRESENT;
         }});
+    }
+
+    private int at(String picture, int x, int y) throws Exception {
+        Image i = Toolkit.getDefaultToolkit().getImage(getClass().getResource(picture));
+        java.awt.image.BufferedImage b = new java.awt.image.BufferedImage(16, 16, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics g = b.getGraphics();
+        g.drawImage(i, 0, 0, null);
+        g.dispose();
+        return b.getRGB(x, y);
+    }
+
+    private static boolean near(int argb, int r, int g, int b) {
+        return (argb >>> 24) == 255 && Math.abs((argb >> 16 & 255) - r) < 12 && Math.abs((argb >> 8 & 255) - g) < 12 && Math.abs((argb & 255) - b) < 12;
+    }
+
+    /** How many points a text in this font colours, and that its width is told. */
+    private static int inked(Font f, String text) throws Exception {
+        java.awt.image.BufferedImage b = new java.awt.image.BufferedImage(200, 60, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = b.createGraphics();
+        g.setFont(f);
+        g.setColor(Color.white);
+        g.drawString(text, 5, 45);
+        if (g.getFontMetrics().stringWidth(text) <= 0) throw new Exception("no width");
+        g.dispose();
+        int n = 0;
+        for (int y = 0; y < 60; y++) for (int x = 0; x < 200; x++) if ((b.getRGB(x, y) >>> 24) > 127) n++;
+        return n;
     }
 }

@@ -387,14 +387,6 @@ fn player_setting(n: usize) -> bool {
     n == 13 || (15..=21).contains(&n) || (23..=31).contains(&n) || (48..=61).contains(&n) || n >= 96
 }
 
-fn short_reason(a: &[String]) -> String {
-    if a.len() < 2 {
-        return "unknown error".to_string();
-    }
-    let r = a[1..].join(" ");
-    r.chars().take(120).collect()
-}
-
 fn or_dash(s: String) -> String {
     if s.is_empty() { "-".to_string() } else { s }
 }
@@ -540,13 +532,13 @@ impl Core {
             }
             "appfailed" => {
                 self.bd.failed += 1;
-                self.warn(&format!("a BD-J application failed: {}", a.join(" ")));
+                self.warn("a BD-J application failed");
                 // A title whose applications will not run is what happens without Java, so it ends
                 // the same way: the disc plays from its playlists.
                 let n = self.bd.obj.as_ref().map(|o| o.autostart().len());
                 let drawn = self.bd.host.as_ref().is_some_and(|h| h.version() == 0);
                 if n.is_some_and(|n| self.bd.failed >= n) && drawn {
-                    self.bdj_fallback(&format!("This disc's menu could not run ({}). Playing the main feature.", short_reason(a)));
+                    self.bdj_fallback("This disc's menu could not run. Playing the main feature.");
                 }
             }
             "appdestroyed" => {
@@ -721,7 +713,7 @@ impl Core {
         };
         if let Err(e) = res {
             self.warn(&format!("could not play what a BD-J application asked for (playlist {n}): {e}"));
-            host.send(&format!("playfailed {}", e.to_string().replace(' ', "-")));
+            host.send("playfailed cannot-play");
             return;
         }
         self.current = Some(self.bdj_over(p));

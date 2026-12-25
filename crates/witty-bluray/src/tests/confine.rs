@@ -330,8 +330,14 @@ fn it_has_a_network_and_user_of_its_own() {
     }
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let r = room();
-    let show = |f: &str| boxed(&r.places, &format!("while read -r l; do echo \"$l\"; done < {f}"));
-    let dev = show("/proc/net/dev");
+    // Looked at from outside, while the shell waits for its next line: in the box these can't be read at all.
+    let wait = "echo ALIVE; read l".to_string();
+    let shell = if Path::new("/bin/dash").exists() { "/bin/dash" } else { "/bin/sh" };
+    let mut s = proc::start(Path::new(shell), &["-c".to_string(), wait], &r.places, None).expect("the shell starts");
+    s.stdout.read_exact(&mut [0; 6]).expect("the shell runs");
+    let pid = s.process.id();
+    let show = |f: &str| std::fs::read_to_string(f.replace("self", &pid.to_string())).unwrap_or_else(|e| panic!("{f}: {e}"));
+    let dev = show("/proc/self/net/dev");
     assert!(dev.contains("lo:"), "{dev}");
     for line in dev.lines().skip(2) {
         if let Some((name, _)) = line.trim().split_once(':') {
@@ -340,7 +346,12 @@ fn it_has_a_network_and_user_of_its_own() {
     }
     // The listener above is in the server's network: the confined process can't see it.
     let port = format!(":{:04X} ", l.local_addr().unwrap().port());
-    assert!(!show("/proc/net/tcp").contains(&port), "it sees the server's own sockets");
+    assert!(std::fs::read_to_string("/proc/self/net/tcp").unwrap().contains(&port));
+    assert!(!show("/proc/self/net/tcp").contains(&port), "it sees the server's own sockets");
+    for f in ["/proc/self/net/tcp", "/proc/self/status", "/proc/1/cmdline", "/etc/passwd", "/etc/hostname"] {
+        let out = boxed(&r.places, &format!("read l < {f} && echo READ"));
+        assert!(!out.contains("READ"), "{f}: {out}");
+    }
     let me = std::fs::read_to_string("/proc/self/status").unwrap();
     let id = |key: &str| me.lines().find(|l| l.starts_with(key)).unwrap().split_whitespace().nth(1).unwrap().to_string();
     for (file, id) in [("/proc/self/uid_map", id("Uid:")), ("/proc/self/gid_map", id("Gid:"))] {
@@ -348,4 +359,141 @@ fn it_has_a_network_and_user_of_its_own() {
         assert_eq!(map.split_whitespace().collect::<Vec<_>>(), [&id, &id, "1"], "only the server's own is mapped");
     }
     assert_eq!(show("/proc/self/setgroups").trim(), "deny", "it can't take on other groups");
+}
+
+/// Every way to the network, the system's services and the machine's names, tried by a program of our own in Java's
+/// place, with no Java round it.
+#[cfg(unix)]
+#[test]
+fn it_reaches_nobody() {
+    use std::os::unix::net::UnixListener;
+    if !there(outer_box().whole(), "everything") {
+        return;
+    }
+    let mut r = room();
+    // What it runs is this test program, which it may read as it may the jar.
+    let me = std::env::current_exe().unwrap();
+    r.places.jar = me.clone();
+    let tcp4 = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let tcp6 = std::net::TcpListener::bind("[::1]:0").ok();
+    let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let local = UnixListener::bind(r.places.temp.join("s")).unwrap();
+    tcp4.set_nonblocking(true).unwrap();
+    udp.set_nonblocking(true).unwrap();
+    local.set_nonblocking(true).unwrap();
+    let port6 = tcp6.as_ref().map_or(9, |l| l.local_addr().unwrap().port());
+    let told = format!("{} {port6} {}", tcp4.local_addr().unwrap().port(), udp.local_addr().unwrap().port());
+    std::fs::write(r.places.temp.join("ports"), told).unwrap();
+    let args = ["--exact", "tests::confine::child_tries_every_door", "--ignored", "--nocapture", "--test-threads=1"];
+    let (ended, out) = runs(&r.places, &me, &args);
+    eprintln!("{out}");
+    assert!(out.contains("ALL TRIED"), "it did not run to its end ({ended}): {out}");
+    // Without a namespace of its own, a program on Linux can still ask the machine's name, and tell nobody.
+    #[cfg(target_os = "linux")]
+    let told = !crate::bdj::confine::linux::namespaces();
+    #[cfg(not(target_os = "linux"))]
+    let told = false;
+    let open: Vec<&str> = out.lines().filter(|l| l.contains("OPEN ") && !(told && l.contains("the machine's name"))).collect();
+    assert!(open.is_empty(), "{open:?}");
+    assert!(tcp4.accept().is_err() && local.accept().is_err() && udp.recv(&mut [0; 9]).is_err(), "something arrived");
+}
+
+/// What `it_reaches_nobody` starts in the box. Addresses are this machine's own listeners, or go nowhere (TEST-NET).
+#[cfg(unix)]
+#[test]
+#[ignore = "run in the box by another test"]
+#[allow(unsafe_code)]
+fn child_tries_every_door() {
+    use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
+    fn say(what: &str, open: bool) {
+        println!("\n{} {what}", if open { "OPEN" } else { "shut" });
+    }
+    let short = Duration::from_millis(300);
+    let ports: Vec<u16> = std::fs::read_to_string("ports").unwrap().split(' ').map(|p| p.parse().unwrap()).collect();
+    let to = |a: String| TcpStream::connect_timeout(&a.parse::<SocketAddr>().unwrap(), short);
+    // An address that goes nowhere times out where the network is there: only a refusal is shut.
+    let refused = |e: &std::io::Error| e.kind() == std::io::ErrorKind::PermissionDenied;
+    for a in [format!("127.0.0.1:{}", ports[0]), format!("[::1]:{}", ports[1]), "192.0.2.1:80".into(), "[2001:db8::1]:80".into()] {
+        say(&a, to(a.clone()).err().is_none_or(|e| !refused(&e)));
+    }
+    say("listening", TcpListener::bind("127.0.0.1:0").is_ok());
+    say("UDP", UdpSocket::bind("127.0.0.1:0").and_then(|u| u.send_to(b"x", ("127.0.0.1", ports[2]))).is_ok());
+    say("multicast", UdpSocket::bind("0.0.0.0:0").and_then(|u| u.send_to(b"x", "233.252.0.1:9")).is_ok());
+    say("a unix socket", std::os::unix::net::UnixStream::connect("s").is_ok());
+    say("a new unix socket", std::os::unix::net::UnixListener::bind("t").is_ok());
+    say("a name", ("host.invalid", 80).to_socket_addrs().is_ok() || ("witty.test", 80).to_socket_addrs().is_ok());
+    for (what, domain, kind) in [
+        ("an IPv4 socket", libc::AF_INET, libc::SOCK_STREAM),
+        ("an IPv6 socket", libc::AF_INET6, libc::SOCK_STREAM),
+        ("a UDP socket", libc::AF_INET, libc::SOCK_DGRAM),
+        ("a raw socket", libc::AF_INET, libc::SOCK_RAW),
+        ("a unix socket of any kind", libc::AF_UNIX, libc::SOCK_STREAM),
+        #[cfg(target_os = "linux")]
+        ("a netlink socket", libc::AF_NETLINK, libc::SOCK_RAW),
+        #[cfg(target_os = "linux")]
+        ("a vsock socket", libc::AF_VSOCK, libc::SOCK_STREAM),
+        #[cfg(target_os = "macos")]
+        ("a system socket", libc::AF_SYSTEM, libc::SOCK_DGRAM),
+    ] {
+        // SAFETY: takes no pointers; what it gives is only looked at.
+        say(what, unsafe { libc::socket(domain, kind, 0) } >= 0);
+    }
+    let mut name = [0_u8; 256];
+    // SAFETY: the buffer has the size given.
+    let named = unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) } == 0;
+    say("the machine's name", named && !name.starts_with(b"localhost\0"));
+    for f in ["/etc/passwd", "/etc/hosts", "/etc/resolv.conf", "/etc/machine-id", "/proc/1/cmdline", "/proc/net/tcp"] {
+        say(f, std::fs::read(f).is_ok());
+    }
+    for d in ["/Users", "/home", "/tmp", "/etc", "/Library", "/Volumes", "/mnt", "/proc"] {
+        say(d, std::fs::read_dir(d).is_ok());
+    }
+    #[cfg(target_os = "macos")]
+    macos_doors(say);
+    println!("\nALL TRIED");
+}
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn macos_doors(say: fn(&str, bool)) {
+    use std::ffi::{CString, c_char, c_int, c_uint};
+    unsafe extern "C" {
+        static bootstrap_port: c_uint;
+        fn bootstrap_look_up(bp: c_uint, name: *const c_char, port: *mut c_uint) -> c_int;
+        fn bootstrap_check_in(bp: c_uint, name: *const c_char, port: *mut c_uint) -> c_int;
+    }
+    for s in [
+        "com.apple.trustd",
+        "com.apple.trustd.agent",
+        "com.apple.system.opendirectoryd.libinfo",
+        "com.apple.system.logger",
+        "com.apple.system.notification_center",
+        "com.apple.logd",
+        "com.apple.cfprefsd.daemon",
+        "com.apple.cfprefsd.agent",
+        "com.apple.fonts",
+        "com.apple.FontObjectsServer",
+        "com.apple.dnssd.service",
+        "com.apple.SystemConfiguration.configd",
+        "com.apple.nsurlsessiond",
+        "com.apple.pasteboard.1",
+        "com.apple.coreservices.launchservicesd",
+    ] {
+        let (n, mut port) = (CString::new(s).unwrap(), 0);
+        // SAFETY: a C string and a place for the answer, both live.
+        say(s, unsafe { bootstrap_look_up(bootstrap_port, n.as_ptr(), &mut port) } == 0);
+    }
+    let (n, mut port) = (CString::new("witty.test.service").unwrap(), 0);
+    // SAFETY: as above.
+    say("a service of its own", unsafe { bootstrap_check_in(bootstrap_port, n.as_ptr(), &mut port) } == 0);
+    for s in ["kern.hostname", "kern.uuid", "kern.bootsessionuuid", "kern.boottime", "net.inet.tcp.pcblist64"] {
+        let (n, mut b, mut l) = (CString::new(s).unwrap(), [0_u8; 256], 256_usize);
+        // SAFETY: a C string, and a buffer of the size given.
+        let r = unsafe { libc::sysctlbyname(n.as_ptr(), b.as_mut_ptr().cast(), &mut l, std::ptr::null_mut(), 0) };
+        let small = std::io::Error::last_os_error().raw_os_error() == Some(libc::ENOMEM);
+        say(s, r == 0 || small);
+    }
+    let n = CString::new("apple.shm.notification_center").unwrap();
+    // SAFETY: a C string; what it gives is only looked at.
+    say("shared memory", unsafe { libc::shm_open(n.as_ptr(), libc::O_RDONLY) } >= 0);
 }

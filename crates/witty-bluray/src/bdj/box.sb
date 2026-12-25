@@ -1,28 +1,50 @@
-; The box round the Java that runs a disc's programs on a Mac (confine.rs). Everything is refused but what is named.
+; The box round the Java that runs a disc's programs on a Mac (confine.rs). Everything is refused but what is named
+; here. The system's own profile for programs (system.sb) isn't imported: it opens services, settings and names this
+; Java starts and draws without, and what it opens a plain "deny" after it doesn't close.
 (version 1)
 (deny default)
-; What any program needs of the system to start at all.
-(import "system.sb")
-(deny network*)
-(deny process-fork)
-(deny process-exec*)
-(deny file-write-create (prefix "/cores/"))
-(deny file-read* (literal "/private/etc/master.passwd"))
-; The services it may ask: text drawing and the system's log. Not trustd, which fetches from the network for others.
-(deny mach-lookup)
-(allow mach-lookup
-    (global-name "com.apple.fonts")
-    (global-name "com.apple.FontObjectsServer")
-    (global-name "com.apple.logd")
-    (global-name "com.apple.system.logger")
-    (global-name "com.apple.system.notification_center")
-    (global-name "com.apple.system.opendirectoryd.libinfo"))
+; No network of any kind, no service of the system (each could reach further than this box), no shared memory, no
+; device, no other program and no other process: nothing below names one.
 (allow process-exec* (literal (param "PROGRAM")))
 (allow process-info* (target self))
 (allow signal (target self))
-; Whether a file is there, not what is in it nor what a folder holds: Java follows every path from its root.
-(allow file-read-metadata)
-(allow file-read* (literal (param "PROGRAM")) (subpath "/Library/Fonts") (subpath (param "JAVA")) (literal (param "JAR")) (subpath (param "DISC")))
+; Two things this form of profile leaves open unless they are named: making a socket, and what the machine's devices
+; say of themselves.
+(deny syscall-unix (syscall-number SYS_socket SYS_socketpair SYS_connect SYS_bind SYS_listen SYS_sendto SYS_sendmsg SYS_necp_open))
+(deny iokit-get-properties)
+; What the system's loader needs to start any program: its own libraries.
+(allow file-read* file-map-executable
+    (subpath "/usr/lib")
+    (subpath "/System/Library")
+    (subpath "/System/Cryptexes")
+    (subpath "/System/Volumes/Preboot/Cryptexes"))
+(allow file-read* (literal "/"))
+(allow file-read* (literal "/dev/random") (literal "/dev/urandom"))
+(allow file-read* file-write-data (literal "/dev/null"))
+; What the machine has, not what it or its network is called.
+(allow sysctl-read
+    (sysctl-name-prefix "hw.")
+    (sysctl-name-prefix "machdep.")
+    (sysctl-name-prefix "vm.")
+    (sysctl-name "kern.argmax")
+    (sysctl-name "kern.osproductversion")
+    (sysctl-name "kern.osrelease")
+    (sysctl-name "kern.ostype")
+    (sysctl-name "kern.osversion")
+    (sysctl-name "kern.usrstack64"))
+; Whether a folder on the way to one of its places is there, not what it holds: Java follows every path from its root.
+(allow file-read-metadata
+    (literal "/dev")
+    (literal "/etc")
+    (literal "/tmp")
+    (literal "/var")
+    (path-ancestors (param "PROGRAM"))
+    (path-ancestors (param "JAR"))
+    (path-ancestors (param "DISC"))
+    (path-ancestors (param "TEMP"))
+    (path-ancestors (param "STORE")))
+; Its own places.
+(allow file-read* (literal (param "PROGRAM")) (subpath (param "JAVA")) (literal (param "JAR")) (subpath (param "DISC")))
 (allow file-map-executable (literal (param "PROGRAM")) (subpath (param "JAVA")))
 (allow file-read* file-write* (subpath (param "TEMP")) (subpath (param "STORE")))
 ; A file system's other doors.

@@ -10,7 +10,7 @@ final class DiscFiles {
     /** The first n bytes of a file under the disc's root, or null when it cannot be read. */
     static byte[] head(String name, int n) {
         try {
-            java.io.InputStream in = new witty.shim.FileInputStream(Host.vfsRoot + java.io.File.separator + name.replace('/', java.io.File.separatorChar));
+            java.io.InputStream in = new witty.shim.FileInputStream(Host.DISC + java.io.File.separator + name.replace('/', java.io.File.separatorChar));
             try {
                 byte[] b = new byte[n];
                 int got = 0;

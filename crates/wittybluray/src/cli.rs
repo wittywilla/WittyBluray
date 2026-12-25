@@ -40,8 +40,7 @@ pub fn usage() -> String {
   wittybluray menu      <disc> <playlist>   a playlist's menu: pages, buttons and every command
   wittybluray walk      <disc> [button...] simulate inserting the disc, then pressing menu buttons by id
   wittybluray render    <disc> <out-dir>  save the first menu's pages as PNG files
-  wittybluray bdj       <disc> [seconds [picture.png [key...]]]  BD-J titles and what their code needs; with Java, run them
-                                          (the package's Java, or the one WITTYBLURAY_JAVA names)
+  wittybluray bdj       <disc> [seconds [picture.png [key...]]]  BD-J titles and what their code needs; with the package's Java, run them
 
 <disc> is an .iso/.img image, or a folder that contains BDMV. Encrypted (AACS) discs are refused.
 ",
@@ -49,9 +48,12 @@ pub fn usage() -> String {
     )
 }
 
-/// The Java a person names for the `bdj` command, in `WITTYBLURAY_JAVA`; empty is the package's own.
-pub fn own_java() -> String {
-    std::env::var("WITTYBLURAY_JAVA").unwrap_or_default()
+/// The Java the `bdj` command runs: the package's own, and no other. The tests aren't a package, and name theirs.
+fn own_java() -> witty_bluray::Result<Java> {
+    #[cfg(test)]
+    return Java::for_test(&witty_bluray::synth::test_java());
+    #[cfg(not(test))]
+    Java::bundled()
 }
 
 /// Whether an argument is one of the commands.
@@ -757,7 +759,7 @@ impl Cli<'_> {
         if seconds <= 0 {
             return 0;
         }
-        let mut java = match Java::find(&own_java()) {
+        let mut java = match own_java() {
             Ok(j) => j,
             Err(e) => {
                 say!(self, "{e}");

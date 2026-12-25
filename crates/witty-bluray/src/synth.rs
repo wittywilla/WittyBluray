@@ -41,7 +41,7 @@ pub const SYN_BYTES_PER_SEC: u32 = 3 << 20;
 // ---------------------------------------------------------------- small helpers
 
 /// Two bytes, big-endian.
-/// The Java the tests that run one use, as [`crate::bdj::Java::find`] takes it: `WMS_TEST_JAVA`, else `JAVA_HOME`,
+/// The Java the tests that run one use, as [`crate::bdj::Java::for_test`] takes it: `WMS_TEST_JAVA`, else `JAVA_HOME`,
 /// else the runtime `scripts/java-runtime.sh` made for this machine in this repository. Empty when there is none.
 pub fn test_java() -> String {
     let named = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
