@@ -245,6 +245,19 @@ class Trial:
         s = self.admin.post(f"/modules/wittybluray/discs/{self.items[folder]}/sessions", {}).json
         return s["sessionId"], s["presentation"]
 
+    def player(self, sid):
+        """What a player does while a disc's Java runs: it asks after it, here every 5 s. Java that nobody asks after is
+        ended, and that end says nothing of what it uses."""
+        last = 0
+
+        def ask():
+            nonlocal last
+            if time.monotonic() - last >= 5:
+                self.admin.get(f"/modules/wittybluray/sessions/{sid}/bdj?since=-1")
+                last = time.monotonic()
+
+        return ask
+
     def rooms(self):
         return self.admin.get("/module-rooms").json
 
@@ -282,8 +295,10 @@ def watched(trial, disc, name, last):
         raise SystemExit(f"{name}: Java doesn't run: {shown}")
     rooms = trial.rooms()["rooms"]
     assert len(rooms) == 1, rooms
+    ask = trial.player(sid)
     most, end = 0, time.monotonic() + 180
     while time.monotonic() < end and f"event gpr {last} 1" not in said():
+        ask()
         most = max(most, held(data / "bdj/wittybluray-bdj.jar"))
         time.sleep(0.2)
     for _ in range(10):
@@ -382,8 +397,10 @@ def uses(trial, doors, discs, name):
 
         start = time.monotonic()
         sid, _ = trial.open(what, discs if plain else discs[mode])
+        ask = trial.player(sid)
         # Longer than the minute that counts.
         while time.monotonic() - start < (80 if by is None else 150) and not any(x.startswith("exit ") for x in said()):
+            ask()
             time.sleep(0.2)
         took, lines = time.monotonic() - start, said()
         if f"event gpr {DONE} 1" not in lines:
@@ -395,7 +412,7 @@ def uses(trial, doors, discs, name):
             own += [x[4:] for x in lines if x == "log the runtime sent something that is no message: it was ended"]
         if by is None:
             if end or own or len(trial.rooms()["rooms"]) != 1 or not held(jar):
-                raise SystemExit(f"{what}: it was ended, and used no more than it may: {end or own}")
+                raise SystemExit(f"{what}: it was ended after {took:.0f} s, and used no more than it may: {end or own}")
             print(f"{what}: one core busy for {took:.0f} s, left alone")
             trial.close(sid)
             continue
