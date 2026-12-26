@@ -7,14 +7,21 @@
 set -eu
 cd "$(dirname "$0")/.."
 
+# The system and processor the module is built for here, as bdj/here.rs writes a proven pair.
 case "$(uname -s)" in
-  Linux) system='target_os = "linux"' ;;
-  Darwin) system='target_os = "macos"' ;;
+  Linux) system=linux ;;
+  Darwin) system=macos ;;
   MINGW* | MSYS* | CYGWIN*) system=windows ;;
   *) echo "box-gate: unknown system" >&2; exit 1 ;;
 esac
-proven="$(awk -v at="#[cfg($system)]" '$0 == at { getline; if ($0 ~ /^const PROVEN: bool = (true|false);/) { sub(/;.*/, ""); print $NF } }' crates/witty-bluray/src/bdj/here.rs)"
-case "$proven" in true | false) ;; *) echo "box-gate: bdj/here.rs doesn't say whether this system is proven" >&2; exit 1 ;; esac
+arch="$(rustc -vV | sed -n 's/^host: \([^-]*\)-.*/\1/p')"
+[ -n "$arch" ] || { echo "box-gate: rustc doesn't say which processor this is" >&2; exit 1; }
+proven="$(awk -v pair="(\"$system\", \"$arch\")," '
+  /^const PROVEN: &\[\(&str, &str\)\] = &\[$/ { list = 1; next }
+  list && /^\];$/ { ended = 1; exit }
+  list { sub(/^ +/, ""); if ($0 ~ /^\("[a-z]+", "[a-z0-9_]+"\),$/) pairs++; else if ($0 !~ /^\/\//) exit; if ($0 == pair) found = 1 }
+  END { if (ended && pairs) print (found ? "true" : "false") }' crates/witty-bluray/src/bdj/here.rs)"
+case "$proven" in true | false) ;; *) echo "box-gate: bdj/here.rs has no list of proven systems that can be read" >&2; exit 1 ;; esac
 
 [ -n "${JAVA_HOME:-}" ] || { echo "box-gate: JAVA_HOME names no Java" >&2; exit 1; }
 unset WMS_TEST_JAVA
