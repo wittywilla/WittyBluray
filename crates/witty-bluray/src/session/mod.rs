@@ -895,7 +895,7 @@ impl Session for BluraySession {
 
 #[cfg(test)]
 impl BluraySession {
-    /// Shortens how long Java may go unasked, so a test needn't wait 3 minutes.
+    /// Shortens how long Java may go unasked, so a test needn't wait for it.
     pub(crate) fn set_bdj_idle(&self, d: Duration) {
         if let Some(l) = &self.lock().bd.link {
             l.set_idle_after(d);
