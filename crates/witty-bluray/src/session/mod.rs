@@ -285,6 +285,17 @@ impl Core {
         p
     }
 
+    /// A Java top menu counts on what the disc's first play set up, and a session opened straight on a film never
+    /// ran it: the menu is then reached the way the disc starts.
+    fn menu_needs_first_play(&self) -> bool {
+        let ix = &self.disc.index;
+        self.bd.generation == 0
+            && self.bd.launcher.is_some()
+            && self.bd.start_error.is_none()
+            && ix.top_menu.kind == crate::index::ObjectKind::Bdj
+            && ix.first_play.kind != crate::index::ObjectKind::None
+    }
+
     /// Plays a playlist (`ttn` is its number; 0 = the main feature) from a chapter (1-based; 0 = the
     /// start).
     fn play_title(&mut self, ttn: i64, chapter: i64) -> Presentation {
@@ -606,6 +617,9 @@ impl Core {
             "title" => self.play_title(a.ttn, a.chapter),
             "menu" => {
                 self.sync_position(a.position_sec);
+                if self.menu_needs_first_play() {
+                    return self.start_disc();
+                }
                 let st = self.nav.menu_call();
                 self.show(st)
             }
