@@ -13,8 +13,9 @@ use super::confine::{self, OuterBox, outer_box};
 /// change when it has.
 #[cfg(target_os = "linux")]
 const PROVEN: bool = true;
+// Apple silicon only: what held there says nothing about an Intel Mac, which hasn't been tried.
 #[cfg(target_os = "macos")]
-const PROVEN: bool = true;
+const PROVEN: bool = cfg!(target_arch = "aarch64");
 #[cfg(windows)]
 const PROVEN: bool = false;
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
@@ -24,7 +25,7 @@ const PROVEN: bool = false;
 /// real server, in the room and by each wall alone (scripts/room-trial.py), and Java that took too much processor time or too
 /// many threads was ended by the server. The manifest names both limits (`rooms.bdj`), and a server that doesn't know them
 /// refuses the manifest.
-const PROVEN_IN_ROOM: bool = cfg!(any(target_os = "linux", target_os = "macos"));
+const PROVEN_IN_ROOM: bool = cfg!(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")));
 
 /// The default for a disc's Java menus here, and why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
