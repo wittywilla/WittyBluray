@@ -51,8 +51,8 @@ pub use unix::{Started, start_for};
 mod unix {
     use std::os::fd::OwnedFd;
     use std::path::{Path, PathBuf};
-    use std::sync::Arc;
     use std::process::{Child, Command};
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Mutex, MutexGuard, PoisonError};
     use std::time::Instant;
