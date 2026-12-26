@@ -36,7 +36,7 @@ HERE = f"{'linux' if LINUX else 'macos'}-{'arm64' if platform.machine() in ('arm
 PASSWORD = "room-trial-correct-horse"
 FIRST, DONE = 200, 199
 # The attempts of the test disc, and of the plain program.
-PROBES, PLAIN = 133, 44
+PROBES, PLAIN = 133, 50
 
 
 def cargo_env():
@@ -127,7 +127,7 @@ class Doors:
                  for n in line.split("#")[0].split()[1:] if n != "localhost" and n.isascii()]
         secret = self.folder / "secret.xml"
         a = [secret, self.folder / "written.bin", self.port, self.free, self.folder, secret.as_uri(), self.port6, self.udp,
-             self.folder / "u", self.folder / "pic.png", self.udp6, self.other, names[0], mode]
+             self.folder / "u", self.folder / "pic.png", self.udp6, self.other, names[0], mode, os.uname().nodename]
         (folder / "args.txt").write_text("".join(f"{x}\n" for x in a))
         if (folder / "link.xml").is_symlink():
             (folder / "link.xml").unlink()

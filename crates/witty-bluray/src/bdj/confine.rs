@@ -192,11 +192,14 @@ pub(crate) mod linux {
     const RUN: BitFlags<AccessFs> = make_bitflags!(AccessFs::{ ReadFile | Execute });
     const USE: BitFlags<AccessFs> = make_bitflags!(AccessFs::{ ReadFile | WriteFile });
 
-    /// What Java reads of the system: its libraries, and how much memory and how many processors the machine has. Not
-    /// who runs it, what the machine is called, which programs run or where its settings are; its fonts and time zones
-    /// come with it.
-    const SYSTEM: [&str; 8] =
-        ["/lib", "/lib64", "/usr/lib", "/usr/lib64", "/etc/ld.so.cache", "/proc/cpuinfo", "/proc/meminfo", "/proc/stat"];
+    /// What Java reads of the system besides [`LIBRARIES`]: how much memory and how many processors the machine has. Not
+    /// who runs it, what the machine is called, which programs run, what is installed or where its settings are; its
+    /// fonts and time zones come with it.
+    const SYSTEM: [&str; 3] = ["/proc/cpuinfo", "/proc/meminfo", "/proc/stat"];
+    /// The C library's parts, and what compilers count on beside it. Each file is given by itself: the folders they are
+    /// in say what is installed, and some systems keep the list of it there.
+    const LIBRARIES: [&str; 8] =
+        ["libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "librt.so.1", "libgcc_s.so.1", "libstdc++.so.6", "libz.so.1"];
     const PLAIN: [&str; 4] = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom"];
 
     /// What the child writes into `/proc/self`: groups refused, then its own ids mapped to the server's.
@@ -260,6 +263,37 @@ pub(crate) mod linux {
         if named { Ok(()) } else { Err(std::io::Error::last_os_error()) }
     }
 
+    /// Answers `uname` in Java where it can't have a name of its own (bdj/linux/uname.rs).
+    #[cfg(target_arch = "x86_64")]
+    const UNAME: &[u8] = include_bytes!("../../../../bdj/linux/uname-x86_64.so");
+    #[cfg(target_arch = "aarch64")]
+    const UNAME: &[u8] = include_bytes!("../../../../bdj/linux/uname-aarch64.so");
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    const UNAME: &[u8] = &[];
+
+    /// Where that lies: beside the platform's file, which Java can't write to.
+    fn uname(places: &Places) -> Option<PathBuf> {
+        (!UNAME.is_empty() && !namespaces()).then(|| places.jar.with_file_name("wittybluray-uname.so"))
+    }
+
+    /// Puts it there whole: another disc's Java may be reading the one before.
+    fn write_uname(to: &Path) -> std::io::Result<()> {
+        if std::fs::read(to).is_ok_and(|b| b == UNAME) {
+            return Ok(());
+        }
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let new = to.with_extension(format!("{}-{n}", std::process::id()));
+        std::fs::write(&new, UNAME).and_then(|()| std::fs::rename(&new, to)).inspect_err(|_| {
+            let _ = std::fs::remove_file(&new);
+        })
+    }
+
+    /// What Java's environment holds for the box, once its command is made.
+    pub(crate) fn environment(places: &Places) -> Option<(&'static str, PathBuf)> {
+        uname(places).filter(|p| p.is_file()).map(|p| ("LD_PRELOAD", p))
+    }
+
     /// Whether namespaces can be had. Something small is started in them once, since the settings that decide it
     /// differ between kernels and a container's seccomp profile can refuse it regardless. A program that isn't
     /// there: nothing runs, and the error says how far it got. "No such file" comes from exec, after the namespaces
@@ -300,18 +334,39 @@ pub(crate) mod linux {
     const FILES: ABI = ABI::V3;
 
     pub(super) fn outer_box() -> OuterBox {
-        let filter = matches!(filters(), Ok(Some(_)));
+        let filter = matches!(filters(false), Ok(Some(_)));
         OuterBox { files: landlock_version() >= FILES as i64, network: filter, programs: landlock_version() >= 1, others: filter }
+    }
+
+    /// Where a system keeps its libraries.
+    fn folders() -> Vec<PathBuf> {
+        let folders = ["/lib", "/lib64", "/usr/lib", "/usr/lib64"].map(PathBuf::from);
+        // Debian keeps them in a folder per architecture.
+        let deeper = folders.each_ref().map(|f| f.join(format!("{}-linux-gnu", std::env::consts::ARCH)));
+        folders.into_iter().chain(deeper).collect()
     }
 
     /// What starts every program that isn't whole in itself. It has to be runnable, or nothing is.
     fn loaders() -> Vec<PathBuf> {
-        let folders = ["/lib", "/lib64", "/usr/lib", "/usr/lib64"].map(PathBuf::from);
-        // Debian keeps them in a folder per architecture.
-        let deeper = folders.iter().map(|f| f.join(format!("{}-linux-gnu", std::env::consts::ARCH))).collect::<Vec<_>>();
         let starts = |n: &str| n.starts_with("ld-linux") || n.starts_with("ld-musl");
-        let entries = folders.iter().chain(&deeper).filter_map(|f| std::fs::read_dir(f).ok()).flat_map(|e| e.flatten());
+        let entries = folders().into_iter().filter_map(|f| std::fs::read_dir(f).ok()).flat_map(|e| e.flatten());
         entries.filter(|e| e.file_name().to_str().is_some_and(starts)).map(|e| e.path()).collect()
+    }
+
+    /// The files of [`LIBRARIES`] that are here.
+    fn libraries() -> Vec<PathBuf> {
+        folders().iter().flat_map(|f| LIBRARIES.map(|l| f.join(l))).filter(|p| p.is_file()).collect()
+    }
+
+    /// Where a test runs the system's shell in Java's place: the one library that some shells take besides.
+    #[cfg(test)]
+    fn shells(program: &Path) -> Vec<PathBuf> {
+        if program.ends_with("java") { vec![] } else { folders().iter().map(|f| f.join("libtinfo.so.6")).filter(|p| p.is_file()).collect() }
+    }
+
+    #[cfg(not(test))]
+    fn shells(_: &Path) -> Vec<PathBuf> {
+        vec![]
     }
 
     /// What of the box the kernel says is on, once the rules are.
@@ -342,10 +397,13 @@ pub(crate) mod linux {
             .scope(Scope::from_all(NEWEST))?
             .create()?
             .add_rules(path_beneath_rules(SYSTEM, READ))?
+            .add_rules(path_beneath_rules(libraries(), READ))?
+            .add_rules(path_beneath_rules(shells(java), READ))?
             .add_rules(path_beneath_rules(PLAIN, USE))?
             .add_rules(path_beneath_rules(settings.iter().chain([&home, &places.jar, &places.disc]), READ))?
             .add_rules(path_beneath_rules([&places.temp, &places.store], write))?
             .add_rules(path_beneath_rules(loaders(), RUN))?
+            .add_rules(path_beneath_rules(uname(places), READ))?
             .add_rules(path_beneath_rules([real(java)], RUN))
     }
 
@@ -411,9 +469,15 @@ pub(crate) mod linux {
 
     /// The two filters, or `None` on an architecture that has none. The second is for the one call that is answered
     /// "there is no such call", so that the C library makes its threads the older way, which the first can see.
-    pub(crate) fn filters() -> Result<Option<[BpfProgram; 2]>, seccompiler::BackendError> {
+    ///
+    /// `nameless` refuses the call that says this computer's name, which Java makes as it starts and doesn't look
+    /// whether it failed: something else has to answer it.
+    pub(crate) fn filters(nameless: bool) -> Result<Option<[BpfProgram; 2]>, seccompiler::BackendError> {
         let Ok(arch) = TargetArch::try_from(std::env::consts::ARCH) else { return Ok(None) };
         let mut rules: BTreeMap<i64, Vec<SeccompRule>> = NEVER.iter().map(|n| (*n, vec![])).collect();
+        if nameless {
+            rules.insert(libc::SYS_uname, vec![]);
+        }
         // Signals to itself only, as Java's own threads send each other.
         rules.insert(libc::SYS_kill, is(0, SeccompCmpOp::Ne, OWN)?);
         rules.insert(libc::SYS_tgkill, is(0, SeccompCmpOp::Ne, OWN)?);
@@ -450,8 +514,12 @@ pub(crate) mod linux {
         let mut cmd = Command::new(java);
         let maps = namespaces().then(Maps::new);
         let said = super::outer_box();
+        let uname = uname(places);
+        if let Some(p) = &uname {
+            write_uname(p)?;
+        }
         let mut files = Some(files(java, places, said.files).map_err(std::io::Error::other)?);
-        let mut filters = filters().map_err(std::io::Error::other)?;
+        let mut filters = filters(uname.is_some()).map_err(std::io::Error::other)?;
         // SAFETY: after the fork only system calls are made, on what was made before it: the rules and filters are
         // whole, and what comes back from applying them is a number or an error number.
         unsafe {

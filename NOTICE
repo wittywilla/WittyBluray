@@ -17,6 +17,7 @@ engine contains no code from other players, and it does not decrypt AACS-protect
 discs or run BD+. Format details were checked against public documentation and
 the published source of open players, as facts; no code was copied.
 
+bdj/linux/uname-*.so are built from bdj/linux/uname.rs, original code (bdj/linux/build.sh).
 bdj/runtime.jar is original code that re-implements the published interfaces
 disc applications link against. It is not a Java runtime, contains no Java
 runtime, and has not been tested for compatibility by any certifying body.

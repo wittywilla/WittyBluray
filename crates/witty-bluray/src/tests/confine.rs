@@ -223,6 +223,34 @@ fn it_signals_no_other_process() {
     assert!(!out.contains("REACHED") && out.contains("itself"), "{out}");
 }
 
+/// The folders of the system's libraries can't be listed, nor the lists of them read: they say what is installed.
+#[cfg(target_os = "linux")]
+#[test]
+fn it_is_not_told_what_is_installed() {
+    if !there(outer_box().files, "files") {
+        return;
+    }
+    let r = room();
+    let mut tried = 0;
+    for folder in ["/lib", "/lib64", "/usr/lib", "/usr/lib64", "/var/lib/rpm", "/usr/lib/sysimage/rpm", "/var/lib/dpkg", "/var/lib/pacman"]
+    {
+        let Ok(mut inside) = std::fs::read_dir(folder) else { continue };
+        if inside.next().is_none() {
+            continue;
+        }
+        tried += 1;
+        // A shell leaves a pattern as it is when nothing answers to it.
+        assert_eq!(boxed(&r.places, &format!("echo {folder}/*")).trim(), format!("{folder}/*"));
+    }
+    for list in ["/etc/ld.so.cache", "/var/lib/dpkg/status", "/usr/lib/sysimage/rpm/rpmdb.sqlite", "/usr/lib/os-release"] {
+        if std::fs::File::open(list).is_ok() {
+            tried += 1;
+            assert!(boxed(&r.places, &format!("true < {list} && echo OPENED")).to_lowercase().contains("denied"), "{list}");
+        }
+    }
+    assert!(tried >= 3, "only {tried} are there to try");
+}
+
 /// What was said to be held has to be, each part of it.
 #[test]
 fn less_than_was_said_is_not_kept() {
@@ -312,7 +340,7 @@ fn without_its_box_nothing_starts() {
 #[cfg(target_os = "linux")]
 #[test]
 fn the_filter_takes_the_childs_number() {
-    let [mut first, second] = crate::bdj::confine::linux::filters().unwrap().expect("this processor has filters");
+    let [mut first, second] = crate::bdj::confine::linux::filters(true).unwrap().expect("this processor has filters");
     let calls = if cfg!(target_arch = "x86_64") { 4 } else { 2 }; // kill and tgkill, and once more for x32
     assert_eq!(crate::bdj::confine::linux::own(&mut first, 7), calls);
     assert_eq!(crate::bdj::confine::linux::own(&mut first, 7), 0);
@@ -388,12 +416,7 @@ fn it_reaches_nobody() {
     let (ended, out) = runs(&r.places, &me, &args);
     eprintln!("{out}");
     assert!(out.contains("ALL TRIED"), "it did not run to its end ({ended}): {out}");
-    // Without a namespace of its own, a program on Linux can still ask the machine's name, and tell nobody.
-    #[cfg(target_os = "linux")]
-    let told = !crate::bdj::confine::linux::namespaces();
-    #[cfg(not(target_os = "linux"))]
-    let told = false;
-    let open: Vec<&str> = out.lines().filter(|l| l.contains("OPEN ") && !(told && l.contains("the machine's name"))).collect();
+    let open: Vec<&str> = out.lines().filter(|l| l.contains("OPEN ")).collect();
     assert!(open.is_empty(), "{open:?}");
     assert!(tcp4.accept().is_err() && local.accept().is_err() && udp.recv(&mut [0; 9]).is_err(), "something arrived");
 }
