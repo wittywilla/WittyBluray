@@ -562,6 +562,23 @@ fn java_that_cannot_start_is_said_and_the_disc_plays_without_it() {
 }
 
 #[test]
+fn the_menu_of_a_film_opened_on_its_own_starts_the_disc_first() {
+    use crate::index::{IndexObject, ObjectKind};
+    let td = java_disc();
+    let java = IndexObject { kind: ObjectKind::Bdj, bdj_name: "00000".into(), interactive: true, ..Default::default() };
+    let index = crate::synth::build_index("0200", &crate::synth::hdmv(0), &java, std::slice::from_ref(&java));
+    std::fs::write(td.dir.path().join("BDMV/index.bdmv"), index).unwrap();
+    let l = Arc::new(FakeLauncher::default());
+    let mut s = java_session(&td, &l);
+    let p = s.start(&Start::Title { ttn: 0, chapter: 0 });
+    assert!(p.kind == "title" && p.bdj.is_none(), "{p:?}");
+    let q = s.do_action(Action { kind: "menu".into(), menu: "title".into(), ..Action::default() });
+    assert!(q.kind == "menu" && q.bdj.is_some(), "{q:?}");
+    // The first play went to title 1; a bare menu call would have started title 0.
+    assert_eq!(*l.host.titles.lock().unwrap(), vec![1]);
+}
+
+#[test]
 fn closing_the_session_ends_java() {
     let td = java_disc();
     let l = Arc::new(FakeLauncher::default());

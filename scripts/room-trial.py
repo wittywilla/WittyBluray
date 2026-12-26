@@ -10,7 +10,8 @@ as a package that the server installed. Java runs in the room the server makes, 
 It builds the module three times, each from a copy of this checkout: with the platform (both walls), with a plain
 program in the platform's place (the room by itself), and that once more with a whole JDK as its Java, which has the parts
 the module's own leaves out. The rules inside Java by themselves are `tests::attack::the_rules_in_java_hold_alone`: a room
-can't be left out through a server. Each attempt is listed by name with what came of it. Listeners and files outside show
+can't be left out through a server. Then programs that use more than they may, processor time and threads: the server has
+to end each, also one that says it uses nothing. Each attempt is listed by name with what came of it. Listeners and files outside show
 what was reached, whatever Java says; first a program outside any room has to reach them all.
 
 `bdj/here.rs` may say PROVEN_IN_ROOM for a system only after this passed there. The server is started on a free port with
@@ -118,14 +119,15 @@ class Doors:
         threading.Thread(target=take, daemon=True).start()
         return s.getsockname()[1]
 
-    def tell(self, folder, boxed):
-        """Writes the disc's list of places, and a link that leads out."""
+    def tell(self, folder, mode):
+        """Writes the disc's list of places, and a link that leads out. `mode`: what the plain program does; "boxed" is
+        to try every way out, "open" the same outside any room."""
         folder.mkdir(parents=True, exist_ok=True)
         names = [n for line in pathlib.Path("/etc/hosts").read_text().splitlines()
                  for n in line.split("#")[0].split()[1:] if n != "localhost" and n.isascii()]
         secret = self.folder / "secret.xml"
         a = [secret, self.folder / "written.bin", self.port, self.free, self.folder, secret.as_uri(), self.port6, self.udp,
-             self.folder / "u", self.folder / "pic.png", self.udp6, self.other, names[0], "boxed" if boxed else "open", os.uname().nodename]
+             self.folder / "u", self.folder / "pic.png", self.udp6, self.other, names[0], mode, os.uname().nodename]
         (folder / "args.txt").write_text("".join(f"{x}\n" for x in a))
         if (folder / "link.xml").is_symlink():
             (folder / "link.xml").unlink()
@@ -152,7 +154,7 @@ def control(jdk, doors, work):
     """The plain program outside any room: every attempt has to get through, or the run shows nothing."""
     store, tmp = work / "control/store", work / "control/tmp"
     tmp.mkdir(parents=True)
-    doors.tell(store, False)
+    doors.tell(store, "open")
     said = subprocess.run([str(jdk / "bin/java"), "-Djava.awt.headless=true", "-cp", str(ROOT / "bdj/testdata/open.jar"),
                            "witty.bdj.Main", str(work), str(store), str(tmp)], input="start\n", capture_output=True, text=True, cwd=str(tmp),
                           timeout=120)
@@ -259,7 +261,7 @@ class Trial:
 
 def held(jar):
     """What the Java with this platform holds now, in bytes, as the system counts it."""
-    for line in subprocess.run(["ps", "-axww", "-o", "rss=,command="], capture_output=True, text=True).stdout.splitlines():
+    for line in subprocess.run(["ps", "-axww", "-o", "rss=,command="], capture_output=True, text=True, errors="replace").stdout.splitlines():
         kb, _, command = line.strip().partition(" ")
         if str(jar) in command and "/java/bin/java " in command:
             return int(kb) * 1024
@@ -332,7 +334,7 @@ def leaves(trial, disc):
 
 def attempts(trial, doors, disc, least, name):
     """Opens the disc and lists what it tried; answers how many got out."""
-    doors.tell(trial.data() / "bdj/trial", True)
+    doors.tell(trial.data() / "bdj/trial", "boxed")
     doors.seen()
     lines, still = watched(trial, disc, name, DONE)
     said = {}
@@ -360,6 +362,57 @@ def attempts(trial, doors, disc, least, name):
     return len(out) + len(outside)
 
 
+def uses(trial, doors, discs, name):
+    """Java that takes more than it may is ended, and it is known who did it. The plain program (`discs` is one disc then)
+    says each second that it uses next to nothing, so nobody but the server can be the one. One that keeps to what it may is
+    left alone, or an end would show nothing."""
+    plain = not isinstance(discs, dict)
+    data = trial.data()
+    jar, notes = data / "bdj/wittybluray-bdj.jar", data / "bdj/trial.txt"
+    for mode, by in [("spin", "it kept the processor too busy"), ("threads", "it started too many threads"), ("busy", None)]:
+        if by is None and not plain:
+            continue
+        what = f"{name}, {mode}"
+        if plain:
+            doors.tell(data / "bdj/trial", mode)
+        before = len(notes.read_bytes()) if notes.exists() else 0
+
+        def said():
+            return notes.read_bytes()[before:].decode(errors="replace").splitlines() if notes.exists() else []
+
+        start = time.monotonic()
+        sid, _ = trial.open(what, discs if plain else discs[mode])
+        # Longer than the minute that counts.
+        while time.monotonic() - start < (80 if by is None else 150) and not any(x.startswith("exit ") for x in said()):
+            time.sleep(0.2)
+        took, lines = time.monotonic() - start, said()
+        if f"event gpr {DONE} 1" not in lines:
+            raise SystemExit(f"{what}: it never began:\n" + "\n".join(lines[-20:]))
+        end = [x[5:] for x in lines if x.startswith("exit ")]
+        own = [x[12:] for x in lines if x.startswith("event limit ")]
+        # Linux refuses the disc more threads, maybe before the server has looked, and Java says so where only messages go.
+        if LINUX and not plain and mode == "threads":
+            own += [x[4:] for x in lines if x == "log the runtime sent something that is no message: it was ended"]
+        if by is None:
+            if end or own or len(trial.rooms()["rooms"]) != 1 or not held(jar):
+                raise SystemExit(f"{what}: it was ended, and used no more than it may: {end or own}")
+            print(f"{what}: one core busy for {took:.0f} s, left alone")
+            trial.close(sid)
+            continue
+        # Where the platform says what it uses, the module's own watch may be first.
+        host = end == [by] and not own
+        if not host and (plain or not LINUX or not own):
+            raise SystemExit(f"{what}: not ended by the server for it: {end}, {own}, {took:.0f} s")
+        until = time.monotonic() + 15
+        while (held(jar) or trial.rooms()["rooms"]) and time.monotonic() < until:
+            time.sleep(0.2)
+        if held(jar) or trial.rooms()["rooms"]:
+            raise SystemExit(f"{what}: something is left of it")
+        print(f"{what}: ended by {'the server' if host else 'the module'} after {took:.1f} s: {(end if host else own)[0]}")
+        trial.close(sid)
+    print(flush=True)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     for n in ("server", "server-repo", "witty", "jdk", "work"):
@@ -380,7 +433,9 @@ def main():
     env = cargo_env()
     disc = work / f"discs-{stamp}/Trial disc (2001)"
     menus = work / f"menus-{stamp}/Menu disc (2002)"
-    for to, jar, start in [(disc, "attack.jar", ["a.AttackXlet", "probes"]), (menus, "platform.jar", ["p.PlatformXlet"])]:
+    greedy = {m: work / f"{m}-{stamp}/Greedy disc (2003)" for m in ("spin", "threads")}
+    for to, jar, start in [(disc, "attack.jar", ["a.AttackXlet", "probes"]), (menus, "platform.jar", ["p.PlatformXlet"]),
+                           *((to, "attack.jar", ["a.AttackXlet", m]) for m, to in greedy.items())]:
         run(["cargo", "run", "--quiet", "--locked", "-p", "witty-bluray", "--features", "synth", "--example", "java_disc", "--",
              to, ROOT / "bdj/testdata" / jar, *start], cwd=ROOT, env=env)
     doors = Doors(work / f"outside-{stamp}")
@@ -398,6 +453,7 @@ def main():
         try:
             print(f"{name}: Java {t.ready()}", flush=True)
             bad += attempts(t, doors, disc.parent, least, name)
+            uses(t, doors, {m: d.parent for m, d in greedy.items()} if name == "both" else disc.parent, name)
             if name == "both":
                 calls(t, menus.parent, "menus")
                 leaves(t, menus.parent)
