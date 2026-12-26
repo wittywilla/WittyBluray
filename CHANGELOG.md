@@ -5,6 +5,8 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 
 ## Unreleased
 
+- **On Linux the Java for a disc's menus is given only the few system files it loads**, each by its name.
+
 - Where the program that reads a disc can't start Java itself (a player's boxed disc reader on macOS), another can
   start it, in the same box, and hand over its pipes without reading them.
 

@@ -223,6 +223,34 @@ fn it_signals_no_other_process() {
     assert!(!out.contains("REACHED") && out.contains("itself"), "{out}");
 }
 
+/// The folders of the system's libraries can't be listed, nor the lists of them read: they say what is installed.
+#[cfg(target_os = "linux")]
+#[test]
+fn it_is_not_told_what_is_installed() {
+    if !there(outer_box().files, "files") {
+        return;
+    }
+    let r = room();
+    let mut tried = 0;
+    for folder in ["/lib", "/lib64", "/usr/lib", "/usr/lib64", "/var/lib/rpm", "/usr/lib/sysimage/rpm", "/var/lib/dpkg", "/var/lib/pacman"]
+    {
+        let Ok(mut inside) = std::fs::read_dir(folder) else { continue };
+        if inside.next().is_none() {
+            continue;
+        }
+        tried += 1;
+        // A shell leaves a pattern as it is when nothing answers to it.
+        assert_eq!(boxed(&r.places, &format!("echo {folder}/*")).trim(), format!("{folder}/*"));
+    }
+    for list in ["/etc/ld.so.cache", "/var/lib/dpkg/status", "/usr/lib/sysimage/rpm/rpmdb.sqlite", "/usr/lib/os-release"] {
+        if std::fs::File::open(list).is_ok() {
+            tried += 1;
+            assert!(boxed(&r.places, &format!("true < {list} && echo OPENED")).to_lowercase().contains("denied"), "{list}");
+        }
+    }
+    assert!(tried >= 3, "only {tried} are there to try");
+}
+
 /// What was said to be held has to be, each part of it.
 #[test]
 fn less_than_was_said_is_not_kept() {

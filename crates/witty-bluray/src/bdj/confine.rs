@@ -192,11 +192,14 @@ pub(crate) mod linux {
     const RUN: BitFlags<AccessFs> = make_bitflags!(AccessFs::{ ReadFile | Execute });
     const USE: BitFlags<AccessFs> = make_bitflags!(AccessFs::{ ReadFile | WriteFile });
 
-    /// What Java reads of the system: its libraries, and how much memory and how many processors the machine has. Not
-    /// who runs it, what the machine is called, which programs run or where its settings are; its fonts and time zones
-    /// come with it.
-    const SYSTEM: [&str; 8] =
-        ["/lib", "/lib64", "/usr/lib", "/usr/lib64", "/etc/ld.so.cache", "/proc/cpuinfo", "/proc/meminfo", "/proc/stat"];
+    /// What Java reads of the system besides [`LIBRARIES`]: how much memory and how many processors the machine has. Not
+    /// who runs it, what the machine is called, which programs run, what is installed or where its settings are; its
+    /// fonts and time zones come with it.
+    const SYSTEM: [&str; 3] = ["/proc/cpuinfo", "/proc/meminfo", "/proc/stat"];
+    /// The C library's parts, and what compilers count on beside it. Each file is given by itself: the folders they are
+    /// in say what is installed, and some systems keep the list of it there.
+    const LIBRARIES: [&str; 8] =
+        ["libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "librt.so.1", "libgcc_s.so.1", "libstdc++.so.6", "libz.so.1"];
     const PLAIN: [&str; 4] = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom"];
 
     /// What the child writes into `/proc/self`: groups refused, then its own ids mapped to the server's.
@@ -304,14 +307,35 @@ pub(crate) mod linux {
         OuterBox { files: landlock_version() >= FILES as i64, network: filter, programs: landlock_version() >= 1, others: filter }
     }
 
-    /// What starts every program that isn't whole in itself. It has to be runnable, or nothing is.
-    fn loaders() -> Vec<PathBuf> {
+    /// Where a system keeps its libraries.
+    fn folders() -> Vec<PathBuf> {
         let folders = ["/lib", "/lib64", "/usr/lib", "/usr/lib64"].map(PathBuf::from);
         // Debian keeps them in a folder per architecture.
-        let deeper = folders.iter().map(|f| f.join(format!("{}-linux-gnu", std::env::consts::ARCH))).collect::<Vec<_>>();
+        let deeper = folders.each_ref().map(|f| f.join(format!("{}-linux-gnu", std::env::consts::ARCH)));
+        folders.into_iter().chain(deeper).collect()
+    }
+
+    /// What starts every program that isn't whole in itself. It has to be runnable, or nothing is.
+    fn loaders() -> Vec<PathBuf> {
         let starts = |n: &str| n.starts_with("ld-linux") || n.starts_with("ld-musl");
-        let entries = folders.iter().chain(&deeper).filter_map(|f| std::fs::read_dir(f).ok()).flat_map(|e| e.flatten());
+        let entries = folders().into_iter().filter_map(|f| std::fs::read_dir(f).ok()).flat_map(|e| e.flatten());
         entries.filter(|e| e.file_name().to_str().is_some_and(starts)).map(|e| e.path()).collect()
+    }
+
+    /// The files of [`LIBRARIES`] that are here.
+    fn libraries() -> Vec<PathBuf> {
+        folders().iter().flat_map(|f| LIBRARIES.map(|l| f.join(l))).filter(|p| p.is_file()).collect()
+    }
+
+    /// Where a test runs the system's shell in Java's place: the one library that some shells take besides.
+    #[cfg(test)]
+    fn shells(program: &Path) -> Vec<PathBuf> {
+        if program.ends_with("java") { vec![] } else { folders().iter().map(|f| f.join("libtinfo.so.6")).filter(|p| p.is_file()).collect() }
+    }
+
+    #[cfg(not(test))]
+    fn shells(_: &Path) -> Vec<PathBuf> {
+        vec![]
     }
 
     /// What of the box the kernel says is on, once the rules are.
@@ -342,6 +366,8 @@ pub(crate) mod linux {
             .scope(Scope::from_all(NEWEST))?
             .create()?
             .add_rules(path_beneath_rules(SYSTEM, READ))?
+            .add_rules(path_beneath_rules(libraries(), READ))?
+            .add_rules(path_beneath_rules(shells(java), READ))?
             .add_rules(path_beneath_rules(PLAIN, USE))?
             .add_rules(path_beneath_rules(settings.iter().chain([&home, &places.jar, &places.disc]), READ))?
             .add_rules(path_beneath_rules([&places.temp, &places.store], write))?
