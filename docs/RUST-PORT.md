@@ -53,11 +53,11 @@ Measured on 2026-12-17, macOS arm64; debug and release builds count the same byt
 
 ## Windows handoff
 
-Run on Windows: CI's `windows-latest` (with Java: the hostile-disc tests, `usage_of_a_running_process_is_read`, the link and `bdj` process tests, `bdj_runs_the_java_titles_with_a_real_java`) and the Windows build PC (`ssh windows-pc`, where the Java tests skip until the runtime is made or `WMS_TEST_JAVA` is set). Java's usage is read from Windows itself, and Java is ended with TerminateProcess. Not run there with a real library: the libbluray loader's `LoadLibraryExW` call (the tests load a file that is no library, which it refuses).
+Run on Windows: CI's `windows-latest` (with Java: the hostile-disc tests, `usage_of_a_running_process_is_read`, the link and `bdj` process tests, `bdj_runs_the_java_titles_with_a_real_java`) and a Windows PC (where the Java tests skip until the runtime is made or `WMS_TEST_JAVA` is set). Java's usage is read from Windows itself, and Java is ended with TerminateProcess. Not run there with a real library: the libbluray loader's `LoadLibraryExW` call (the tests load a file that is no library, which it refuses).
 
-To build and test on the Windows PC (repositories in `D:\WittyDev\Github`):
+To build and test on a Windows PC:
 
-1. Clone `wittywilla/WittyBluray`, branch `testing`, into `D:\WittyDev\Github\WittyBluray`. Install Rust 1.100.1 (MSVC) and the `witty` tool: `cargo install --locked --git https://github.com/wittywilla/WittyMediaSDK --branch testing witty-cli`.
+1. Clone `wittywilla/WittyBluray`, branch `testing`. Install Rust 1.100.1 (MSVC) and the `witty` tool: `cargo install --locked --git https://github.com/wittywilla/WittyMediaSDK --branch testing witty-cli`.
 2. Set `CARGO_TARGET_DIR` to a folder on D:. Set `TMP` (or `WITTYBLURAY_TMP`) to an NTFS folder on D: too: the synthetic discs are written there. The 90 GB sparse-file test is skipped on Windows by itself.
 3. In Git Bash, make the module's own Java: `sh scripts/java-runtime.sh windows x64 bundled/windows-x64/java`. Set `WMS_REQUIRE_JAVA=1` so a missing Java fails instead of skipping.
 4. Run `cargo test --workspace`, then `witty check --strict` and `witty test`.
