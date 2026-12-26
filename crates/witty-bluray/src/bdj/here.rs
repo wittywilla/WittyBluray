@@ -21,10 +21,10 @@ const PROVEN: bool = false;
 const PROVEN: bool = false;
 
 /// The same for Java in a room of the server's (`room`): whether the hostile disc was held on this system, through a
-/// real server, in the room and by each wall alone (scripts/room-trial.py). The processor time and threads it uses have to
-/// be known here too, which only Linux tells.
-const PROVEN_IN_ROOM: bool = cfg!(target_os = "linux");
-const _: () = assert!(!PROVEN_IN_ROOM || super::room::SAYS_USAGE);
+/// real server, in the room and by each wall alone (scripts/room-trial.py), and Java that took too much processor time or too
+/// many threads was ended by the server. The manifest names both limits (`rooms.bdj`), and a server that doesn't know them
+/// refuses the manifest.
+const PROVEN_IN_ROOM: bool = cfg!(any(target_os = "linux", target_os = "macos"));
 
 /// The default for a disc's Java menus here, and why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

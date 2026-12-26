@@ -581,7 +581,11 @@ pub(crate) fn serve(l: LocalJava, query: &[(String, String)], out: Arc<dyn LinkO
         to.text(json(&Back::Log { line: l.to_string() }));
     }));
     let to = out.clone();
+    #[cfg(feature = "trial")]
+    let n = trial::Notes::new(&root);
     o.on_exit = Some(Box::new(move |error, stopped| {
+        #[cfg(feature = "trial")]
+        n.add(&format!("exit {}", error.as_deref().unwrap_or("well")));
         to.text(json(&Back::Exit { error, stopped }));
         to.close();
     }));
