@@ -24,6 +24,7 @@ use witty_disc_session::{Action, Bdj, BdjPoll, BdjView, Media, Menu, Presentatio
 
 use super::Core;
 use crate::bdjo::BDJObject;
+use crate::mpls::{UO_MENU_CALL, UO_SKIP_TO_NEXT};
 use crate::open::Disc;
 use crate::vm::{PSR_ANGLE, PSR_AUDIO, PSR_SECONDARY, Registers};
 
@@ -72,9 +73,10 @@ pub trait JavaLauncher: Send + Sync {
     fn start(&self, disc: &Arc<Disc>, session: &str, sink: Arc<dyn JavaSink>) -> Result<Arc<dyn JavaHost>, String>;
 }
 
-/// How long a session with Java running may go unasked. A player showing the applications polls every
-/// few seconds, so this means the viewer has gone, and a Java process is too much to leave running.
-pub const BDJ_IDLE: Duration = Duration::from_secs(180);
+/// How long a session with Java running may go unasked. A player showing the applications asks every 8 seconds at
+/// most (`bdj_wait`), so this means the viewer has gone, and a Java process is too much to leave running. With how
+/// often it is looked at, Java is gone 30 seconds after the last question.
+pub const BDJ_IDLE: Duration = Duration::from_secs(25);
 /// How often a disc's requests may start something expensive.
 const BDJ_PACE: Duration = Duration::from_millis(150);
 /// A menu that ends itself more than this often within the window plays the feature instead.
@@ -644,9 +646,22 @@ impl Core {
     /// Marks a presentation as having the applications' graphics plane over it.
     pub(crate) fn bdj_over(&self, mut p: Presentation) -> Presentation {
         if self.bd.active {
-            p.bdj = Some(BdjView { video: self.bd.video.clone(), pointer: self.bd.pointer });
+            let clip = p.kind == "menu" && p.media.as_ref().is_some_and(|m| m.kind == "clip");
+            let skip = if clip { self.skip_key().to_string() } else { String::new() };
+            p.bdj = Some(BdjView { video: self.bd.video.clone(), pointer: self.bd.pointer, skip });
         }
         p
+    }
+
+    /// The key that asks the applications to pass the clip playing, where the disc's rules allow one.
+    fn skip_key(&self) -> &'static str {
+        if !self.nav.forbids(UO_SKIP_TO_NEXT) {
+            "next"
+        } else if !self.nav.forbids(UO_MENU_CALL) && !self.bd.obj.as_ref().is_some_and(|o| o.menu_call_mask) {
+            "menu"
+        } else {
+            ""
+        }
     }
 
     /// Starts a BD-J object's applications; `None` when they cannot run here, and the caller falls back.

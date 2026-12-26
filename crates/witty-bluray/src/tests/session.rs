@@ -294,6 +294,28 @@ impl JavaHost for SentHost {
     fn close(&self) {}
 }
 
+/// A Java disc's opening clip names the key that passes it, and only one the disc's rules allow.
+#[test]
+fn a_java_clip_says_which_key_passes_it() {
+    use crate::mpls::{UO_MENU_CALL, UO_SKIP_TO_NEXT};
+    for (forbidden, key) in [(0, "next"), (UO_SKIP_TO_NEXT, "menu"), (UO_SKIP_TO_NEXT | UO_MENU_CALL, "")] {
+        for ignore_locks in [false, true] {
+            let mut pls = BTreeMap::new();
+            let mut mpls = build_mpls(1, 0, &[clip_item("00001", 5, 0x1100)], &[]);
+            mpls[90..98].copy_from_slice(&u64::to_be_bytes(forbidden));
+            pls.insert("00001".to_string(), mpls);
+            let td = simple_disc(&[obj(vec![play(1), jump_title(1)]), obj(vec![play(1)])], &pls, &[hdmv(1)]);
+            let mut s = session_of(&td.dir, Prefs { ignore_locks, ..Prefs::default() });
+            s.start(&Start::Disc);
+            s.attach_java(Arc::new(SentHost::default()));
+            s.java_on_screen(true);
+            s.java_event(&JavaEvent { kind: "play".into(), args: ["1", "-1", "-1", "0"].map(String::from).to_vec() });
+            let p = s.current();
+            assert_eq!((p.kind.as_str(), p.bdj.unwrap().skip.as_str()), ("menu", key), "forbidden {forbidden:x}");
+        }
+    }
+}
+
 #[test]
 fn taps_reach_only_applications_that_take_a_pointer() {
     let dir = film_disc(0);
@@ -498,7 +520,7 @@ fn a_java_process_that_stops_on_screen_plays_the_feature() {
     assert!(s.current().reason.contains("stopped because it used 800 MB"), "{:?}", s.current().reason);
 }
 
-/// BIM-224: Java that nobody watches is ended (after 3 minutes in use; here, a fraction of a second),
+/// BIM-224: Java that nobody watches is ended (within 30 seconds in use; here, a fraction of a second),
 /// and the disc plays its feature with the reason. A player that keeps asking keeps it running.
 #[test]
 fn java_nobody_watches_is_stopped() {
