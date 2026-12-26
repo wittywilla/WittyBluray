@@ -24,6 +24,7 @@ use witty_disc_session::{Action, Bdj, BdjPoll, BdjView, Media, Menu, Presentatio
 
 use super::Core;
 use crate::bdjo::BDJObject;
+use crate::mpls::{UO_MENU_CALL, UO_SKIP_TO_NEXT};
 use crate::open::Disc;
 use crate::vm::{PSR_ANGLE, PSR_AUDIO, PSR_SECONDARY, Registers};
 
@@ -645,9 +646,22 @@ impl Core {
     /// Marks a presentation as having the applications' graphics plane over it.
     pub(crate) fn bdj_over(&self, mut p: Presentation) -> Presentation {
         if self.bd.active {
-            p.bdj = Some(BdjView { video: self.bd.video.clone(), pointer: self.bd.pointer });
+            let clip = p.kind == "menu" && p.media.as_ref().is_some_and(|m| m.kind == "clip");
+            let skip = if clip { self.skip_key().to_string() } else { String::new() };
+            p.bdj = Some(BdjView { video: self.bd.video.clone(), pointer: self.bd.pointer, skip });
         }
         p
+    }
+
+    /// The key that asks the applications to pass the clip playing, where the disc's rules allow one.
+    fn skip_key(&self) -> &'static str {
+        if !self.nav.forbids(UO_SKIP_TO_NEXT) {
+            "next"
+        } else if !self.nav.forbids(UO_MENU_CALL) && !self.bd.obj.as_ref().is_some_and(|o| o.menu_call_mask) {
+            "menu"
+        } else {
+            ""
+        }
     }
 
     /// Starts a BD-J object's applications; `None` when they cannot run here, and the caller falls back.

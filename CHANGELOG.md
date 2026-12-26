@@ -5,6 +5,8 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 
 ## Unreleased
 
+- **A player can offer Skip while a Java disc's opening clips play.** It is told which of the disc's own keys may pass a
+  clip, and only where the disc's rules allow one. The disc decides what the key does.
 - **A disc's menu doesn't run on for nobody.** Its Java ends within 30 seconds of the last player that asked about it.
 
 - **Needs a server from the same build or newer.** The server holds a disc's Java to its processor time and threads as well as
