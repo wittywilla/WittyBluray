@@ -5,6 +5,8 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 
 ## Unreleased
 
+- **A disc's menu doesn't run on for nobody.** Its Java ends within 30 seconds of the last player that asked about it.
+
 - **Needs a server from the same build or newer.** The server holds a disc's Java to its processor time and threads as well as
   its memory; one that can't refuses this version.
 

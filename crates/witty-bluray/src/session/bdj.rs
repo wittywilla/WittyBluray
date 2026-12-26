@@ -72,9 +72,10 @@ pub trait JavaLauncher: Send + Sync {
     fn start(&self, disc: &Arc<Disc>, session: &str, sink: Arc<dyn JavaSink>) -> Result<Arc<dyn JavaHost>, String>;
 }
 
-/// How long a session with Java running may go unasked. A player showing the applications polls every
-/// few seconds, so this means the viewer has gone, and a Java process is too much to leave running.
-pub const BDJ_IDLE: Duration = Duration::from_secs(180);
+/// How long a session with Java running may go unasked. A player showing the applications asks every 8 seconds at
+/// most (`bdj_wait`), so this means the viewer has gone, and a Java process is too much to leave running. With how
+/// often it is looked at, Java is gone 30 seconds after the last question.
+pub const BDJ_IDLE: Duration = Duration::from_secs(25);
 /// How often a disc's requests may start something expensive.
 const BDJ_PACE: Duration = Duration::from_millis(150);
 /// A menu that ends itself more than this often within the window plays the feature instead.

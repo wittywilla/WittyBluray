@@ -498,7 +498,7 @@ fn a_java_process_that_stops_on_screen_plays_the_feature() {
     assert!(s.current().reason.contains("stopped because it used 800 MB"), "{:?}", s.current().reason);
 }
 
-/// BIM-224: Java that nobody watches is ended (after 3 minutes in use; here, a fraction of a second),
+/// BIM-224: Java that nobody watches is ended (within 30 seconds in use; here, a fraction of a second),
 /// and the disc plays its feature with the reason. A player that keeps asking keeps it running.
 #[test]
 fn java_nobody_watches_is_stopped() {
