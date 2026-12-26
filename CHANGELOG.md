@@ -8,6 +8,9 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 - **Needs a server from the same build or newer.** The server holds a disc's Java to its processor time and threads as well as
   its memory; one that can't refuses this version.
 
+
+- **The disc's menu opens from a film started on its own.** A Java menu counts on what the disc runs first, so it now
+  starts from there instead of staying on the last picture.
 - Where the program that reads a disc can't start Java itself (a player's boxed disc reader on macOS), another can
   start it, in the same box, and hand over its pipes without reading them.
 
