@@ -108,6 +108,8 @@ pub(crate) fn command(java: &Path, args: &[String], places: &Places) -> io::Resu
 /// Arguments, folder, environment and pipes: all a command for Java has besides its box.
 pub(crate) fn ready(cmd: &mut Command, args: &[String], places: &Places) {
     cmd.args(args).current_dir(&places.temp).env_clear().envs(minimal_env(&places.temp));
+    #[cfg(target_os = "linux")]
+    cmd.envs(confine::sys::environment(places));
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;

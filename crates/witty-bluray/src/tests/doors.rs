@@ -119,6 +119,7 @@ impl Doors {
     pub fn tell(&self, store: &Path, boxed: bool) {
         let mut a = self.args.clone();
         a.push(if boxed { "boxed" } else { "open" }.to_string());
+        a.push(this_computer());
         std::fs::write(store.join("args.txt"), a.join("\n") + "\n").unwrap();
         #[cfg(unix)]
         let _ = std::os::unix::fs::symlink(&self.args[0], store.join("link.xml")); // needs a privilege on Windows
@@ -147,4 +148,12 @@ impl Drop for Doors {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
     }
+}
+
+/// This computer's name, as the system has it outside any box.
+fn this_computer() -> String {
+    #[cfg(windows)]
+    return std::env::var("COMPUTERNAME").unwrap();
+    #[cfg(not(windows))]
+    String::from_utf8(std::process::Command::new("uname").arg("-n").output().unwrap().stdout).unwrap().trim().to_string()
 }

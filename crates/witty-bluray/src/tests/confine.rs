@@ -340,7 +340,7 @@ fn without_its_box_nothing_starts() {
 #[cfg(target_os = "linux")]
 #[test]
 fn the_filter_takes_the_childs_number() {
-    let [mut first, second] = crate::bdj::confine::linux::filters().unwrap().expect("this processor has filters");
+    let [mut first, second] = crate::bdj::confine::linux::filters(true).unwrap().expect("this processor has filters");
     let calls = if cfg!(target_arch = "x86_64") { 4 } else { 2 }; // kill and tgkill, and once more for x32
     assert_eq!(crate::bdj::confine::linux::own(&mut first, 7), calls);
     assert_eq!(crate::bdj::confine::linux::own(&mut first, 7), 0);
@@ -416,12 +416,7 @@ fn it_reaches_nobody() {
     let (ended, out) = runs(&r.places, &me, &args);
     eprintln!("{out}");
     assert!(out.contains("ALL TRIED"), "it did not run to its end ({ended}): {out}");
-    // Without a namespace of its own, a program on Linux can still ask the machine's name, and tell nobody.
-    #[cfg(target_os = "linux")]
-    let told = !crate::bdj::confine::linux::namespaces();
-    #[cfg(not(target_os = "linux"))]
-    let told = false;
-    let open: Vec<&str> = out.lines().filter(|l| l.contains("OPEN ") && !(told && l.contains("the machine's name"))).collect();
+    let open: Vec<&str> = out.lines().filter(|l| l.contains("OPEN ")).collect();
     assert!(open.is_empty(), "{open:?}");
     assert!(tcp4.accept().is_err() && local.accept().is_err() && udp.recv(&mut [0; 9]).is_err(), "something arrived");
 }

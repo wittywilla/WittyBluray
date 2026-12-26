@@ -263,6 +263,37 @@ pub(crate) mod linux {
         if named { Ok(()) } else { Err(std::io::Error::last_os_error()) }
     }
 
+    /// Answers `uname` in Java where it can't have a name of its own (bdj/linux/uname.rs).
+    #[cfg(target_arch = "x86_64")]
+    const UNAME: &[u8] = include_bytes!("../../../../bdj/linux/uname-x86_64.so");
+    #[cfg(target_arch = "aarch64")]
+    const UNAME: &[u8] = include_bytes!("../../../../bdj/linux/uname-aarch64.so");
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    const UNAME: &[u8] = &[];
+
+    /// Where that lies: beside the platform's file, which Java can't write to.
+    fn uname(places: &Places) -> Option<PathBuf> {
+        (!UNAME.is_empty() && !namespaces()).then(|| places.jar.with_file_name("wittybluray-uname.so"))
+    }
+
+    /// Puts it there whole: another disc's Java may be reading the one before.
+    fn write_uname(to: &Path) -> std::io::Result<()> {
+        if std::fs::read(to).is_ok_and(|b| b == UNAME) {
+            return Ok(());
+        }
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let new = to.with_extension(format!("{}-{n}", std::process::id()));
+        std::fs::write(&new, UNAME).and_then(|()| std::fs::rename(&new, to)).inspect_err(|_| {
+            let _ = std::fs::remove_file(&new);
+        })
+    }
+
+    /// What Java's environment holds for the box, once its command is made.
+    pub(crate) fn environment(places: &Places) -> Option<(&'static str, PathBuf)> {
+        uname(places).filter(|p| p.is_file()).map(|p| ("LD_PRELOAD", p))
+    }
+
     /// Whether namespaces can be had. Something small is started in them once, since the settings that decide it
     /// differ between kernels and a container's seccomp profile can refuse it regardless. A program that isn't
     /// there: nothing runs, and the error says how far it got. "No such file" comes from exec, after the namespaces
@@ -303,7 +334,7 @@ pub(crate) mod linux {
     const FILES: ABI = ABI::V3;
 
     pub(super) fn outer_box() -> OuterBox {
-        let filter = matches!(filters(), Ok(Some(_)));
+        let filter = matches!(filters(false), Ok(Some(_)));
         OuterBox { files: landlock_version() >= FILES as i64, network: filter, programs: landlock_version() >= 1, others: filter }
     }
 
@@ -372,6 +403,7 @@ pub(crate) mod linux {
             .add_rules(path_beneath_rules(settings.iter().chain([&home, &places.jar, &places.disc]), READ))?
             .add_rules(path_beneath_rules([&places.temp, &places.store], write))?
             .add_rules(path_beneath_rules(loaders(), RUN))?
+            .add_rules(path_beneath_rules(uname(places), READ))?
             .add_rules(path_beneath_rules([real(java)], RUN))
     }
 
@@ -437,9 +469,15 @@ pub(crate) mod linux {
 
     /// The two filters, or `None` on an architecture that has none. The second is for the one call that is answered
     /// "there is no such call", so that the C library makes its threads the older way, which the first can see.
-    pub(crate) fn filters() -> Result<Option<[BpfProgram; 2]>, seccompiler::BackendError> {
+    ///
+    /// `nameless` refuses the call that says this computer's name, which Java makes as it starts and doesn't look
+    /// whether it failed: something else has to answer it.
+    pub(crate) fn filters(nameless: bool) -> Result<Option<[BpfProgram; 2]>, seccompiler::BackendError> {
         let Ok(arch) = TargetArch::try_from(std::env::consts::ARCH) else { return Ok(None) };
         let mut rules: BTreeMap<i64, Vec<SeccompRule>> = NEVER.iter().map(|n| (*n, vec![])).collect();
+        if nameless {
+            rules.insert(libc::SYS_uname, vec![]);
+        }
         // Signals to itself only, as Java's own threads send each other.
         rules.insert(libc::SYS_kill, is(0, SeccompCmpOp::Ne, OWN)?);
         rules.insert(libc::SYS_tgkill, is(0, SeccompCmpOp::Ne, OWN)?);
@@ -476,8 +514,12 @@ pub(crate) mod linux {
         let mut cmd = Command::new(java);
         let maps = namespaces().then(Maps::new);
         let said = super::outer_box();
+        let uname = uname(places);
+        if let Some(p) = &uname {
+            write_uname(p)?;
+        }
         let mut files = Some(files(java, places, said.files).map_err(std::io::Error::other)?);
-        let mut filters = filters().map_err(std::io::Error::other)?;
+        let mut filters = filters(uname.is_some()).map_err(std::io::Error::other)?;
         // SAFETY: after the fork only system calls are made, on what was made before it: the rules and filters are
         // whole, and what comes back from applying them is a number or an error number.
         unsafe {
