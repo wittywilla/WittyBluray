@@ -9,7 +9,7 @@ Everything its witty.json names is inside (every view with its index.html, the s
 options and contract files, the program of each process for its system, the notices). The package holds
 no program of a trial build and no decryption library (nothing named like dvdcss, aacs, bdplus or keydb), and every
 program and library in it loads only what the system has or what is in the package, so nobody has to
-install a library. The files are read, never run, so any system can check any platform's package.
+install a library. No file names the folders or account of the computer that built it (check-build-paths.py). The files are read, never run, so any system can check any platform's package.
 """
 
 import json
@@ -184,6 +184,10 @@ def main():
             for lib in libraries(objdump, path):
                 if missing(os_name, n, lib, inside[platform_of(n)]):
                     wrong.append(f"{n} needs {lib}, which is not in the package")
+    # No file of the package, inside its archives too, may name a folder or account of the computer that built it.
+    search = os.path.join(os.path.dirname(os.path.abspath(__file__)), "check-build-paths.py")
+    if subprocess.run([sys.executable, "-I", search, package]).returncode:
+        wrong.append("the package names folders or an account of the computer that built it (listed above)")
     if wrong:
         sys.exit(f"{os.path.basename(package)}:\n  " + "\n  ".join(wrong))
     print(f"{os.path.basename(package)}: {len(names)} files, {programs} programs and libraries; all there, nothing to install")
