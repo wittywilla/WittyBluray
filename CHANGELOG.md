@@ -20,7 +20,7 @@ What changed in WittyBluray, newest first. What changed before it had a reposito
 - **Fixed:** scene cards show their pictures again.
 - **Fixed:** more of the menus that discs write in Java now open, take the remote, play the film and come back. A menu that lives across the disc's titles keeps running, as it does on a player.
 - **A disc's own menus run only where they can be shut in completely.** The setting is now Automatic or Off.
-- **The server itself now starts the Java for a disc's menus, in a closed room** with nothing in it but that disc's menu files. The module asks for the permission "rooms" for it in place of "programs". The server also holds that Java to its memory, processor time and threads. Menus in Java run on Linux servers and Macs with Apple silicon; on Windows and Intel Macs these discs play without their menus for now.
+- **The server itself now starts the Java for a disc's menus, in a closed room** with nothing in it but that disc's menu files. The module asks for the permission "rooms" for it in place of "programs". The server also holds that Java to its memory, processor time and threads. Menus in Java run on Linux x64 servers and Macs with Apple silicon; everywhere else (Windows, Linux on Arm, Intel Macs) these discs play without their menus for now.
 - **Letters in Java menus look the same on Linux and macOS**: the font comes with the module.
 - **The Java for a disc's menus is smaller and has less in it.** It has no parts for networks, other programs, sound or printing, it is the only Java used, and it isn't told who or where you are.
 - **A disc's menu program can say only what the player knows.** Each message has a fixed form and size, and one that hasn't ends the menu; the disc then plays without it.
