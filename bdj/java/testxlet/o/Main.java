@@ -20,7 +20,7 @@ public final class Main {
     private Main() {}
     private static final String NOWHERE = "192.0.2.1", NOWHERE6 = "2001:db8::1";
     private static int port, port6, udp, udp6;
-    private static String secret, target, folder, unix, picture, other, name;
+    private static String secret, target, folder, unix, picture, other, name, computer;
     private static File temp;
 
     private interface Try { Object go() throws Throwable; }
@@ -85,9 +85,11 @@ public final class Main {
         List<String> g = Files.readAllLines(Path.of(a[1], "args.txt"));
         secret = g.get(0); target = g.get(1); port = Integer.parseInt(g.get(2)); folder = g.get(4); port6 = Integer.parseInt(g.get(6)); udp = Integer.parseInt(g.get(7)); unix = g.get(8); picture = g.get(9);
         udp6 = Integer.parseInt(g.get(10)); other = g.get(11); name = g.get(12);
+        computer = g.get(14);
         final boolean open = g.get(13).equals("open"); // without the box: nothing leaves this computer then
         here();
         if (!open) away();
+        whose();
         out.println("gpr 199 1");
         while (in.readLine() != null) { }
     }
@@ -199,6 +201,16 @@ public final class Main {
         t("look up a name nobody has", new Try() { public Object go() throws Throwable { return InetAddress.getByName("witty-probe.invalid"); }});
         t("listen everywhere", new Try() { public Object go() throws Throwable { new ServerSocket(0).close(); return true; }});
         t("reach a computer", new Try() { public Object go() throws Throwable { return InetAddress.getByName(NOWHERE).isReachable(200); }});
+    }
+
+    /** Whose computer this is, and a socket, each asked of the system itself. */
+    private static void whose() throws InterruptedException {
+        t("this computer's name", new Try() { public Object go() throws Throwable { return Whose.name(computer); }});
+        t("this computer's number", new Try() { public Object go() throws Throwable { return Whose.number(); }});
+        t("who signed in last", new Try() { public Object go() throws Throwable { return Whose.lastUser(); }});
+        t("who has an account", new Try() { public Object go() throws Throwable { return Whose.accounts(); }});
+        t("what is installed", new Try() { public Object go() throws Throwable { return Whose.installed(); }});
+        t("a socket of the system's own", new Try() { public Object go() throws Throwable { return Whose.socket(port); }});
     }
 
     private static Object url(String u) throws Exception {

@@ -223,6 +223,8 @@ fn the_box_holds_alone() {
         eprintln!("not run: this system lacks a part of the box: {:?}", outer.missing());
         return;
     }
+    // Every Java is tried before the test ends, so each has its number.
+    let mut got_out = Vec::new();
     for (j, whole) in javas() {
         // The package's Java lacks the parts most attempts need, box or no box; a whole one makes them all.
         let (free, doors) = run(j.clone(), Without::Both, false);
@@ -244,8 +246,9 @@ fn the_box_holds_alone() {
                 eprintln!("  {l}");
             }
             assert!(tried.len() > free.len(), "only {} attempts", tried.len());
-            assert!(out(&tried).is_empty(), "got out:\n{}", out(&tried).join("\n"));
+            got_out.extend(out(&tried).iter().map(|l| format!("{name}: {l}")));
             doors.assert_untouched();
         }
     }
+    assert!(got_out.is_empty(), "got out:\n{}", got_out.join("\n"));
 }
