@@ -7,7 +7,8 @@
 //!
 //! This program isn't told the number of a process in a room, so it can't look at what the process uses. On Linux the
 //! platform inside says so each second (`usage`), before its first word and as long as it runs; a room that says nothing
-//! is ended. The server holds the room's memory, its programs and its time whatever is said.
+//! is ended. The server holds the room's memory, processor time, threads, programs and its time whatever is said, on every
+//! system.
 
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
