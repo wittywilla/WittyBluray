@@ -84,7 +84,7 @@ pub fn facts(d: &Disc, r: &Ranking) -> BTreeMap<i32, Facts> {
 
 /// The titles to tell of: the film, the bonus features and whatever else runs a minute or more, by number.
 pub fn titles(d: &Disc, r: &Ranking) -> Vec<TitleInfo> {
-    let episodes: BTreeMap<i32, i32> = r.episodes.iter().map(|e| (e.playlist, e.index)).collect();
+    let episodes: BTreeMap<i32, String> = r.episodes.iter().map(|e| (e.playlist, e.name())).collect();
     let mut out = Vec::new();
     for (n, f) in facts(d, r) {
         let Some(pl) = d.playlist(n) else { continue };
@@ -105,8 +105,8 @@ pub fn titles(d: &Disc, r: &Ranking) -> Vec<TitleInfo> {
         };
         if let Some(name) = f.disc_name {
             (t.name, t.name_from) = (name, "disc".into());
-        } else if let Some(index) = episodes.get(&n) {
-            t.name = format!("Episode {index}");
+        } else if let Some(name) = episodes.get(&n) {
+            t.name.clone_from(name);
         }
         if let Some(it) = pl.items.first() {
             t.audio = it

@@ -306,7 +306,13 @@ pub fn rank_of(r: &Ranking, d: &Disc, scrambled: bool, note: Option<&str>) -> Ra
         });
     }
     for e in r.episodes.iter().take(RANK_EPISODES) {
-        out.episodes.push(Episode { index: e.index.unsigned_abs(), ttn: ttn(e.playlist), duration_sec: e.duration, ..Default::default() });
+        out.episodes.push(Episode {
+            index: e.index.unsigned_abs(),
+            last: if e.last > e.index { e.last.unsigned_abs() } else { 0 },
+            ttn: ttn(e.playlist),
+            duration_sec: e.duration,
+            ..Default::default()
+        });
     }
     // No playlist per episode: the parts of the playlist that plays them all are the episodes. That playlist is
     // the play-all one, or with none the film itself, when the engine found it made of episode-length clips.
@@ -321,6 +327,7 @@ pub fn rank_of(r: &Ranking, d: &Disc, scrambled: bool, note: Option<&str>) -> Ra
                 start_sec: p.start,
                 item: p.first_item.unsigned_abs(),
                 part: true,
+                ..Default::default()
             });
         }
     }

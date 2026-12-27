@@ -261,6 +261,9 @@ fn is_zero(n: &u32) -> bool {
 pub struct Episode {
     /// Its place in viewing order, from 1.
     pub index: u32,
+    /// The last one it holds, when it is as long as two.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub last: u32,
     /// Its playlist.
     pub ttn: u32,
     /// How long.
@@ -275,6 +278,13 @@ pub struct Episode {
     /// Whether it is part of a longer playlist.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub part: bool,
+}
+
+impl Episode {
+    /// What it is called: "Episode 3", or "Episodes 1 and 2".
+    pub fn name(&self) -> String {
+        witty_bluray::episode_name(self.index as i32, self.last as i32)
+    }
 }
 
 /// A playlist as the engine scored it.

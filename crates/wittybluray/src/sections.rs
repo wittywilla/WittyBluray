@@ -189,12 +189,10 @@ impl Rows<'_> {
 
     fn feature(&self) -> Vec<Row> {
         let Some(m) = self.info.page.as_ref().and_then(|p| p.main.as_ref()) else { return vec![] };
+        // On a series' disc what Play starts is an episode, and says which.
+        let what = self.episode(m.ttn).map_or_else(|| "Play the movie".to_owned(), |e| format!("Play {}", e.name().to_lowercase()));
         let mut out = vec![set(
-            set(
-                set(row("play", "Play the movie"), "subtitle", json!(length_words(self.feature_sec(m.ttn, m.duration_sec)))),
-                "icon",
-                json!("play"),
-            ),
+            set(set(row("play", what), "subtitle", json!(length_words(self.feature_sec(m.ttn, m.duration_sec)))), "icon", json!("play")),
             "route",
             json!(self.play_film()),
         )];
@@ -206,6 +204,11 @@ impl Rows<'_> {
             ));
         }
         out
+    }
+
+    /// The episode a playlist is, on a series' disc.
+    fn episode(&self, ttn: u32) -> Option<&crate::model::Episode> {
+        self.info.rank.as_ref()?.episodes.iter().find(|e| e.ttn == ttn && !e.part)
     }
 
     fn scenes(&self) -> Vec<Row> {
@@ -262,7 +265,7 @@ impl Rows<'_> {
                 if e.part {
                     at = format!("from {} of {at}", clock(e.start_sec));
                 }
-                let r = set(row(format!("episode-{}", e.index), format!("Episode {}", e.index)), "icon", json!("show"));
+                let r = set(row(format!("episode-{}", e.index), e.name()), "icon", json!("show"));
                 let r = set(r, "subtitle", json!(join_words(&[&length_words(e.duration_sec), &at])));
                 // One that is part of a longer playlist plays from where it starts in it.
                 let from = if e.part { format!("&t={}", e.start_sec) } else { String::new() };
@@ -322,6 +325,7 @@ impl Rows<'_> {
         } else {
             let title = match rk.main {
                 None => "No title looks like the film".to_owned(),
+                Some(pick) if self.episode(pick).is_some() => format!("{} is the first episode", self.title_name(pick, self.labels)),
                 Some(pick) => format!("{} is the film", self.title_name(pick, self.labels)),
             };
             head.insert("title".into(), json!(title));

@@ -2075,6 +2075,25 @@ pub fn fx_tv() -> FxDisc {
     f
 }
 
+/// A TV disc whose first episode is as long as two, with others of the usual length, a copy of the first and two
+/// extras of a length. With no `second_begins` the long one has no chapter where a second episode would begin.
+pub fn fx_tv_double(second_begins: bool) -> FxDisc {
+    let mut f = new_fx(&hdmv_title(0), &hdmv_title(0), &[], &[MovieObject::default()]);
+    for (name, l) in [("00001", 88.7), ("00002", 44.0), ("00003", 43.9), ("00010", 23.0), ("00011", 22.4)] {
+        f.clip(name, l, 0);
+    }
+    let marks =
+        |at: &[f64]| at.iter().map(|m| Mark { type_: 1, time: SEC + (m * 60.0) as u32 * SEC, ..Default::default() }).collect::<Vec<_>>();
+    let long = marks(if second_begins { &[0.0, 17.8, 44.0, 64.3] } else { &[0.0, 17.8, 35.0, 64.3] });
+    f.pl(800, &FxPlaylist { items: vec![whole("00001", 88.7, &[])], marks: long.clone(), ss: false });
+    f.pl(801, &FxPlaylist { items: vec![whole("00001", 88.7, &[])], marks: long, ss: false });
+    f.pl(802, &FxPlaylist { items: vec![whole("00002", 44.0, &[])], marks: chapters_every(44.0, 9.0, 0, SEC), ss: false });
+    f.pl(804, &FxPlaylist { items: vec![whole("00003", 43.9, &[])], marks: chapters_every(43.9, 9.0, 0, SEC), ss: false });
+    f.pl(261, &FxPlaylist { items: vec![whole("00010", 23.0, &[])], ..Default::default() });
+    f.pl(262, &FxPlaylist { items: vec![whole("00011", 22.4, &[])], ..Default::default() });
+    f
+}
+
 /// Segment spam: a decoy of 600 nine-second items (90 minutes) beside an 80-minute film, and one
 /// of 400 half-second items.
 pub fn fx_segment_spam() -> FxDisc {

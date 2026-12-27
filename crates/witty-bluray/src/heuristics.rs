@@ -377,6 +377,9 @@ impl Candidate {
 pub struct Episode {
     /// 1-based viewing order.
     pub index: i32,
+    /// The last one it holds: `index` itself, but for a long one that is two.
+    #[serde(default)]
+    pub last: i32,
     /// Its playlist.
     pub playlist: i32,
     /// Its playing time in seconds.
@@ -384,6 +387,18 @@ pub struct Episode {
     pub duration: f64,
     /// Its chapters.
     pub chapters: i32,
+}
+
+impl Episode {
+    /// What it is called: "Episode 3", or "Episodes 1 and 2".
+    pub fn name(&self) -> String {
+        episode_name(self.index, self.last)
+    }
+}
+
+/// What an episode is called that holds those from `index` to `last`.
+pub fn episode_name(index: i32, last: i32) -> String {
+    if last > index { format!("Episodes {index} and {last}") } else { format!("Episode {index}") }
 }
 
 /// The engine's full answer for a disc. Playlist numbers start at 0 (00000.mpls is a real
@@ -802,6 +817,9 @@ pub(crate) const FEATURETTE_SEC: f64 = 45.0 * 60.0;
 pub(crate) const MIN_EPISODE_SEC: f64 = 8.0 * 60.0;
 pub(crate) const MAX_EPISODE_SEC: f64 = 75.0 * 60.0;
 pub(crate) const EPISODE_TOLERANT: f64 = 0.15;
+/// What half of an episode as long as two lasts at least.
+pub(crate) const DOUBLE_HALF_SEC: f64 = 18.0 * 60.0;
+pub(crate) const DOUBLE_TOLERANT: f64 = 0.05;
 /// The most playlists a BD-J object may name and still point at the feature: one that names every playlist on
 /// the disc says nothing about which is the film.
 const MAX_BDJ_LISTED: usize = 10;
