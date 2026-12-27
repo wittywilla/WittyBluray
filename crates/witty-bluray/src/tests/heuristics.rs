@@ -122,6 +122,20 @@ fn rank_scenarios_tv_disc_with_play_all() {
     });
 }
 
+/// The long one is the first two episodes, not a film with two bonus features. Without a chapter where the second
+/// begins it stays a film: two documentaries of a length come with many a film.
+#[test]
+fn rank_scenarios_tv_disc_with_a_double_episode() {
+    rank_case(fx_tv_double(true), 800, &[], |_, r| {
+        let got: Vec<(i32, String)> = r.episodes.iter().map(|e| (e.playlist, e.name())).collect();
+        let want = [(800, "Episodes 1 and 2"), (802, "Episode 3"), (804, "Episode 4")].map(|(n, s)| (n, s.to_owned()));
+        assert_eq!(got, want);
+        assert_eq!(r.candidate(802).expect("candidate 802").class, CLASS_EPISODE);
+        assert_eq!(r.candidate(261).expect("candidate 261").class, CLASS_FEATURETTE);
+    });
+    rank_case(fx_tv_double(false), 800, &[], |_, r| assert!(r.episodes.is_empty(), "{:?}", r.episodes));
+}
+
 #[test]
 fn rank_scenarios_segment_spam() {
     rank_case(fx_segment_spam(), 1, &[2, 3], |_, r| {

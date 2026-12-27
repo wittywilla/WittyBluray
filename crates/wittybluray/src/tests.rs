@@ -1665,7 +1665,15 @@ fn ranked_rows(rank: crate::model::Rank, source: &str) -> Vec<Value> {
 fn episodes_rows_are_in_viewing_order_with_length_and_start() {
     use crate::model::Episode;
     let base = Fixed::info(Want { page: true }).rank.unwrap();
-    let part = |index: u32, start: f64, len: f64| Episode { index, ttn: 5, duration_sec: len, start_sec: start, item: index, part: true };
+    let part = |index: u32, start: f64, len: f64| Episode {
+        index,
+        ttn: 5,
+        duration_sec: len,
+        start_sec: start,
+        item: index,
+        part: true,
+        ..Default::default()
+    };
     let rank = crate::model::Rank {
         play_all: Some(5),
         episodes: vec![

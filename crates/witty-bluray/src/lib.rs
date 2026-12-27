@@ -48,7 +48,7 @@ pub use consistency::Inconsistency;
 pub use error::{Error, Result};
 pub use heuristics::{
     Candidate, Cluster, DEFAULT_WEIGHTS, Disagreement, Edition, Episode, Evidence, Flag, Part, ProgramReading, RankOptions, Ranking,
-    SecondOpinion, SecondOpinionReport, SecondOpinionTitle, Weights,
+    SecondOpinion, SecondOpinionReport, SecondOpinionTitle, Weights, episode_name,
 };
 pub use index::{Index, IndexObject, ObjectKind, Title, parse_index};
 pub use meta::{DiscMeta, parse_disc_meta};

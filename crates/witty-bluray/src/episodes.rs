@@ -12,9 +12,9 @@ use std::fmt::Write as _;
 use crate::consistency::fmt_dur;
 use crate::heuristics::{
     CLASS_ALTERNATE, CLASS_DECOY, CLASS_DUPLICATE, CLASS_EPISODE, CLASS_EXTRA, CLASS_FEATURETTE, CLASS_INTRO, CLASS_MAIN, CLASS_MENU,
-    CLASS_PLAY_ALL, CLASS_STUB, CLASS_TRAILER, Candidate, Disagreement, EPISODE_TOLERANT, Edition, Episode, Evidence, FEATURETTE_SEC, Feat,
-    Flag, FxMap, FxSet, MAX_EPISODE_SEC, MIN_EPISODE_SEC, MIN_FEATURE_SEC, Part, Ranking, Rk, STUB_SEC, SecondOpinion, SecondOpinionReport,
-    SegKey, TRAILER_SEC, clip_number, is_decoy, is_menu, overlap, plural_word, round1,
+    CLASS_PLAY_ALL, CLASS_STUB, CLASS_TRAILER, Candidate, DOUBLE_HALF_SEC, DOUBLE_TOLERANT, Disagreement, EPISODE_TOLERANT, Edition,
+    Episode, Evidence, FEATURETTE_SEC, Feat, Flag, FxMap, FxSet, MAX_EPISODE_SEC, MIN_EPISODE_SEC, MIN_FEATURE_SEC, Part, Ranking, Rk,
+    STUB_SEC, SecondOpinion, SecondOpinionReport, SegKey, TRAILER_SEC, clip_number, is_decoy, is_menu, overlap, plural_word, round1,
 };
 use crate::open::Disc;
 
@@ -28,7 +28,7 @@ fn chapter_count(f: &Feat) -> i32 {
 
 /// Finds a TV disc's episodes: several clean playlists of about the same length (within 15% of
 /// their median) that don't share their video, and optionally one "play all" playlist that plays
-/// their segments one after another. The same rules as the DVD engine's titles.
+/// their segments one after another. The same rules as the DVD engine's titles. One of them may be as long as two.
 pub(crate) fn detect_episodes(r: &mut Ranking, rk: &mut Rk) {
     let mut pool: Vec<usize> = (0..rk.feats.len())
         .filter(|&i| {
@@ -79,33 +79,12 @@ pub(crate) fn detect_episodes(r: &mut Ranking, rk: &mut Rk) {
             }
         }
     }
-    // Playlists that overlap each other a lot are cuts of one thing (or the same episode with
-    // another audio set), not episodes: keep the lowest numbered. Each segment remembers the
-    // episode that has it, so this costs the segments, not the pairs of playlists.
-    let mut best = best.to_vec();
-    best.sort_by_key(|&i| rk.feats[i].c.playlist_num);
-    let mut eps: Vec<usize> = Vec::new();
-    let mut owner: FxMap<SegKey, usize> = FxMap::default();
-    for &fi in &best {
-        let f = &rk.feats[fi];
-        let mut shared: HashMap<usize, usize> = HashMap::new();
-        let mut dup = false;
-        for k in &f.keys {
-            if let Some(&e) = owner.get(k) {
-                let s = shared.entry(e).or_default();
-                *s += 1;
-                if *s * 2 > f.set.len().min(rk.feats[e].set.len()) {
-                    dup = true;
-                    break;
-                }
-            }
-        }
-        if !dup {
-            eps.push(fi);
-            for k in &f.keys {
-                owner.entry(*k).or_insert(fi);
-            }
-        }
+    let mut eps = apart(rk, best.to_vec());
+    // A long first episode beside others of the usual length: the length of two of them, with a chapter where the
+    // second begins. Without a play-all or a third of a length only that tells such a disc from a film's.
+    let double = double_episode(rk, &pool).filter(|(_, others)| others.len() >= eps.len());
+    if let Some((_, others)) = &double {
+        eps.clone_from(others);
     }
     if eps.len() < 2 {
         return;
@@ -136,9 +115,11 @@ pub(crate) fn detect_episodes(r: &mut Ranking, rk: &mut Rk) {
             play_all = Some(fi);
         }
     }
-    if play_all.is_none() && eps.len() < 3 {
+    let double = double.filter(|_| play_all.is_none()).map(|(long, _)| long);
+    if play_all.is_none() && eps.len() < 3 && double.is_none() {
         return; // two playlists of a length is no TV disc
     }
+    eps.extend(double);
     // Viewing order: where each episode starts inside the play-all playlist, else by first clip,
     // else by playlist number.
     let mut pos: HashMap<usize, usize> = HashMap::new();
@@ -169,17 +150,90 @@ pub(crate) fn detect_episodes(r: &mut Ranking, rk: &mut Rk) {
             feats[a].c.playlist_num.cmp(&feats[b].c.playlist_num)
         });
     }
-    let total = eps.len();
-    for (i, &e) in eps.iter().enumerate() {
+    let total = eps.len() + usize::from(double.is_some());
+    let mut next = 1;
+    for &e in &eps {
         let f = &mut rk.feats[e];
-        f.c.note("episode", 0.0, Flag::EPISODE, format!("episode {} of {total}: a run of playlists of about the same length", i + 1));
-        r.episodes.push(Episode { index: count(i + 1), playlist: f.c.playlist_num, duration: f.c.distinct, chapters: chapter_count(f) });
+        let (last, why) = if double == Some(e) {
+            (next + 1, "as long as two of the others, with a chapter where the second begins")
+        } else {
+            (next, "a run of playlists of about the same length")
+        };
+        let which = if last > next { format!("episodes {next} and {last}") } else { format!("episode {next}") };
+        f.c.note("episode", 0.0, Flag::EPISODE, format!("{which} of {total}: {why}"));
+        r.episodes.push(Episode {
+            index: count(next),
+            last: count(last),
+            playlist: f.c.playlist_num,
+            duration: f.c.distinct,
+            chapters: chapter_count(f),
+        });
+        next = last + 1;
     }
     if let Some(pa) = play_all {
         let f = &mut rk.feats[pa];
         r.play_all = Some(f.c.playlist_num);
         f.c.note("playAll", 0.0, Flag::PLAY_ALL, format!("plays the {total} episodes one after another"));
     }
+}
+
+/// Those that don't share their video. Playlists that overlap each other a lot are cuts of one thing (or the same
+/// episode with another audio set), not episodes: the lowest numbered is kept. Each segment remembers the
+/// episode that has it, so this costs the segments, not the pairs of playlists.
+fn apart(rk: &Rk, mut best: Vec<usize>) -> Vec<usize> {
+    best.sort_by_key(|&i| rk.feats[i].c.playlist_num);
+    let mut eps: Vec<usize> = Vec::new();
+    let mut owner: FxMap<SegKey, usize> = FxMap::default();
+    for &fi in &best {
+        let f = &rk.feats[fi];
+        let mut shared: HashMap<usize, usize> = HashMap::new();
+        let mut dup = false;
+        for k in &f.keys {
+            if let Some(&e) = owner.get(k) {
+                let s = shared.entry(e).or_default();
+                *s += 1;
+                if *s * 2 > f.set.len().min(rk.feats[e].set.len()) {
+                    dup = true;
+                    break;
+                }
+            }
+        }
+        if !dup {
+            eps.push(fi);
+            for k in &f.keys {
+                owner.entry(*k).or_insert(fi);
+            }
+        }
+    }
+    eps
+}
+
+/// An episode as long as two, and the others of the usual length: at least two, each within a twentieth of half of it, that
+/// share no video with it. It has a chapter within half a minute of where its second half begins.
+fn double_episode(rk: &Rk, pool: &[usize]) -> Option<(usize, Vec<usize>)> {
+    let sound = |f: &Feat| f.eligible && f.video && !is_decoy(f) && !f.c.flags.has(Flag::DUPLICATE) && !f.seq.is_empty();
+    let (long, f) = rk
+        .feats
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| sound(f))
+        .max_by(|(_, a), (_, b)| a.c.distinct.total_cmp(&b.c.distinct).then_with(|| b.c.playlist_num.cmp(&a.c.playlist_num)))?;
+    let half = f.c.distinct / 2.0;
+    if half < DOUBLE_HALF_SEC {
+        return None;
+    }
+    let near = |x: f64| (x - half).abs() <= half * DOUBLE_TOLERANT;
+    let others: Vec<usize> = pool.iter().copied().filter(|&i| i != long && near(rk.feats[i].c.distinct)).collect();
+    let others: Vec<usize> =
+        apart(rk, others).into_iter().filter(|&i| overlap(&rk.feats[i].set, &f.set) == 0 && !covers_clips(f, &rk.feats[i])).collect();
+    let (first, last) = (others.first()?, others.last()?);
+    if first == last {
+        return None;
+    }
+    // The second half begins where one of the others would end.
+    let usual = others.iter().map(|&i| rk.feats[i].c.distinct).sum::<f64>() / others.len() as f64;
+    let begins = f.pl.chapters()?.iter().any(|c| (c.start - usual).abs() <= 30.0);
+    begins.then_some((long, others))
 }
 
 /// How long a playlist's distinct segments spend in each clip.

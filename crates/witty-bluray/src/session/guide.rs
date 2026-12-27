@@ -242,7 +242,7 @@ impl Core {
             g.episodes.push(Choice {
                 id: format!("episode:{}", e.index),
                 kind: "episode".into(),
-                label: format!("Episode {}", e.index),
+                label: e.name(),
                 detail: format!("playlist {:05}", e.playlist),
                 title: i64::from(e.playlist),
                 duration: e.duration,
